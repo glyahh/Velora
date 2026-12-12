@@ -27,7 +27,7 @@ import { componentCode, freshItem, packHtml, type Files } from "./packages";
 import { Sheet } from "./LibraryTools";
 import { AgentExchange, draftMetadata, receiveProgress, type AgentTurn, type GenerationEvent, type LiveTurn, type TurnResult } from "./AgentConversation";
 import "./agent-workspace.css";
-import { AgentEngine, defaultEngine, normalizeEngine, engineChoice, type EngineConfig } from "./AgentEngine";
+import { AgentEngine, defaultEngine, normalizeEngine, engineChoice, type EngineConfig, type EngineCatalog } from "./AgentEngine";
 import { captureFrame, type Reference, referenceFromFile, referenceFromUrl } from "./reference";
 
 const AgentHistory = lazy(() => import("./AgentHistory").then((module) => ({ default: module.AgentHistory })));
@@ -223,6 +223,7 @@ export function AgentPage({
 }) {
   const [draft, setDraft] = useState<Draft>(blank);
   const [config, setConfig] = useState<EngineConfig>(defaultEngine);
+  const [catalog, setCatalog] = useState<EngineCatalog>({});
   function changeEngine(next: EngineConfig) {
     setConfig(next);
     pendingSave = pendingSave
@@ -521,7 +522,7 @@ export function AgentPage({
   }
   async function generate() {
     if (job.current || working) return;
-    const { label, ...engine } = engineChoice(config);
+    const { label, ...engine } = engineChoice(config, catalog);
     setPanel(undefined);
     const id = crypto.randomUUID();
     const run: LiveTurn = { id, activity: [], packing: false, phase: "read" };
@@ -759,7 +760,7 @@ export function AgentPage({
                 }
               }}
             />
-            {loaded && <AgentEngine config={config} onChange={changeEngine} disabled={controlsDisabled} />}
+            {loaded && <AgentEngine config={config} onChange={changeEngine} disabled={controlsDisabled} probe={catalog} setProbe={setCatalog} />}
             <div className="agent-compose-actions">
               <button type="button" className="agent-icon" disabled={!canSave || controlsDisabled} ref={annotationTool}
                 aria-label={markedPoint ? "清除标注" : "点选标注"} title={markedPoint ? "清除标注" : "点选标注"}

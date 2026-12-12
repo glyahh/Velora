@@ -12,6 +12,8 @@ use tokio::{
 
 #[path = "agent_cli.rs"]
 mod agent_cli;
+#[path = "antigravity.rs"]
+mod antigravity;
 
 type Result<T> = std::result::Result<T, String>;
 const MAX_RESPONSE: usize = 4 * 1024 * 1024;
@@ -38,6 +40,7 @@ enum Provider {
     Local,
     Cloud,
     Claude,
+    Antigravity,
     Gemini,
     Opencode,
     Cursor,
@@ -47,26 +50,46 @@ enum Provider {
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Effort {
+    Minimal,
     Low,
     Medium,
     High,
     Xhigh,
     Max,
+    Ultra,
+    Persistent,
 }
 
 impl Effort {
     fn as_str(self) -> &'static str {
         match self {
+            Self::Minimal => "minimal",
             Self::Low => "low",
             Self::Medium => "medium",
             Self::High => "high",
             Self::Xhigh => "xhigh",
             Self::Max => "max",
+            Self::Ultra => "ultra",
+            Self::Persistent => "persistent",
         }
     }
 }
+struct Job {
+    id: String,
+    cancel: oneshot::Sender<()>,
+    finished: oneshot::Receiver<()>,
+}
+
 #[derive(Default)]
-pub struct Jobs(Mutex<Option<(String, oneshot::Sender<()>)>>);
+pub struct Jobs(Mutex<Option<Job>>);
+
+impl Jobs {
+    pub fn stop_for_exit(&self) -> Option<oneshot::Receiver<()>> {
+        let job = self.0.lock().ok()?.take()?;
+        let _ = job.cancel.send(());
+        Some(job.finished)
+    }
+}
 
 fn api_key() -> Result<keyring::Entry> {
     keyring::Entry::new_with_target(
@@ -347,18 +370,24 @@ pub async fn generate_component(
         image_data(image)?;
     }
     let (send, mut cancel) = oneshot::channel();
+    let (finished, done) = oneshot::channel();
     {
         let mut running = jobs.0.lock().map_err(|_| "任务不可用")?;
         if running.is_some() {
             return Err("上一个任务仍在生成".into());
         }
-        *running = Some((request.id.clone(), send));
+        *running = Some(Job {
+            id: request.id.clone(),
+            cancel: send,
+            finished: done,
+        });
     }
     let run = async {
         emit_stage(&window, &request.id, "read.started");
         emit_stage(&window, &request.id, "work.started");
         match request.provider {
             Provider::Codex => run_codex(&request, &window).await,
+            Provider::Antigravity => antigravity::run(&request).await,
             Provider::Local | Provider::Cloud => {
                 let mut client = Client::builder()
                     .redirect(reqwest::redirect::Policy::none())
@@ -377,10 +406,11 @@ pub async fn generate_component(
         _=tokio::time::sleep(Duration::from_secs(300))=>Err("生成超时，草稿已保留".into()),
     };
     let mut running = jobs.0.lock().map_err(|_| "任务不可用")?;
-    if running.as_ref().is_some_and(|(id, _)| *id == request.id) {
+    if running.as_ref().is_some_and(|job| job.id == request.id) {
         running.take();
     }
     drop(running);
+    let _ = finished.send(());
     if result.is_ok() {
         emit_stage(&window, &request.id, "turn.completed");
     }
@@ -391,9 +421,9 @@ pub async fn generate_component(
 pub fn cancel_generation(window: WebviewWindow, jobs: State<'_, Jobs>, id: String) -> Result<()> {
     trusted(&window)?;
     let mut running = jobs.0.lock().map_err(|_| "任务不可用")?;
-    if running.as_ref().is_some_and(|(job, _)| *job == id) {
-        if let Some((_, cancel)) = running.take() {
-            let _ = cancel.send(());
+    if running.as_ref().is_some_and(|job| job.id == id) {
+        if let Some(job) = running.take() {
+            let _ = job.cancel.send(());
         }
     }
     Ok(())

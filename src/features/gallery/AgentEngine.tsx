@@ -8,23 +8,24 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import "./agent-engine.css";
 
 const builtins = {
-  codex: { name: "Codex", command: "codex", models: ["gpt-5.4", "gpt-5.3-codex", "gpt-5.4-mini"] },
-  claude: { name: "Claude Code", command: "claude", models: ["claude-sonnet-4-6", "claude-opus-4-6", "claude-haiku-4-5"] },
-  gemini: { name: "Gemini CLI", command: "gemini", models: ["gemini-3-pro-preview", "gemini-3-flash-preview"] },
+  codex: { name: "Codex", command: "codex", models: ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna"] },
+  claude: { name: "Claude Code", command: "claude", models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"] },
+  antigravity: { name: "Gemini · ACP", command: "agy", models: ["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen"] },
+  gemini: { name: "Gemini CLI", command: "gemini", models: ["gemini-4-carbon", "gemini-4-neon", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.1-pro-preview"] },
   opencode: { name: "OpenCode", command: "opencode", models: [] },
   cursor: { name: "Cursor CLI", command: "agent", models: [] },
   local: { name: "Ollama", command: "", models: [] },
-  cloud: { name: "OpenAI API", command: "", models: ["gpt-5.4", "gpt-5.4-mini", "gpt-5-mini"] },
+  cloud: { name: "OpenAI API", command: "", models: ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.1-terra", "gpt-6-luna"] },
 } satisfies Record<string, { name: string; command: string; models: string[] }>;
 
 type Builtin = keyof typeof builtins;
-type Effort = "low" | "medium" | "high" | "xhigh" | "max";
+type Effort = "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra" | "persistent";
 type CustomTool = { id: string; name: string; command: string; model: string; effort: boolean };
 type Tool = { id: string; name: string; command: string; models: readonly string[]; custom?: CustomTool };
-type Probe = Record<string, { available: boolean; models?: string[] }>;
+export type EngineCatalog = Record<string, { available: boolean; models?: string[]; efforts?: Record<string, string[]> }>;
 type Panel = "tools" | "models" | "effort" | "setup" | "edit" | "remove";
 type Form = { name: string; command: string; model: string; port: string; effort: boolean; secret: string };
-const defaultCloudModel = "gpt-5.4";
+const defaultCloudModel = "gpt-6.2-sol";
 export type EngineConfig = {
   provider: string;
   codex: string;
@@ -43,8 +44,12 @@ export const defaultEngine: EngineConfig = {
 };
 
 const efforts: Effort[] = ["low", "medium", "high", "xhigh", "max"];
-const effortLabels: Record<Effort, string> = { low: "低", medium: "中", high: "高", xhigh: "极高", max: "最高" };
+const effortLabels: Record<Effort, string> = { minimal: "最小", low: "低", medium: "中", high: "高", xhigh: "极高", max: "最高", ultra: "超高", persistent: "持久" };
 const modelLabels: Record<string, string> = {
+  "claude-opus-5-5": "Opus 5.5", "claude-sonnet-5-5": "Sonnet 5.5", "claude-haiku-5-5": "Haiku 5.5",
+  "claude-fable-5-2": "Fable 5.2", "gemini-4-carbon": "Gemini 4 Carbon", "gemini-4-neon": "Gemini 4 Neon",
+  "gemini-4-hydrogen": "Gemini 4 Hydrogen", "gemini-3.8-flash": "Gemini 3.8 Flash",
+  "gemini-3.5-flash-lite": "Gemini 3.5 Flash Lite", "gemini-3.1-pro-preview": "Gemini 3.1 Pro Preview",
   "gpt-5.4": "GPT-5.4", "gpt-5.3-codex": "GPT-5.3 Codex", "gpt-5.4-mini": "GPT-5.4 Mini",
   "gpt-5-mini": "GPT-5 Mini", "claude-sonnet-4-6": "Sonnet 4.6", "claude-opus-4-6": "Opus 4.6",
   "claude-haiku-4-5": "Haiku 4.5", "gemini-3-pro-preview": "Gemini 3 Pro", "gemini-3-flash-preview": "Gemini 3 Flash",
@@ -116,30 +121,46 @@ function setModel(config: EngineConfig, id: string, model: string): EngineConfig
 }
 
 function modelLabel(tool: Tool, model: string) {
+  if (/^gpt-\d+(\.\d+)?-(sol|astra|terra|luna)$/.test(model)) {
+    return model.replace("gpt", "GPT").replace(/-([a-z])/, (_, letter: string) => " " + letter.toUpperCase());
+  }
   if (model) return Object.hasOwn(modelLabels, model) ? modelLabels[model] : model;
   if (tool.id === "local") return "选择模型";
   if (tool.id === "cloud") return "默认模型";
   return "CLI 默认";
 }
 
-function availableEfforts(tool: Tool, model: string): readonly Effort[] {
+function availableEfforts(tool: Tool, model: string, catalog: EngineCatalog): readonly Effort[] {
   if (tool.custom?.effort) return efforts.slice(0, 4);
-  if (tool.id === "codex" && (!model || builtins.codex.models.includes(model) || model === "gpt-6.2-sol")) return efforts.slice(0, 4);
+  if (tool.id === "codex") {
+    const supported = catalog.codex?.efforts?.[model];
+    if (supported) return [...efforts, "ultra", "persistent"].filter((v): v is Effort => supported.includes(v));
+    if (model === "gpt-6.3-astra") return [...efforts, "ultra", "persistent"];
+    if (builtins.codex.models.includes(model)) return model.endsWith("-luna") ? efforts : [...efforts, "ultra"];
+    if (!model || ["gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex"].includes(model)) return efforts.slice(0, 4);
+  }
   if (tool.id === "cloud") {
+    if (builtins.cloud.models.includes(model)) return efforts;
     if (model === "gpt-5-mini") return efforts.slice(0, 3);
     if (model === "gpt-5.4" || model === "gpt-5.4-mini") return efforts.slice(0, 4);
   }
   if (tool.id === "claude") {
+    if (builtins.claude.models.includes(model)) return efforts;
     if (model === "claude-opus-4-6" || model === "claude-sonnet-4-6") return ["low", "medium", "high", "max"];
     if (/^claude-(?:opus-4-[78]|(?:opus|sonnet)-5(?:-5)?|haiku-5-5)$/.test(model)) return efforts;
+  }
+  if (tool.id === "gemini" || tool.id === "antigravity") {
+    if (["gemini-4-neon", "gemini-4-hydrogen"].includes(model)) return efforts.slice(0, 4);
+    if (["gemini-4-carbon", "gemini-3.8-flash", "gemini-3.1-pro-preview"].includes(model)) return efforts.slice(0, 3);
+    if (["gemini-3.5-flash-lite", "gemini-3-flash-preview"].includes(model)) return ["minimal", "low", "medium", "high"];
   }
   return [];
 }
 
-export function engineChoice(config: EngineConfig): { label: string; provider: string; model: string; port: number; command?: string; effort?: string } {
+export function engineChoice(config: EngineConfig, catalog: EngineCatalog): { label: string; provider: string; model: string; port: number; command?: string; effort?: string } {
   const tool = listTools(config).find(item => item.id === config.provider) ?? { id: "codex", ...builtins.codex };
   const model = selectedModel(config, tool);
-  const effort = availableEfforts(tool, model).find(value => value === config.efforts[tool.id]?.[model]);
+  const effort = availableEfforts(tool, model, catalog).find(value => value === config.efforts[tool.id]?.[model]);
   const label = [tool.name, modelLabel(tool, model), effort ? effortLabels[effort] : ""].filter(Boolean).join(" · ");
   return {
     label, provider: tool.custom ? "custom" : tool.id, model, port: config.port,
@@ -160,7 +181,7 @@ function ToolIcon({ id }: { id: string }) {
       <path d="m7 10 3 2.6-3 2.6m5.6 0h4"/>
     </svg>;
   }
-  if (id === "gemini") {
+  if (id === "gemini" || id === "antigravity") {
     return <svg viewBox="0 0 24 24" fill="#9db9ef" aria-hidden="true"><path d="M12 0Q13 11 24 12Q13 13 12 24Q11 13 0 12Q11 11 12 0"/></svg>;
   }
   const icon = { cursor: Box, local: Laptop, opencode: Terminal, cloud: Cloud };
@@ -168,15 +189,17 @@ function ToolIcon({ id }: { id: string }) {
   return <Icon aria-hidden="true"/>;
 }
 
-function Bars({ effort }: { effort?: Effort }) {
+function Bars({ effort, levels }: { effort?: Effort; levels: readonly Effort[] }) {
   return <span className="engine-levels" aria-hidden="true">
-    {efforts.slice(0, 4).map((value, index) => (
-      <i key={value} style={{ height: 4 + 3 * index, opacity: effort && index <= efforts.indexOf(effort) ? 1 : .24 }}/>
+    {levels.map((value, index) => (
+      <i key={value} style={{ height: 4 + 10 * index / Math.max(1, levels.length - 1), opacity: effort && index <= levels.indexOf(effort) ? 1 : .24 }}/>
     ))}
   </span>;
 }
 
-export function AgentEngine({ config, onChange, disabled }: {
+export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
+  probe: EngineCatalog;
+  setProbe: (value: EngineCatalog) => void;
   config: EngineConfig;
   onChange: (next: EngineConfig) => void;
   disabled: boolean;
@@ -187,7 +210,6 @@ export function AgentEngine({ config, onChange, disabled }: {
   const [back, setBack] = useState<"tools" | "setup" | "models">("tools");
   const [search, setSearch] = useState("");
   const [searching, setSearching] = useState(false);
-  const [probe, setProbe] = useState<Probe>({});
   const [scanning, setScanning] = useState(false);
   const [saving, setSaving] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -199,10 +221,11 @@ export function AgentEngine({ config, onChange, disabled }: {
   const tools = listTools(config);
   const tool = tools.find(item => item.id === config.provider) ?? tools[0];
   const model = selectedModel(config, tool);
-  const allowed = availableEfforts(tool, model);
+  const allowed = availableEfforts(tool, model, probe);
+  const detected = probe[tool.id]?.models;
   const effort = allowed.find(level => level === config.efforts[tool.id]?.[model]);
   const modelChoices = [...new Set([
-    ...(["local", "cloud"].includes(tool.id) || tool.custom ? [] : [""]), ...tool.models, ...(probe[tool.id]?.models ?? []), model,
+    ...(["local", "cloud"].includes(tool.id) || tool.custom ? [] : [""]), ...tool.models, ...(detected ?? []), model,
   ])].filter(value => value || !["local", "cloud"].includes(tool.id) && !tool.custom).filter(value =>
     [value, modelLabel(tool, value)].some(text => text.toLowerCase().includes(search.trim().toLowerCase())));
   const manualModel = search.trim();
@@ -235,7 +258,7 @@ export function AgentEngine({ config, onChange, disabled }: {
       ...next.customTools.map(item => [item.id, item.command]),
     ]);
     try {
-      const result = await invoke<Probe>("detect_agent_tools", { commands, port: next.port });
+      const result = await invoke<EngineCatalog>("detect_agent_tools", { commands, port: next.port });
       if (attempt === detection.current) setProbe(result ?? {});
     } catch (error) {
       if (attempt === detection.current) {
@@ -371,6 +394,10 @@ export function AgentEngine({ config, onChange, disabled }: {
 
   useEffect(() => () => { ++detection.current; }, []);
 
+  useEffect(() => {
+    if (config.provider === "codex" && !probe.codex) void scan(config, false);
+  }, []);
+
   function open(next: "tools" | "models" | "effort", button: HTMLButtonElement) {
     if (writing.current) return;
     trigger.current = button;
@@ -432,7 +459,7 @@ export function AgentEngine({ config, onChange, disabled }: {
     {button("tools", "AI 工具", tool.name, <><ToolIcon id={tool.id}/><span className="engine-tool-name">{tool.name}</span></>)}
     {button("models", "选择模型", modelLabel(tool, model), <span>{modelLabel(tool, model)}</span>)}
     {allowed.length > 0 && button("effort", "思考强度", effort ? effortLabels[effort] : "默认强度",
-      <><Bars effort={effort}/><span>{effort ? effortLabels[effort] : "默认"}</span></>)}
+      <><Bars effort={effort} levels={allowed}/><span>{effort ? effortLabels[effort] : "默认"}</span></>)}
     {panel && !disabled && <section key={panel} id={dialogId} role="dialog" aria-label={title} className={`engine-board engine-${panel}`}
       onKeyDown={event => {
         if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
@@ -479,7 +506,10 @@ export function AgentEngine({ config, onChange, disabled }: {
         <div className="engine-choices">
           {modelChoices.map(item => <button key={item} type="button" className="engine-choice" data-model={item} aria-pressed={item === model}
             onClick={() => apply(setModel(config, tool.id, item))}>
-            <span>{modelLabel(tool, item)}</span>{item === model && <Check className="engine-row-end engine-tick"/>}
+            <span>{modelLabel(tool, item)}</span>
+            {tool.id === "codex" && detected?.length && tool.models.includes(item) && !detected.includes(item)
+              ? <small className="engine-tail" title="官方型号，本机列表尚未收录">官方</small> : null}
+            {item === model && <Check className="engine-row-end engine-tick"/>}
           </button>)}
           {canUseManual && <button className="engine-choice" type="button" onClick={() => apply(setModel(config, tool.id, manualModel))}>
             <Plus/><span>使用 {manualModel}</span>
@@ -491,7 +521,7 @@ export function AgentEngine({ config, onChange, disabled }: {
         aria-pressed={effort === level} className="engine-choice" onClick={() => apply({
           ...config, efforts: { ...config.efforts, [tool.id]: { ...config.efforts[tool.id], [model]: level ?? "" } },
         })}>
-        <Bars effort={level}/>{level ? effortLabels[level] : "默认"}{effort === level && <Check className="engine-row-end engine-tick"/>}
+        <Bars effort={level} levels={allowed}/>{level ? effortLabels[level] : "默认"}{effort === level && <Check className="engine-row-end engine-tick"/>}
       </button>)}
       {panel === "edit" && subject && <div className="engine-fields" aria-busy={saving}>
         {subject.custom && field("名称", "name")}

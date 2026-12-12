@@ -45,6 +45,7 @@
 !/src-tauri/src/
 !/src-tauri/src/asset_preview.rs
 !/src-tauri/src/authoring.rs
+!/src-tauri/src/antigravity.rs
 !/src-tauri/src/agent_cli.rs
 !/src-tauri/src/catalog.rs
 !/src-tauri/src/config.rs

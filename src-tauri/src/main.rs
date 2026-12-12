@@ -233,6 +233,18 @@ fn apply_windows_transparent_border(window: &WebviewWindow) {
 
 fn main() -> tauri::Result<()> {
     tauri::Builder::default()
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                if let Some(done) = window.state::<authoring::Jobs>().stop_for_exit() {
+                    api.prevent_close();
+                    let window = window.clone();
+                    tauri::async_runtime::spawn(async move {
+                        let _ = done.await;
+                        let _ = window.close();
+                    });
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             library::read_library,
             library::save_record,
