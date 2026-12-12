@@ -19,6 +19,7 @@ export type GenerationEvent = {
   item?: { id: string; kind: Activity["kind"]; failed?: boolean } | null;
 };
 export type TurnResult =
+  | { state: "answered"; answer: string }
   | { state: "running" | "stopped" | "interrupted" | "failed" }
   | { state: "ready"; versionId: string; number: number; summary: string };
 export type AgentTurn = {
@@ -28,6 +29,7 @@ export type AgentTurn = {
     version?: number;
     frames: number;
     annotated: boolean;
+    annotations?: { x: number; y: number; text: string }[];
     provider: string;
   };
   activity: Activity[];
@@ -166,7 +168,7 @@ export function AgentExchange({ turn, live, versions, activeId, previewState, di
     : running || previewLoading ? "active" : "done";
 
   const readTitle = input?.version ? "读取草稿" : "整理需求";
-  const workTitle = !input && !turn.phase && !running ? "处理记录" : input?.version ? "调整组件" : "制作组件";
+  const workTitle = result.state === "answered" ? "回答问题" : !input && !turn.phase && !running ? "处理记录" : input?.version ? "调整组件" : "制作组件";
   const packTitle = ready && !previewLoading
     ? `${versionIndex >= 0 ? "草稿 v" : "已生成 v"}${result.number}`
     : "整理草稿";
@@ -190,11 +192,13 @@ export function AgentExchange({ turn, live, versions, activeId, previewState, di
               />
             </ThoughtChainItem>
             {Boolean(input?.frames) && <ThoughtChainItem>{input?.frames} 张参考图</ThoughtChainItem>}
-            {input?.annotated && <ThoughtChainItem>定位画布标注</ThoughtChainItem>}
+            {input?.annotations?.length ? input.annotations.map((note, i) => (
+              <ThoughtChainItem key={i}><span data-studio-content="user">{i + 1}. {note.text}</span></ThoughtChainItem>
+            )) : input?.annotated && <ThoughtChainItem>定位画布标注</ThoughtChainItem>}
           </ThoughtChainStep>
         )}
         {showWork && (
-          <ThoughtChainStep title={workTitle} status={phase === "work" ? status : "done"} expanded={phase === "work" && !stopped}>
+          <ThoughtChainStep title={workTitle} status={phase === "work" ? status : "done"} expanded={phase === "work" && !stopped && result.state !== "answered"}>
             {(input?.provider || steps.length > 0 || workRunning) && (
               <>
                 {input?.provider && <ThoughtChainItem>{input.provider}</ThoughtChainItem>}
@@ -230,6 +234,7 @@ export function AgentExchange({ turn, live, versions, activeId, previewState, di
           </ThoughtChainStep>
         )}
       </ThoughtChain>
+      {result.state === "answered" && <p className="agent-reply flow-answer" data-studio-content="assistant">{result.answer}</p>}
       {ready && !previewLoading && result.summary && (
         <p className="agent-reply flow-answer" data-studio-content="assistant">{result.summary}</p>
       )}

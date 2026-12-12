@@ -1,0 +1,134 @@
+.agent-notes {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.agent-stage iframe[data-captures] ~ .agent-notes { opacity: 0; }
+.agent-notes .agent-annotation-layer { pointer-events: auto; outline-offset: -3px; }
+.agent-notes .agent-annotation-pin {
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+  left: clamp(15px, var(--pin-x), 100% - 15px);
+  top: clamp(15px, var(--pin-y), 100% - 15px);
+  width: 25px;
+  height: 25px;
+  background: var(--studio-accent);
+  color: var(--studio-accent-ink);
+  box-shadow: 0 1px 5px color-mix(in srgb, var(--studio-ink) 30%, transparent);
+  font: 600 12px/1 var(--font-sans);
+  font-variant-numeric: tabular-nums;
+  opacity: 1;
+}
+.agent-notes .agent-annotation-pin[data-active="true"] {
+  z-index: 1;
+  background: var(--studio-ink);
+  box-shadow: 0 0 0 2px var(--studio-accent);
+}
+.agent-note-editor {
+  --width: min(265px, 100% - 16px);
+  position: absolute;
+  z-index: 2;
+  pointer-events: auto;
+  width: var(--width);
+  left: clamp(8px, var(--pin-x) - 28px, 100% - var(--width) - 8px);
+  top: max(33px, var(--pin-y) + 19px);
+  display: flex;
+  align-items: end;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 14px;
+  background: var(--studio-bg);
+  color: var(--studio-ink);
+  box-shadow: 0 5px 22px color-mix(in srgb, var(--studio-ink) 16%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--studio-ink) 12%, transparent);
+}
+.agent-note-editor[data-above="true"] {
+  top: auto;
+  bottom: max(33px, 100% - var(--pin-y) + 19px);
+}
+.agent-note-editor textarea {
+  field-sizing: content;
+  width: 100%;
+  min-width: 0;
+  min-height: 30px;
+  max-height: min(5.5em, 12dvh);
+  padding: 5px 3px 5px 8px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--studio-ink);
+  font-size: 13px;
+  line-height: 20px;
+  scrollbar-width: thin;
+  resize: none;
+}
+.agent-note-editor textarea::placeholder { color: var(--studio-ink-secondary); }
+.agent-note-editor button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: none;
+  border-radius: 50%;
+  color: var(--studio-ink-secondary);
+}
+.agent-note-editor button:hover { background: var(--studio-surface-hover); }
+.agent-note-editor button[type="submit"] { background: var(--studio-accent); color: var(--studio-accent-ink); }
+.agent-note-editor button[type="submit"]:hover:enabled { background: var(--studio-accent-hover); }
+.agent-note-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  flex: none;
+  padding: 2px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--agent-edge) transparent;
+}
+.agent-note-chip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  max-width: min(205px, 100%);
+  border-radius: 16px;
+  background: var(--agent-surface);
+  border: 1px solid var(--agent-edge);
+  color: var(--studio-bg);
+}
+.agent-note-chip button {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  border-radius: 14px;
+  outline-offset: -1px;
+  height: 28px;
+  font-size: 12px;
+  gap: 7px;
+  padding-left: 4px;
+}
+.agent-note-chip button:last-child {
+  justify-content: center;
+  flex: none;
+  width: 28px;
+  padding: 0;
+  color: var(--agent-muted);
+}
+.agent-note-chip button:last-child:hover:enabled { color: var(--studio-bg); background: var(--agent-edge); }
+.agent-note-chip b {
+  flex: none;
+  display: grid;
+  place-items: center;
+  min-width: 19px;
+  height: 19px;
+  border-radius: 12px;
+  background: var(--studio-accent);
+  color: var(--studio-accent-ink);
+  font-size: 11px;
+  font-weight: 600;
+}
+.agent-note-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.agent-note-chip[data-active="true"] { background: var(--studio-bg); color: var(--studio-ink); }
+.agent-note-chip[data-active="true"] b { background: var(--studio-ink); }
+.agent-note-chip[data-active="true"] button:last-child { color: var(--studio-ink-secondary); }
+.agent-note-chip[data-active="true"] button:last-child:hover:enabled { background: var(--studio-surface-hover); color: var(--studio-accent); }

@@ -187,12 +187,6 @@
 .thought-trigger:hover,
 .thought-step[data-status="active"] .thought-label,
 .thought-step:last-child[data-status="done"] .thought-label { color: var(--studio-bg); }
-.thought-trigger svg {
-  flex-shrink: 0;
-  color: var(--step-muted);
-  transition: transform .2s ease-in-out;
-}
-.thought-trigger[aria-expanded="true"] svg { transform: rotate(180deg); }
 .thought-step[data-status="pending"] .thought-label { color: var(--step-muted); }
 .thought-content {
   display: grid;
@@ -251,7 +245,7 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .thought-content, .thought-trigger svg { transition: none; }
+  .thought-content { transition: none; }
 }
 @keyframes thought-spin { to { transform: rotate(360deg); } }
 
@@ -496,6 +490,7 @@
 .flow-text { display: inline-block; max-width: 100%; font-weight: 480; }
 .flow-text.on { color: var(--studio-bg); font-weight: 540; }
 .flow-answer {
+  white-space: pre-wrap;
   margin: 0 2px 2px 34px;
   font-size: 13px;
   line-height: 1.65;
