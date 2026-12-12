@@ -8,7 +8,6 @@ import {
   Camera,
   CodeXml,
   Copy,
-  Crosshair,
   FileCode2,
   Layers,
   Palette,
@@ -28,7 +27,8 @@ import { Sheet } from "./LibraryTools";
 import { AgentExchange, draftMetadata, receiveProgress, type AgentTurn, type GenerationEvent, type LiveTurn, type TurnResult } from "./AgentConversation";
 import "./agent-workspace.css";
 import { AgentEngine, defaultEngine, normalizeEngine, engineChoice, type EngineConfig, type EngineCatalog } from "./AgentEngine";
-import { captureFrame, type Reference, referenceFromFile, referenceFromUrl } from "./reference";
+import { useAnnotations, annotationPrompt, captureArtwork, type Annotation } from "./AgentAnnotations";
+import { type Reference, referenceFromFile, referenceFromUrl } from "./reference";
 
 const AgentHistory = lazy(() => import("./AgentHistory").then((module) => ({ default: module.AgentHistory })));
 
@@ -37,7 +37,7 @@ export interface AgentInput {
   variant?: AssetVariant;
 }
 type Version = { html: string; brief: string; id: string; number: number; operation?: "generated" | "edited" };
-type Annotation = { kind: "picking" } | { kind: "point"; version: string; x: number; y: number };
+type Generation = string | { answer: string } | { html: string; summary: string };
 type Ticket = { url: string; session: string };
 type DraftPreview =
   | { version: Version; state: "failed" }
@@ -46,6 +46,7 @@ type Draft = {
   name: string;
   versions: Version[];
   turns: AgentTurn[];
+  annotations?: Record<string, Annotation[]>;
   reference?: Reference;
   original?: string;
   mode: "new" | "tweak";
@@ -239,7 +240,6 @@ export function AgentPage({
   const [index, setIndex] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [live, setLive] = useState<LiveTurn>();
-  const [annotation, setAnnotation] = useState<Annotation>();
   const [point, setPoint] = useState(0);
   const [captured, setCaptured] = useState<{ id: string; image: string }>();
   const [status, setStatus] = useState("");
@@ -256,18 +256,23 @@ export function AgentPage({
   const conversation = useRef<HTMLElement>(null);
   const followConversation = useRef(true);
   const conversationOffset = useRef(0);
-  const composerField = useRef<HTMLTextAreaElement>(null);
   const composing = useRef(false);
   const historyHandle = useRef<HTMLButtonElement>(null);
-  const annotationTool = useRef<HTMLButtonElement>(null);
-  const annotationLayer = useRef<HTMLButtonElement>(null);
   const job = useRef<LiveTurn | undefined>(undefined);
   const selection = useRef(0);
   const active = draft.versions[index];
-  const markedPoint = annotation?.kind === "point" && annotation.version === active?.id ? annotation : undefined;
   const { preview, loaded: previewLoaded, retry: retryPreview } = useDraftPreview(active);
   const previewState = active ? preview?.state ?? "loading" : undefined;
   const canSave = previewState === "ready";
+  const controlsDisabled = working || busy || !loaded || saving;
+  const notes = active ? draft.annotations?.[active.id] ?? [] : [];
+  const annotations = useAnnotations({
+    notes,
+    replace: next => patch({ annotations: { ...draft.annotations, [active.id]: next } }),
+    ready: canSave,
+    disabled: controlsDisabled,
+    showArtwork: () => setShowRef(false),
+  });
   const reference = draft.reference;
   const image = reference?.frames[point];
   const extraFrame =
@@ -286,7 +291,7 @@ export function AgentPage({
     followConversation.current = true;
     conversationOffset.current = 0;
     setShowRef(!next.versions.length && Boolean(next.reference?.frames.length));
-    setAnnotation(undefined);
+    annotations.reset();
     setDraft(next);
     setPoint(0);
     setRemember(false);
@@ -299,9 +304,9 @@ export function AgentPage({
     setStatus("");
     setIndex(next);
     setReview("");
-    setAnnotation(undefined);
+    annotations.reset();
   }
-  function append(source: string, brief: string, nextBrief = "", run?: LiveTurn) {
+  function append(source: string, brief: string, nextBrief = "", run?: LiveTurn, changeSummary?: string) {
     if (!run && source === active?.html) {
       retryPreview();
       setPanel(undefined);
@@ -309,14 +314,18 @@ export function AgentPage({
     }
     const number = (draft.versions.at(-1)?.number ?? 0) + 1;
     const version: Version = { html: source, brief, id: crypto.randomUUID(), number, operation: run ? "generated" : "edited" };
-    const { name, summary } = draftMetadata(source);
-    setAnnotation(undefined);
+    const { name, summary: metadata } = draftMetadata(source);
+    const summary = changeSummary ?? metadata;
+    annotations.reset();
     setShowRef(false);
     setIndex(Math.min(draft.versions.length, 9));
     setChanged(true);
     setDraft((previous) => ({
       ...previous, name: previous.name || name, brief: nextBrief,
       versions: [...previous.versions, version].slice(-10),
+      annotations: Object.fromEntries(Object.entries(previous.annotations ?? {}).filter(([id]) =>
+        (!run || id !== active?.id) && previous.versions.slice(-9).some(v => v.id === id)
+      )),
       turns: run ? previous.turns.map((turn) => turn.id === run.id
         ? { ...turn, activity: run.activity, phase: run.phase, result: { state: "ready", versionId: version.id, number, summary } } : turn) : previous.turns,
     }));
@@ -339,17 +348,13 @@ export function AgentPage({
     observer.observe(node.lastElementChild);
     return () => observer.disconnect();
   }, [busy, historyOpen]);
-  useLayoutEffect(() => {
-    if (annotation?.kind === "picking") annotationLayer.current?.focus({ preventScroll: true });
-  }, [annotation]);
   useEffect(() => {
-    if (panel || !historyOpen && annotation?.kind !== "picking") return;
+    if (panel || !historyOpen && !annotations.open) return;
     function closeTransient(event: KeyboardEvent) {
-      if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+      if (event.key !== "Escape" || event.isComposing || document.querySelector("dialog[open]")) return;
       event.preventDefault();
-      if (annotation?.kind === "picking") {
-        setAnnotation(undefined);
-        annotationTool.current?.focus({ preventScroll: true });
+      if (annotations.open) {
+        annotations.escape();
       } else if (historyOpen) {
         setHistoryOpen(false);
         historyHandle.current?.focus({ preventScroll: true });
@@ -357,7 +362,7 @@ export function AgentPage({
     }
     window.addEventListener("keydown", closeTransient);
     return () => window.removeEventListener("keydown", closeTransient);
-  }, [annotation, historyOpen, panel]);
+  }, [annotations, historyOpen, panel]);
   async function choose(item: CatalogItem, variant?: AssetVariant) {
     const current = ++selection.current;
     setWorking(true);
@@ -477,7 +482,7 @@ export function AgentPage({
     if (!frame) return;
     let canceled = false;
     const delay = setTimeout(() => {
-      void captureFrame(frame)
+      void captureArtwork(frame)
         .then((result) => {
           if (!canceled) patch({ reference: { ...reference, frames: [result], times: [0] } });
         })
@@ -498,6 +503,7 @@ export function AgentPage({
       if (selection.current === token) {
         setPoint(0);
         setReview("");
+        annotations.reset();
         setShowRef(true);
         setPanel(undefined);
         patch({ reference: ref, name: draft.name || ref.label });
@@ -512,7 +518,7 @@ export function AgentPage({
     const frame = stage.current?.querySelector("iframe");
     if (!frame || !active) return;
     try {
-      const result = await captureFrame(frame);
+      const result = await captureArtwork(frame);
       setCaptured({ id: active.id, image: result });
       setIncludeFrame(false);
       setStatus("已保存当前帧");
@@ -531,13 +537,15 @@ export function AgentPage({
     setHistoryOpen(false);
     setLive(run);
     setStatus("");
+    annotations.reset();
     const turn: AgentTurn = {
       id,
-      brief: draft.brief,
+      brief: draft.brief.trim() ? draft.brief : `${notes.length} 处标注`,
       input: {
         version: active?.number,
         frames: modelFrames.length,
-        annotated: Boolean(markedPoint),
+        annotated: notes.length > 0,
+        annotations: notes.length ? notes : undefined,
         provider: label,
       },
       activity: [],
@@ -551,9 +559,7 @@ export function AgentPage({
         ...engine,
         brief:
           draft.brief +
-          (markedPoint
-            ? "\n用户在当前草稿中的标注位置：从预览左上角算，横向 " + (markedPoint.x * 100).toFixed(1) + "%，纵向 " + (markedPoint.y * 100).toFixed(1) + "%。优先在这个位置附近应用修改。"
-            : "") +
+          annotationPrompt(notes) +
           (extraFrame ? "\n最后一帧是当前草稿实拍，请定位与原参考的差异。" : "") +
           (reference?.frames.length
             ? "\n参考帧时间（毫秒）" +
@@ -561,12 +567,26 @@ export function AgentPage({
               "，当前选中 " +
               reference.times[point]
             : ""),
-        source: [active?.html, reference?.source].filter(Boolean).join("\n"),
+        source: active?.html ?? "",
+        referenceSource: reference?.source === active?.html ? undefined : reference?.source,
         images: modelFrames,
         examples: examples.join("\n"),
       };
-      const output = await invoke<string>("generate_component", { request });
-      if (job.current?.id === id) append(output, draft.brief, "", job.current);
+      const output = await invoke<Generation>("generate_component", { request });
+      if (job.current?.id !== id) return;
+      if (typeof output === "string") append(output, turn.brief, "", job.current);
+      else if ("html" in output) append(output.html, turn.brief, "", job.current, output.summary);
+      else {
+        const { activity } = job.current;
+        setDraft(previous => {
+          const remaining = { ...previous.annotations };
+          if (active) delete remaining[active.id];
+          return { ...previous, annotations: remaining, brief: "",
+            turns: previous.turns.map(entry => entry.id === id
+              ? { ...entry, activity, phase: "work", result: { state: "answered", answer: output.answer } }
+              : entry) };
+        });
+      }
     } catch (e) {
       if (job.current?.id === id) {
         const { activity, phase } = job.current;
@@ -584,8 +604,8 @@ export function AgentPage({
     }
   }
   function submit() {
-    if (job.current || working || saving || !loaded || panel || composing.current) return;
-    if (!draft.brief.trim()) {
+    if (job.current || working || saving || !loaded || panel || composing.current || annotations.editing) return;
+    if (!draft.brief.trim() && !notes.length) {
       reportFailure("请输入制作要求");
       return;
     }
@@ -622,7 +642,6 @@ export function AgentPage({
       setSaving(false);
     }
   }
-  const controlsDisabled = working || busy || !loaded || saving;
   return (
     <main className="studio-agent">
       {titlebar(
@@ -694,25 +713,7 @@ export function AgentPage({
                 <Paperclip size={34} />
               </button>
             )}
-            {annotation?.kind === "picking" && canSave && !showRef && (
-              <button
-                type="button"
-                ref={annotationLayer}
-                className="agent-annotation-layer"
-                aria-label="标注画布位置"
-                onClick={(event) => {
-                  const bounds = event.currentTarget.getBoundingClientRect();
-                  setAnnotation({
-                    kind: "point",
-                    version: active.id,
-                    x: event.detail === 0 ? 0.5 : Math.max(0, Math.min(1, (event.clientX - bounds.left) / bounds.width)),
-                    y: event.detail === 0 ? 0.5 : Math.max(0, Math.min(1, (event.clientY - bounds.top) / bounds.height)),
-                  });
-                  composerField.current?.focus();
-                }}
-              />
-            )}
-            {markedPoint && !showRef && <i className="agent-annotation-pin" aria-label="已标注位置" style={{ left: (markedPoint.x * 100) + "%", top: (markedPoint.y * 100) + "%" }} />}
+            {canSave && !showRef && !busy && annotations.overlay}
           </div>
           {showRef && reference && reference.frames.length > 0 && (
             <div className="agent-reference tool-row frame-points">
@@ -723,6 +724,7 @@ export function AgentPage({
                 onClick={() => setShowRef(false)}><X size={15} /></button>
             </div>
           )}
+          {!busy && annotations.chips}
           <form className="composer agent-composer" onSubmit={(event) => {event.preventDefault();submit();}}>
             <input
               type="file"
@@ -737,7 +739,6 @@ export function AgentPage({
             />
             <button className="agent-icon" type="button" disabled aria-label="预留入口"><Plus size={17}/></button>
             <textarea
-              ref={composerField}
               rows={1}
               aria-label="制作要求"
               placeholder="发送消息"
@@ -762,15 +763,7 @@ export function AgentPage({
             />
             {loaded && <AgentEngine config={config} onChange={changeEngine} disabled={controlsDisabled} probe={catalog} setProbe={setCatalog} />}
             <div className="agent-compose-actions">
-              <button type="button" className="agent-icon" disabled={!canSave || controlsDisabled} ref={annotationTool}
-                aria-label={markedPoint ? "清除标注" : "点选标注"} title={markedPoint ? "清除标注" : "点选标注"}
-                aria-pressed={Boolean(annotation?.kind === "picking" || markedPoint)}
-                onClick={() => {
-                  setShowRef(false);
-                  setAnnotation(annotation?.kind === "picking" || markedPoint ? undefined : { kind: "picking" });
-                }}>
-                <Crosshair size={17}/>
-              </button>
+              {annotations.button}
               {busy ? (
                 <button key="stop" type="button" className="agent-icon" aria-label="停止生成" title="停止生成"
                   onClick={(event) => {
@@ -780,7 +773,7 @@ export function AgentPage({
                   <Square size={17}/>
                 </button>
               ) : (
-                <button key="send" type="submit" className="agent-icon agent-submit" aria-label="生成草稿" title="生成草稿" disabled={controlsDisabled || !draft.brief.trim()} data-studio-accent>
+                <button key="send" type="submit" className="agent-icon agent-submit" aria-label="生成草稿" title="生成草稿" disabled={controlsDisabled || annotations.editing || (!draft.brief.trim() && !notes.length)} data-studio-accent>
                   <ArrowUp size={17}/>
                 </button>
               )}
@@ -862,7 +855,7 @@ export function AgentPage({
                 <div className="tool-row">
                   <span>{reference.label}</span>
                   {image && <button aria-pressed={showRef} onClick={() => {
-                    setAnnotation(undefined); setShowRef(!showRef); setPanel(undefined);
+                    annotations.reset(); setShowRef(!showRef); setPanel(undefined);
                   }}>对照</button>}
                   <button aria-label="移除参考" onClick={() => {
                     patch({ reference: undefined }); setShowRef(false); setReview(""); setPanel(undefined);

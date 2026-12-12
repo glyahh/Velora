@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Circle, CircleAlert, Loader2, Minus } from "lucide-react";
+import { Check, Circle, CircleAlert, Loader2, Minus } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
 type StepStatus = "done" | "active" | "pending" | "stopped" | "failed";
@@ -58,7 +58,6 @@ export function ThoughtChainStep({
               onClick={() => setChoice(!open)}
             >
               {label}
-              <ChevronDown size={14} aria-hidden="true" />
             </button>
           ) : label}
           {action}
