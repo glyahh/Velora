@@ -3,19 +3,15 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use reqwest::Client;
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::{
-    io::Write,
-    path::{Path, PathBuf},
-    process::Stdio,
-    sync::Mutex,
-    time::Duration,
-};
+use std::{collections::HashMap, io::Read, sync::Mutex, time::Duration};
 use tauri::{Emitter, State, WebviewWindow};
 use tokio::{
-    io::{AsyncBufReadExt, AsyncWriteExt, BufReader},
-    process::Command,
+    io::{AsyncBufReadExt, BufReader},
     sync::oneshot,
 };
+
+#[path = "agent_cli.rs"]
+mod agent_cli;
 
 type Result<T> = std::result::Result<T, String>;
 const MAX_RESPONSE: usize = 4 * 1024 * 1024;
@@ -32,14 +28,42 @@ pub struct Request {
     source: String,
     examples: String,
     images: Vec<String>,
-    consent: bool,
+    command: Option<String>,
+    effort: Option<Effort>,
 }
-#[derive(Deserialize, PartialEq)]
+#[derive(Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 enum Provider {
     Codex,
     Local,
     Cloud,
+    Claude,
+    Gemini,
+    Opencode,
+    Cursor,
+    Custom,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Effort {
+    Low,
+    Medium,
+    High,
+    Xhigh,
+    Max,
+}
+
+impl Effort {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Low => "low",
+            Self::Medium => "medium",
+            Self::High => "high",
+            Self::Xhigh => "xhigh",
+            Self::Max => "max",
+        }
+    }
 }
 #[derive(Default)]
 pub struct Jobs(Mutex<Option<(String, oneshot::Sender<()>)>>);
@@ -62,21 +86,6 @@ pub async fn save_model_key(window: WebviewWindow, key: String) -> Result<()> {
     api_key()?
         .set_password(key.trim())
         .map_err(|_| "保存凭据失败".into())
-}
-
-fn codex_path() -> Option<PathBuf> {
-    let search = std::env::var_os("PATH")?;
-    let npm=Path::new("node_modules/@openai/codex/node_modules/@openai/codex-win32-x64/vendor/x86_64-pc-windows-msvc");
-    std::env::split_paths(&search)
-        .filter(|p| p.is_absolute())
-        .flat_map(|dir| {
-            [
-                dir.join("codex.exe"),
-                dir.join(npm).join("bin/codex.exe"),
-                dir.join(npm).join("codex/codex.exe"),
-            ]
-        })
-        .find(|p| p.is_file())
 }
 
 fn prompt(req: &Request) -> String {
@@ -106,13 +115,73 @@ fn image_data(value: &str) -> Result<&str> {
     Ok(data)
 }
 
-async fn run_cli(req: &Request, window: &WebviewWindow) -> Result<String> {
-    let exe = codex_path().ok_or("找不到 Codex CLI，请先安装并登录")?;
+fn emit_stage(window: &WebviewWindow, id: &str, stage: &str) {
+    let _ = window.emit("studio-generation", json!({"id": id, "stage": stage}));
+}
+
+#[tauri::command]
+pub async fn detect_agent_tools(
+    window: WebviewWindow,
+    commands: HashMap<String, String>,
+    port: u16,
+) -> Result<Value> {
+    trusted(&window)?;
+    let mut available = agent_cli::detect(&commands);
+    let cloud = api_key().and_then(|entry| {
+        entry
+            .get_password()
+            .map_err(|_| "未配置 OpenAI API 密钥".into())
+    });
+    available.insert(
+        "cloud".into(),
+        json!({"available": cloud.is_ok_and(|key| !key.trim().is_empty())}),
+    );
+    let local = if let Some(models) = local_models(port).await {
+        json!({"available": true, "models": models})
+    } else {
+        json!({"available": false})
+    };
+    available.insert("local".into(), local);
+    Ok(Value::Object(available))
+}
+
+async fn local_models(port: u16) -> Option<Vec<String>> {
+    let client = Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(2))
+        .build()
+        .ok()?;
+    let mut response = client
+        .get(format!("http://127.0.0.1:{port}/api/tags"))
+        .send()
+        .await
+        .ok()?
+        .error_for_status()
+        .ok()?;
+    let body: Value = serde_json::from_slice(&response_bytes(&mut response).await.ok()?).ok()?;
+    Some(
+        body["models"]
+            .as_array()?
+            .iter()
+            .filter_map(|model| {
+                model["name"]
+                    .as_str()
+                    .or_else(|| model["model"].as_str())
+                    .map(str::to_owned)
+            })
+            .collect(),
+    )
+}
+
+async fn run_codex(req: &Request, window: &WebviewWindow) -> Result<String> {
+    let cli = agent_cli::resolve(Provider::Codex, req.command.as_deref())
+        .ok_or("找不到 Codex CLI，请先安装并登录")?;
     let dir = tempfile::tempdir().map_err(|_| "无法建立任务目录")?;
     let out = dir.path().join("result.html");
-    let mut command = Command::new(exe);
+    let mut command = cli.command(dir.path());
     command
-        .current_dir(dir.path())
+        .args(["--ask-for-approval", "never"])
         .args([
             "exec",
             "--ephemeral",
@@ -123,40 +192,22 @@ async fn run_cli(req: &Request, window: &WebviewWindow) -> Result<String> {
             "--ignore-user-config",
         ])
         .arg("--output-last-message")
-        .arg(&out)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    #[cfg(windows)]
-    command.creation_flags(0x08000000);
+        .arg(&out);
     if !req.model.trim().is_empty() {
         command.arg("--model").arg(req.model.trim());
     }
-    for (index, image) in req.images.iter().enumerate() {
-        let ext = if image.starts_with("data:image/jpeg") {
-            "jpg"
-        } else if image.starts_with("data:image/webp") {
-            "webp"
-        } else {
-            "png"
-        };
-        let path = dir.path().join(format!("frame-{index}.{ext}"));
-        let bytes = STANDARD
-            .decode(image_data(image)?)
-            .map_err(|_| "参考图损坏")?;
-        std::fs::File::create(&path)
-            .and_then(|mut f| f.write_all(&bytes))
-            .map_err(|_| "参考图写入失败")?;
-        command.arg("--image").arg(path);
+    if let Some(effort) = req.effort {
+        command
+            .arg("-c")
+            .arg(format!("model_reasoning_effort={}", effort.as_str()));
+    }
+    for image in agent_cli::frame_paths(dir.path(), &req.images)? {
+        command.arg("--image").arg(image);
     }
     let mut child = command.arg("-").spawn().map_err(|_| "无法启动 Codex CLI")?;
-    let mut input = child.stdin.take().ok_or("无法发送任务")?;
+    let input = child.stdin.take().ok_or("无法发送任务")?;
     let brief = prompt(req);
-    let writer = async move {
-        input.write_all(brief.as_bytes()).await?;
-        input.shutdown().await
-    };
+    let writer = agent_cli::write_prompt(input, &brief);
     let output = child.stdout.take().ok_or("无法读取生成进度")?;
     let events = async {
         let mut lines = BufReader::new(output).lines();
@@ -164,13 +215,26 @@ async fn run_cli(req: &Request, window: &WebviewWindow) -> Result<String> {
             let Ok(value) = serde_json::from_str::<Value>(&line) else {
                 continue;
             };
-            if let Some(stage) = value["type"].as_str().filter(|s| {
-                matches!(
-                    *s,
-                    "turn.started" | "item.started" | "item.completed" | "turn.completed"
-                )
-            }) {
-                let _ = window.emit("studio-generation", json!({"id":req.id,"stage":stage}));
+            if let Some(stage) = value["type"]
+                .as_str()
+                .filter(|s| matches!(*s, "turn.started" | "item.started" | "item.completed"))
+            {
+                let item = &value["item"];
+                let kind = match item["type"].as_str() {
+                    Some("agent_message") => Some("reply"),
+                    Some("command_execution") => Some("command"),
+                    Some("mcp_tool_call") => Some("mcp"),
+                    Some("file_change") => Some("files"),
+                    Some("web_search") => Some("search"),
+                    _ => None,
+                };
+                let activity = kind.zip(item["id"].as_str()).map(|(kind, id)| {
+                    json!({"id": id, "kind": kind, "failed": item["status"] == "failed"})
+                });
+                let _ = window.emit(
+                    "studio-generation",
+                    json!({"id":req.id,"stage":stage,"item":activity}),
+                );
             }
         }
         Ok::<(), std::io::Error>(())
@@ -180,7 +244,13 @@ async fn run_cli(req: &Request, window: &WebviewWindow) -> Result<String> {
     if !status.success() {
         return Err("Codex CLI 生成失败，请检查登录状态、版本和模型配置".into());
     }
-    let final_text = std::fs::read_to_string(out).map_err(|_| "没有收到生成结果")?;
+    let mut final_text = String::new();
+    std::fs::File::open(out)
+        .and_then(|file| {
+            file.take((MAX_RESPONSE + 1) as u64)
+                .read_to_string(&mut final_text)
+        })
+        .map_err(|_| "没有收到生成结果")?;
     model_output(&final_text)
 }
 
@@ -205,9 +275,16 @@ async fn run_http(req: &Request, client: &Client) -> Result<String> {
         let key = api_key()?
             .get_password()
             .map_err(|_| "请先在模型设置中保存 API 密钥")?;
-        client.post("https://api.openai.com/v1/responses").bearer_auth(key).json(&json!({
+        let mut body = json!({
             "model":req.model,"store":false,"input":[{"role":"user","content":parts}],"max_output_tokens":8192
-        }))
+        });
+        if let Some(effort) = req.effort {
+            body["reasoning"] = json!({"effort":effort.as_str()});
+        }
+        client
+            .post("https://api.openai.com/v1/responses")
+            .bearer_auth(key)
+            .json(&body)
     };
     let mut response = call
         .send()
@@ -219,13 +296,7 @@ async fn run_http(req: &Request, client: &Client) -> Result<String> {
             response.status()
         ));
     }
-    let mut bytes = vec![];
-    while let Some(chunk) = response.chunk().await.map_err(|_| "模型回复中断")? {
-        if chunk.len() > MAX_RESPONSE - bytes.len() {
-            return Err("模型回复过大".into());
-        }
-        bytes.extend_from_slice(&chunk);
-    }
+    let bytes = response_bytes(&mut response).await?;
     let body: Value = serde_json::from_slice(&bytes).map_err(|_| "模型返回格式无效")?;
     let answer = if req.provider == Provider::Local {
         body["message"]["content"].as_str()
@@ -242,6 +313,17 @@ async fn run_http(req: &Request, client: &Client) -> Result<String> {
     model_output(answer.ok_or("模型没有返回组件代码")?)
 }
 
+async fn response_bytes(response: &mut reqwest::Response) -> Result<Vec<u8>> {
+    let mut bytes = vec![];
+    while let Some(chunk) = response.chunk().await.map_err(|_| "模型回复中断")? {
+        if chunk.len() > MAX_RESPONSE - bytes.len() {
+            return Err("模型回复过大".into());
+        }
+        bytes.extend_from_slice(&chunk);
+    }
+    Ok(bytes)
+}
+
 #[tauri::command]
 pub async fn generate_component(
     window: WebviewWindow,
@@ -249,9 +331,6 @@ pub async fn generate_component(
     request: Request,
 ) -> Result<String> {
     trusted(&window)?;
-    if request.provider != Provider::Local && !request.consent {
-        return Err("请确认本次发送内容".into());
-    }
     if request.brief.trim().is_empty()
         || request.brief.len() > 16000
         || request.source.len() > 1024 * 1024
@@ -260,6 +339,9 @@ pub async fn generate_component(
         || request.model.len() > 160
     {
         return Err("请缩短输入或减少参考帧".into());
+    }
+    if request.model.trim_start().starts_with('-') || request.model.chars().any(char::is_control) {
+        return Err("模型名称无效".into());
     }
     for image in &request.images {
         image_data(image)?;
@@ -273,16 +355,21 @@ pub async fn generate_component(
         *running = Some((request.id.clone(), send));
     }
     let run = async {
-        if request.provider == Provider::Codex {
-            return run_cli(&request, &window).await;
+        emit_stage(&window, &request.id, "read.started");
+        emit_stage(&window, &request.id, "work.started");
+        match request.provider {
+            Provider::Codex => run_codex(&request, &window).await,
+            Provider::Local | Provider::Cloud => {
+                let mut client = Client::builder()
+                    .redirect(reqwest::redirect::Policy::none())
+                    .connect_timeout(Duration::from_secs(10));
+                if request.provider == Provider::Local {
+                    client = client.no_proxy();
+                }
+                run_http(&request, &client.build().map_err(|_| "模型服务不可用")?).await
+            }
+            _ => agent_cli::run(&request).await,
         }
-        let mut client = Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(10));
-        if request.provider == Provider::Local {
-            client = client.no_proxy();
-        }
-        run_http(&request, &client.build().map_err(|_| "模型服务不可用")?).await
     };
     let result = tokio::select! {
         value=run=>value,
@@ -292,6 +379,10 @@ pub async fn generate_component(
     let mut running = jobs.0.lock().map_err(|_| "任务不可用")?;
     if running.as_ref().is_some_and(|(id, _)| *id == request.id) {
         running.take();
+    }
+    drop(running);
+    if result.is_ok() {
+        emit_stage(&window, &request.id, "turn.completed");
     }
     result
 }

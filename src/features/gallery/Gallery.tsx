@@ -41,6 +41,7 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
+  type ReactNode,
 } from "react";
 import { AssetCover } from "@/components/studio/AssetCover";
 import {
@@ -903,10 +904,10 @@ export function Gallery() {
       onRename={handleRenameAsset}
     />
   );
-  return (
-    <div className="studio-shell studio-library">
-      <FailureNotice />
+  const titlebar = (agentTools?: ReactNode, workName?: string) => (
       <WindowTitlebar
+        agentTools={agentTools}
+        workName={workName}
         sidebarCollapsed={sidebarCollapsed}
         inspectorCollapsed={inspectorCollapsed}
         homeMode={homeMode}
@@ -942,9 +943,14 @@ export function Gallery() {
         }}
         onRefresh={refresh}
       />
-
+  );
+  return (
+    <div className="studio-shell studio-library">
+      <FailureNotice />
+      {!agent && titlebar()}
       {agent ? (
         <AgentPage
+          titlebar={titlebar}
           items={(library?.items ?? activeItems).filter((i) => !i.trashed)}
           input={agentInput}
           save={save}
@@ -968,7 +974,7 @@ export function Gallery() {
               transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
               style={{
                 gridTemplateColumns: [
-                  nav.pin ? "224px" : "0px",
+                  nav.pin ? "var(--library-sidebar-width)" : "0px",
                   "minmax(0, 1fr)",
                   inspectorCollapsed || lightbox ? "0px" : `1px ${inspectorWidth}px`,
                 ].join(" "),

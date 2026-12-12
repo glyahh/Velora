@@ -249,6 +249,7 @@ fn main() -> tauri::Result<()> {
             sync::set_sync_enabled,
             sync::sync_online,
             authoring::generate_component,
+            authoring::detect_agent_tools,
             authoring::save_model_key,
             authoring::cancel_generation,
             library::capture_studio,

@@ -14,7 +14,7 @@ import {
   WandSparkles,
 } from "lucide-react";
 import { motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { SyncView } from "@/features/gallery/sync/state";
 import { cn } from "@/lib/utils";
 
@@ -22,6 +22,8 @@ interface WindowTitlebarProps {
   sidebarCollapsed: boolean;
   pinned: boolean;
   agent: boolean;
+  agentTools?: ReactNode;
+  workName?: string;
   onAgent: () => void;
   onSync: () => void;
   pending: boolean;
@@ -48,6 +50,8 @@ export function WindowTitlebar({
   sidebarCollapsed,
   pinned,
   agent,
+  agentTools,
+  workName,
   onAgent,
   onSync,
   pending,
@@ -135,6 +139,14 @@ export function WindowTitlebar({
   return (
     <header className="studio-titlebar" data-tauri-drag-region>
       <div className="studio-titlebar-left">
+        {agent && (
+          <>
+            <button type="button" className="titlebar-tool-btn" aria-label="组件库" title="返回组件库" onClick={onAgent}>
+              <ArrowLeft size={16} />
+            </button>
+            <h1 aria-label="Agent">{agentTools}</h1>
+          </>
+        )}
         <motion.button
           hidden={agent}
           type="button"
@@ -172,8 +184,10 @@ export function WindowTitlebar({
         onDoubleClick={toggleMaximizeWindow}
       />
 
+      {agent && workName && <span className="agent-work-name" title={workName}>{workName}</span>}
       <div className="studio-titlebar-right">
         <button
+          hidden={agent}
           className={cn(
             "titlebar-tool-btn",
             (syncOpen || pending || syncPhase === "attention") && "is-active",
@@ -186,18 +200,8 @@ export function WindowTitlebar({
         >
           <SyncIcon size={16} className={syncing ? "sync-spin" : undefined} />
         </button>
-        <button className="studio-agent-link" onClick={onAgent}>
-          {agent ? (
-            <>
-              <ArrowLeft size={15} />
-              组件库
-            </>
-          ) : (
-            <>
-              <WandSparkles size={15} />
-              Agent
-            </>
-          )}
+        <button hidden={agent} className="studio-agent-link" onClick={onAgent}>
+          <WandSparkles size={15} />Agent
         </button>
         {canRefresh && !agent && (
           <motion.button

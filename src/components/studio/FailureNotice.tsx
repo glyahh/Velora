@@ -7,16 +7,16 @@ type Summary =
   | "预览失败" | "复制失败" | "操作失败" | "请输入制作要求" | "素材已更新";
 
 class Failure extends Event {
-  constructor(readonly summary: Summary, readonly detail: string) {
+  constructor(readonly summary: Summary, readonly detail: string, readonly signal?: AbortSignal) {
     super("failure");
   }
 }
 
 const notifications = new EventTarget();
 
-export function reportFailure(summary: Summary, reason?: unknown) {
+export function reportFailure(summary: Summary, reason?: unknown, signal?: AbortSignal) {
   const detail = reason instanceof Error ? reason.message : String(reason ?? "");
-  if (detail !== "已取消") notifications.dispatchEvent(new Failure(summary, detail));
+  if (detail !== "已取消" && !signal?.aborted) notifications.dispatchEvent(new Failure(summary, detail, signal));
 }
 
 function safeDetail(text: string) {
@@ -48,10 +48,13 @@ export function FailureNotice() {
     const node = ref.current;
     if (!failure || !node) return;
     if (!node.matches(":popover-open")) node.showPopover();
-    const close = () => setFailure(undefined);
+    const close = () => setFailure(current => current === failure ? undefined : current);
+    if (failure.signal?.aborted) return close();
+    failure.signal?.addEventListener("abort", close);
     owner.addEventListener("close", close);
     const timer = window.setTimeout(close, 5500);
     return () => {
+      failure.signal?.removeEventListener("abort", close);
       owner.removeEventListener("close", close);
       window.clearTimeout(timer);
     };

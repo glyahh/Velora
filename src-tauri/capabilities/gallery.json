@@ -18,6 +18,7 @@
     "allow-sync-library",
     "allow-resolve-conflict",
     "allow-generate-component",
+    "allow-detect-agent-tools",
     "allow-save-model-key",
     "allow-cancel-generation",
     "allow-read-library",
