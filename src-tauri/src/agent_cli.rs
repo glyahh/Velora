@@ -12,9 +12,10 @@ use tokio::{
     process::{ChildStdin, Command},
 };
 
-const BUILTINS: [(&str, Provider); 5] = [
+const BUILTINS: [(&str, Provider); 6] = [
     ("codex", Provider::Codex),
     ("claude", Provider::Claude),
+    ("antigravity", Provider::Antigravity),
     ("gemini", Provider::Gemini),
     ("opencode", Provider::Opencode),
     ("cursor", Provider::Cursor),
@@ -51,6 +52,12 @@ pub(super) fn detect(commands: &HashMap<String, String>) -> Map<String, Value> {
         let cli = find_cli(provider, commands.get(id).map(String::as_str), &dirs);
         result.insert(id.into(), json!({"available": cli.is_some()}));
     }
+    if !commands.contains_key("codex") {
+        if let Some((models, levels)) = codex_models() {
+            result["codex"]["models"] = models;
+            result["codex"]["efforts"] = levels;
+        }
+    }
     result.insert("custom".into(), json!({"available": false}));
     for (id, command) in commands {
         if id != "cloud" && id != "local" && BUILTINS.iter().all(|(key, _)| key != id) {
@@ -59,6 +66,45 @@ pub(super) fn detect(commands: &HashMap<String, String>) -> Map<String, Value> {
         }
     }
     result
+}
+
+fn codex_models() -> Option<(Value, Value)> {
+    let root = env::var_os("CODEX_HOME")
+        .map(PathBuf::from)
+        .or_else(|| env::var_os("USERPROFILE").map(|p| PathBuf::from(p).join(".codex")))?;
+    if !root.is_absolute() {
+        return None;
+    }
+    let path = root.join("models_cache.json");
+    if std::fs::metadata(&path).ok()?.len() > 16 * 1024 * 1024 {
+        return None;
+    }
+    let data: Value = serde_json::from_slice(&std::fs::read(path).ok()?).ok()?;
+    let mut models = Vec::new();
+    let mut levels = Map::new();
+    for entry in data["models"].as_array()? {
+        let Some(slug) = entry["slug"].as_str() else {
+            continue;
+        };
+        if entry["visibility"] != "list"
+            || !slug.starts_with("gpt-")
+            || slug.len() > 100
+            || !slug
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b".-_".contains(&b))
+        {
+            continue;
+        }
+        models.push(slug);
+        if let Some(options) = entry["supported_reasoning_levels"].as_array() {
+            let values = options
+                .iter()
+                .filter_map(|option| option["effort"].as_str())
+                .collect::<Vec<_>>();
+            levels.insert(slug.to_owned(), json!(values));
+        }
+    }
+    (!models.is_empty()).then(|| (json!(models), Value::Object(levels)))
 }
 
 fn path_dirs() -> Vec<PathBuf> {
@@ -173,6 +219,7 @@ fn find_cli(provider: Provider, override_command: Option<&str>, dirs: &[PathBuf]
             "claude.exe",
             "node_modules/@anthropic-ai/claude-code/bin/claude.exe",
         ],
+        Provider::Antigravity => &["agy.exe"],
         Provider::Gemini => &["gemini.exe", "node_modules/@google/gemini-cli/bundle/gemini.js"],
         Provider::Opencode => &[
             "opencode.exe",
@@ -210,6 +257,13 @@ fn find_cli(provider: Provider, override_command: Option<&str>, dirs: &[PathBuf]
     }
     if provider == Provider::Codex {
         return codex_desktop_path().map(|executable| Cli {
+            executable,
+            script: None,
+        });
+    }
+    if provider == Provider::Antigravity {
+        let executable = PathBuf::from(env::var_os("LOCALAPPDATA")?).join("agy/bin/agy.exe");
+        return executable.is_file().then_some(Cli {
             executable,
             script: None,
         });
@@ -265,29 +319,56 @@ pub(super) async fn run(req: &Request) -> Result<String> {
             cmd.args([
                 "--print",
                 "--output-format",
-                if req.images.is_empty() {
-                    "json"
-                } else {
-                    "stream-json"
-                },
+                "stream-json",
+                "--verbose",
                 "--tools",
                 "",
                 "--strict-mcp-config",
-                "--setting-sources",
-                "",
+                "--safe-mode",
                 "--no-session-persistence",
                 "--no-chrome",
                 "--disable-slash-commands",
             ]);
+            if env::var_os("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC").is_none() {
+                cmd.env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1");
+            }
+            if env::var_os("API_TIMEOUT_MS").is_none() {
+                cmd.env("API_TIMEOUT_MS", "60000");
+            }
             if let Some(effort) = req.effort {
-                cmd.arg("--effort").arg(effort.as_str());
+                cmd.env("CLAUDE_CODE_EFFORT_LEVEL", effort.as_str())
+                    .arg("--effort")
+                    .arg(effort.as_str());
             }
             if !req.images.is_empty() {
-                cmd.args(["--input-format", "stream-json", "--verbose"]);
+                cmd.args(["--input-format", "stream-json"]);
                 brief = claude_frames(&brief, &req.images)?;
             }
         }
         Provider::Gemini => {
+            if env::var_os("GEMINI_CLI_TRUST_WORKSPACE").is_none() {
+                cmd.env("GEMINI_CLI_TRUST_WORKSPACE", "true");
+            }
+            if let Some(effort) = req.effort {
+                let level = effort.as_str().to_uppercase();
+                let mut targets = vec![req.model.as_str()];
+                if req.model == "gemini-3.1-pro-preview" {
+                    targets.push("gemini-3.1-pro-preview-customtools");
+                }
+                let overrides = targets.iter().map(|model| json!({
+                    "match":{"model":model,"isChatModel":true},
+                    "modelConfig":{"generateContentConfig":{"thinkingConfig":{"thinkingLevel":level}}}
+                })).collect::<Vec<_>>();
+                let config = dir.path().join(".gemini");
+                std::fs::create_dir(&config)
+                    .and_then(|()| {
+                        std::fs::write(
+                            config.join("settings.json"),
+                            json!({"modelConfigs":{"customOverrides":overrides}}).to_string(),
+                        )
+                    })
+                    .map_err(|_| "无法设置 Gemini 思考强度")?;
+            }
             // Only our generated filenames should be interpreted as Gemini @ references.
             std::fs::write(dir.path().join("studio-task.txt"), &brief)
                 .map_err(|_| "无法准备 Gemini 任务")?;
@@ -362,7 +443,9 @@ pub(super) async fn run(req: &Request) -> Result<String> {
         }
         cmd.arg("--").arg(std::mem::take(&mut brief));
     }
+    cmd.stderr(Stdio::piped());
     let mut child = cmd.spawn().map_err(|_| format!("无法启动 {name}"))?;
+    let stderr = child.stderr.take().ok_or("无法读取工具状态")?;
     let input = child.stdin.take().ok_or("无法发送任务")?;
     let output = child.stdout.take().ok_or("无法读取生成结果")?;
     let mut bytes = Vec::new();
@@ -372,13 +455,40 @@ pub(super) async fn run(req: &Request) -> Result<String> {
             .read_to_end(&mut bytes)
             .await
     };
-    let (sent, read) = tokio::join!(write_prompt(input, &brief), read);
+    let mut diagnostics = Vec::new();
+    let drain = async {
+        let mut stream = stderr.take(32 * 1024);
+        stream.read_to_end(&mut diagnostics).await?;
+        tokio::io::copy(&mut stream.into_inner(), &mut tokio::io::sink()).await
+    };
+    let (sent, read, _) = tokio::join!(write_prompt(input, &brief), read, drain);
     if bytes.len() > MAX_RESPONSE * 2 {
         return Err("模型回复过大".into());
     }
     let status = child.wait().await.map_err(|_| format!("{name} 中断"))?;
     let failed = || format!("{name} 生成失败，请检查登录状态、版本和模型配置");
     if !status.success() {
+        let error = String::from_utf8_lossy(&diagnostics);
+        if req.provider == Provider::Gemini
+            && error.contains("no longer supported for Gemini Code Assist")
+        {
+            return Err("Google 已停用个人账号的 Gemini CLI 登录。请在 Gemini CLI 配置可用的 API 或企业账号。".into());
+        }
+        if req.provider == Provider::Claude
+            && (error.contains("Not logged in")
+                || String::from_utf8_lossy(&bytes).contains("Not logged in"))
+        {
+            return Err("Claude Code 未登录，请在本机完成登录后重试".into());
+        }
+        if req.provider == Provider::Claude {
+            let output = String::from_utf8_lossy(&bytes);
+            if output.contains("timeout")
+                || output.contains("timed out")
+                || error.contains("timeout")
+            {
+                return Err("Claude Code 请求超时，请检查连接后重试".into());
+            }
+        }
         return Err(failed());
     }
     sent.map_err(|_| format!("{name} 无法接收任务"))?;
@@ -405,12 +515,12 @@ pub(super) async fn run(req: &Request) -> Result<String> {
         }
         return model_output(&result);
     }
-    let value: Value = if req.provider == Provider::Claude && !req.images.is_empty() {
+    let value: Value = if req.provider == Provider::Claude {
         answer
             .lines()
             .rev()
             .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-            .find(|event| event["type"] == "result")
+            .find(|event| event["type"] == "result" || event["result"].is_string())
             .ok_or("Claude Code 未返回最终结果")?
     } else {
         serde_json::from_str(&answer).map_err(|_| "模型返回格式无效")?
