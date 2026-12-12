@@ -45,6 +45,7 @@
 !/src-tauri/src/
 !/src-tauri/src/asset_preview.rs
 !/src-tauri/src/authoring.rs
+!/src-tauri/src/agent_cli.rs
 !/src-tauri/src/catalog.rs
 !/src-tauri/src/config.rs
 !/src-tauri/src/library.rs
@@ -81,11 +82,18 @@
 
 !/src/components/ui/
 !/src/components/ui/backgrounds-glyph.tsx
+!/src/components/ui/components-ai-thought-chain.tsx
 
 !/src/features/
 
 !/src/features/gallery/
 !/src/features/gallery/AgentPage.tsx
+!/src/features/gallery/agent-workspace.css
+!/src/features/gallery/agent-engine.css
+!/src/features/gallery/AgentHistoryLight.tsx
+!/src/features/gallery/AgentHistory.tsx
+!/src/features/gallery/AgentEngine.tsx
+!/src/features/gallery/AgentConversation.tsx
 !/src/features/gallery/Gallery.tsx
 !/src/features/gallery/LibraryTools.tsx
 !/src/features/gallery/catalog.ts

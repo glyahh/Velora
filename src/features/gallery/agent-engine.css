@@ -1,0 +1,160 @@
+.agent-output .composer.agent-composer:has(.engine) {
+  grid-template-columns: 32px minmax(0, 1fr) auto auto;
+  position: relative;
+  background: #232220;
+  border-color: #45423e;
+  padding: 7px 8px;
+  gap: 6px;
+  border-radius: 26px;
+  container: agent-entry / inline-size;
+}
+.engine, .engine-key, .engine-board-head, .engine-choice, .engine-board-head button,
+.engine-field-bottom, .engine-fields [role="switch"] { display: flex; align-items: center; }
+.engine { gap: 1px; position: relative; min-width: 0; font-size: 13px; font-weight: 480; color: #d0ccc6; }
+.engine svg { width: 17px; height: 17px; flex: none; stroke-width: 1.7; }
+.engine-key {
+  gap: 7px;
+  padding: 0 9px;
+  min-width: 0;
+  max-width: 165px;
+  height: 31px;
+  white-space: nowrap;
+  border-radius: 9px;
+  transition: color .14s, background .14s;
+}
+.engine-key .engine-angle { width: 12px; height: 12px; color: #98938c; }
+.engine-key[aria-expanded="true"] .engine-angle { transform: rotate(180deg); }
+.engine-key:hover:enabled, .engine-key[aria-expanded="true"], .engine-board-head button:hover:enabled,
+.engine-choice:hover:enabled, .engine-field-bottom button:not(.engine-commit):hover:enabled {
+  background: #ffffff10;
+  color: var(--studio-bg);
+}
+.engine-key span:not(.engine-levels), .engine-choice > span:not(.engine-levels), .engine-board-head b {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.engine-levels { display: inline-flex; height: 14px; align-items: flex-end; gap: 2px; flex: none; }
+.engine-levels i { width: 2.5px; background: currentColor; border-radius: 1px; }
+.engine-key[data-key="effort"] { margin-right: 6px; }
+.engine::after { content: ""; height: 16px; width: 1px; background: #484640; margin: 0 4px; }
+.engine-board {
+  position: absolute;
+  z-index: 20;
+  bottom: calc(100% + 17px);
+  right: 9px;
+  width: 274px;
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  background: #242321;
+  border: 1px solid #ffffff23;
+  box-shadow: 0 11px 36px #120e0a35, 0 2px 6px #100c0926;
+  border-radius: 16px;
+  color: var(--studio-bg);
+  text-align: left;
+  max-height: min(480px, calc(100dvh - 148px));
+  overflow: auto;
+  scrollbar-width: thin;
+  animation: engine-rise .2s var(--ease-swiss);
+  transform-origin: bottom;
+}
+.engine-tools, .engine-setup { right: auto; left: 0; }
+.engine-models { width: 244px; right: 55px; }
+.engine-effort { width: 182px; }
+.engine-edit { width: 288px; }
+.engine-board-head { gap: 4px; padding: 4px 4px 7px 10px; color: #b8b4ad; font-size: 12px; min-height: 38px; flex: none; }
+.engine-board-head b { font-weight: 540; margin-right: auto; }
+.engine-board-head button { width: 26px; height: 26px; border-radius: 7px; flex: none; justify-content: center; }
+.engine-board-head button svg { width: 15px; height: 15px; }
+.engine-choice {
+  width: 100%;
+  border-radius: 9px;
+  gap: 11px;
+  height: 37px;
+  min-height: 36px;
+  padding: 0 11px;
+  font-size: 13.5px;
+  letter-spacing: -.012em;
+  transition: background .11s;
+  text-align: left;
+  flex-shrink: 0;
+}
+.engine-choice[aria-pressed="true"] { background: #393632; color: var(--studio-bg); }
+.engine-choice[aria-pressed="true"]:hover:enabled { background: #423e39; }
+.engine-tail { flex: none; margin-left: auto; font-size: 12px; color: #aca8a1; white-space: nowrap; }
+.engine-row-end { margin-left: auto; color: #aca8a1; }
+.engine-tail + .engine-row-end { margin-left: 0; }
+.engine-board .engine-tick { color: color-mix(in srgb, var(--studio-accent) 64%, var(--studio-bg)); stroke-width: 2.4; }
+.engine-secondary { color: #c2beb7; }
+.engine-board hr { margin: 5px 10px; border: none; border-top: 1px solid #ffffff17; flex-shrink: 0; }
+.engine-board input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid #ffffff1f;
+  outline: none;
+  box-shadow: none;
+  background: #1b1a18;
+  color: var(--studio-bg);
+  border-radius: 8px;
+  font-size: 13px;
+  caret-color: var(--studio-accent);
+}
+.engine-board .engine-model-filter { width: calc(100% - 12px); margin: 0 6px 7px; flex-shrink: 0; }
+.engine-fields { display: grid; gap: 12px; padding: 2px 10px 10px; }
+.engine-fields label { display: grid; gap: 5px; color: #bdb9b4; font-size: 12px; }
+.engine-fields [role="switch"] { justify-content: space-between; height: 26px; }
+.engine-fields [role="switch"] i { width: 32px; border-radius: 20px; background: #56524e; padding: 3px; }
+.engine-fields [role="switch"] i::before {
+  content: "";
+  display: block;
+  width: 13px;
+  height: 13px;
+  background: var(--studio-bg);
+  border-radius: 50%;
+  transition: transform .2s var(--ease-swiss);
+}
+.engine-fields [aria-checked="true"] i, .engine-field-bottom .engine-commit { background: var(--studio-accent); color: var(--studio-accent-ink); }
+.engine-fields [aria-checked="true"] i::before { transform: translateX(13px); }
+.engine-field-bottom { padding-top: 4px; justify-content: flex-end; gap: 6px; }
+.engine-field-bottom button { padding: 7px 12px; border-radius: 8px; }
+.engine-field-bottom .engine-commit:hover:enabled { background: var(--studio-accent-hover); }
+.engine-scan { color: #b8b4ad; font-size: 12px; padding: 3px 10px 7px; }
+.engine-turn { animation: engine-roll 1s linear infinite; }
+.engine-choices { overflow-y: auto; min-height: 0; scrollbar-width: thin; }
+.agent-output .agent-composer:has(.engine) .agent-submit:enabled { background: var(--studio-accent); }
+.agent-output .agent-composer:has(.engine) textarea { padding-left: 3px; font-size: 14px; }
+
+@keyframes engine-roll { to { transform: rotate(360deg); } }
+@keyframes engine-rise { from { transform: translateY(7px) scale(.985); opacity: 0; } }
+
+@container agent-entry (max-width: 660px) {
+  .engine .engine-tool-name { display: none; }
+  .engine-key { padding: 0 5px; gap: 4px; max-width: 122px; }
+  .engine-tools, .engine-setup, .engine-models, .engine-edit { left: auto; right: 0; }
+}
+@container agent-entry (max-width: 503px) {
+  .engine { position: static; grid-column: 1 / -1; grid-row: 2; margin-left: 6px; gap: 4px; }
+  .engine::after { display: none; }
+  .engine .engine-tool-name { display: block; }
+  .engine-key { font-size: 12px; max-width: 41%; }
+  .engine .engine-board { width: min(290px, 95%); bottom: calc(100% + 6px); left: 0; right: auto; max-height: min(455px, max(160px, calc(100dvh - 292px))); }
+  .agent-composer:has(.engine) .agent-compose-actions { grid-column: 4; grid-row: 1; }
+  .agent-composer:has(.engine) textarea { grid-column: 2 / 4; grid-row: 1; }
+  .engine-board .engine-choice { height: 34px; min-height: 34px; }
+  .engine-fields { gap: 8px; }
+}
+@container agent-entry (max-width: 315px) {
+  .engine-key .engine-angle { display: none; }
+  .engine { margin-left: 0; gap: 0; }
+  .engine-key { max-width: 47%; padding: 0 4px; }
+  .engine .engine-board { width: min(295px, calc(100vw - 48px)); max-height: max(160px, calc(100dvh - 310px)); }
+}
+@media (max-width: 479px) {
+  .studio-agent .agent-columns[data-history="true"] .agent-composer:has(.engine) { grid-template-columns: 25px minmax(0, 1fr) 0 auto; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .engine-board, .engine-turn { animation: none; }
+  .engine-key, .engine-choice, .engine-fields [role="switch"] i::before { transition: none; }
+}

@@ -15,6 +15,7 @@ fn main() {
         "sync_library",
         "resolve_conflict",
         "generate_component",
+        "detect_agent_tools",
         "save_model_key",
         "cancel_generation",
         "capture_studio",
