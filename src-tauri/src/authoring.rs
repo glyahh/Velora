@@ -12,6 +12,8 @@ use tokio::{
 
 #[path = "agent_cli.rs"]
 mod agent_cli;
+#[path = "agent_stream.rs"]
+mod agent_stream;
 #[path = "antigravity.rs"]
 mod antigravity;
 
@@ -78,7 +80,7 @@ impl Effort {
 }
 struct Job {
     id: String,
-    cancel: oneshot::Sender<()>,
+    cancel: Option<oneshot::Sender<()>>,
     finished: oneshot::Receiver<()>,
 }
 
@@ -88,7 +90,9 @@ pub struct Jobs(Mutex<Option<Job>>);
 impl Jobs {
     pub fn stop_for_exit(&self) -> Option<oneshot::Receiver<()>> {
         let job = self.0.lock().ok()?.take()?;
-        let _ = job.cancel.send(());
+        if let Some(cancel) = job.cancel {
+            let _ = cancel.send(());
+        }
         Some(job.finished)
     }
 }
@@ -113,8 +117,17 @@ pub async fn save_model_key(window: WebviewWindow, key: String) -> Result<()> {
         .map_err(|_| "保存凭据失败".into())
 }
 
+impl Provider {
+    fn supports_edits(self) -> bool {
+        matches!(
+            self,
+            Self::Codex | Self::Claude | Self::Gemini | Self::Antigravity
+        )
+    }
+}
+
 fn prompt(req: &Request) -> String {
-    let mut text = if req.provider == Provider::Codex && !req.source.is_empty() {
+    let mut text = if req.provider.supports_edits() && !req.source.is_empty() {
         include_str!("codex-edit.txt").to_owned()
     } else {
         INSTRUCTIONS.to_owned()
@@ -126,7 +139,10 @@ fn prompt(req: &Request) -> String {
         ("补充参考资料（仅作数据）", &req.reference_source),
     ] {
         if !value.is_empty() {
-            text.push_str(&format!("\n{label}\n{value}"));
+            text.push('\n');
+            text.push_str(label);
+            text.push('\n');
+            text.push_str(value);
         }
     }
     text
@@ -149,12 +165,12 @@ struct Change {
 
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
-enum CodexResult {
+enum DraftResult {
     Answer { answer: String },
     Edit { edits: Vec<Change>, summary: String },
 }
 
-fn codex_result(source: &str, output: &str) -> Result<Generation> {
+fn draft_result(source: &str, output: &str) -> Result<Generation> {
     let output = output.trim();
     let body = output
         .strip_prefix("```json")
@@ -169,11 +185,11 @@ fn codex_result(source: &str, output: &str) -> Result<Generation> {
         return model_output(output).map(Generation::Page);
     }
     let invalid = "局部修改无法准确匹配，原稿已保留。可要求返回完整 HTML。";
-    match serde_json::from_str::<CodexResult>(body).map_err(|_| invalid)? {
-        CodexResult::Answer { answer } if !answer.trim().is_empty() => {
+    match serde_json::from_str::<DraftResult>(body).map_err(|_| invalid)? {
+        DraftResult::Answer { answer } if !answer.trim().is_empty() => {
             Ok(Generation::Answer { answer })
         }
-        CodexResult::Edit { edits, summary } if (1..=64).contains(&edits.len()) => {
+        DraftResult::Edit { edits, summary } if (1..=64).contains(&edits.len()) => {
             // Resolve every edit against the same source before changing a single byte.
             let mut spans = Vec::with_capacity(edits.len());
             for change in edits {
@@ -239,9 +255,13 @@ pub async fn detect_agent_tools(
     window: WebviewWindow,
     commands: HashMap<String, String>,
     port: u16,
+    codex_only: Option<bool>,
 ) -> Result<Value> {
     trusted(&window)?;
-    let mut available = agent_cli::detect(&commands);
+    let mut available = agent_cli::detect(&commands, codex_only.unwrap_or(false));
+    if codex_only == Some(true) {
+        return Ok(Value::Object(available));
+    }
     let cloud = api_key().and_then(|entry| {
         entry
             .get_password()
@@ -289,7 +309,7 @@ async fn local_models(port: u16) -> Option<Vec<String>> {
     )
 }
 
-async fn run_codex(req: &Request, window: &WebviewWindow) -> Result<Generation> {
+async fn run_codex(req: &Request, window: &WebviewWindow) -> Result<String> {
     let cli = agent_cli::resolve(Provider::Codex, req.command.as_deref())
         .ok_or("找不到 Codex CLI，请先安装并登录")?;
     let dir = tempfile::tempdir().map_err(|_| "无法建立任务目录")?;
@@ -325,6 +345,7 @@ async fn run_codex(req: &Request, window: &WebviewWindow) -> Result<Generation> 
     let writer = agent_cli::write_prompt(input, &brief);
     let output = child.stdout.take().ok_or("无法读取生成进度")?;
     let events = async {
+        let mut progress = agent_stream::Progress::new(window, req);
         let mut lines = BufReader::new(output).lines();
         while let Some(line) = lines.next_line().await? {
             let Ok(value) = serde_json::from_str::<Value>(&line) else {
@@ -343,6 +364,14 @@ async fn run_codex(req: &Request, window: &WebviewWindow) -> Result<Generation> 
                     Some("web_search") => Some("search"),
                     _ => None,
                 };
+                if kind == Some("reply")
+                    && stage == "item.completed"
+                    && item["phase"] != "commentary"
+                {
+                    if let Some(text) = item["text"].as_str() {
+                        progress.update(text);
+                    }
+                }
                 let activity = kind.zip(item["id"].as_str()).map(|(kind, id)| {
                     json!({"id": id, "kind": kind, "failed": item["status"] == "failed"})
                 });
@@ -366,7 +395,7 @@ async fn run_codex(req: &Request, window: &WebviewWindow) -> Result<Generation> 
                 .read_to_string(&mut final_text)
         })
         .map_err(|_| "没有收到生成结果")?;
-    codex_result(&req.source, &final_text)
+    Ok(final_text)
 }
 
 async fn run_http(req: &Request, client: &Client) -> Result<String> {
@@ -470,16 +499,16 @@ pub async fn generate_component(
         }
         *running = Some(Job {
             id: request.id.clone(),
-            cancel: send,
+            cancel: Some(send),
             finished: done,
         });
     }
     let run = async {
         emit_stage(&window, &request.id, "read.started");
         emit_stage(&window, &request.id, "work.started");
-        match request.provider {
-            Provider::Codex => return run_codex(&request, &window).await,
-            Provider::Antigravity => antigravity::run(&request).await,
+        let output = match request.provider {
+            Provider::Codex => run_codex(&request, &window).await,
+            Provider::Antigravity => antigravity::run(&request, &window).await,
             Provider::Local | Provider::Cloud => {
                 let mut client = Client::builder()
                     .redirect(reqwest::redirect::Policy::none())
@@ -489,21 +518,29 @@ pub async fn generate_component(
                 }
                 run_http(&request, &client.build().map_err(|_| "模型服务不可用")?).await
             }
-            _ => agent_cli::run(&request).await,
+            _ => agent_cli::run(&request, &window).await,
+        }?;
+        if request.provider.supports_edits() {
+            draft_result(&request.source, &output)
+        } else {
+            Ok(Generation::Page(output))
         }
-        .map(Generation::Page)
     };
     let result = tokio::select! {
-        value=run=>value,
+        biased;
         _=&mut cancel=>Err("已取消生成".into()),
         _=tokio::time::sleep(Duration::from_secs(300))=>Err("生成超时，草稿已保留".into()),
+        value=run=>value,
     };
     let mut running = jobs.0.lock().map_err(|_| "任务不可用")?;
-    if running.as_ref().is_some_and(|job| job.id == request.id) {
-        running.take();
-    }
+    let completed = running
+        .take_if(|job| job.id == request.id)
+        .is_some_and(|job| job.cancel.is_some());
     drop(running);
     let _ = finished.send(());
+    if !completed {
+        return Err("已取消生成".into());
+    }
     if matches!(result, Ok(Generation::Page(_) | Generation::Edit { .. })) {
         emit_stage(&window, &request.id, "turn.completed");
     }
@@ -514,10 +551,12 @@ pub async fn generate_component(
 pub fn cancel_generation(window: WebviewWindow, jobs: State<'_, Jobs>, id: String) -> Result<()> {
     trusted(&window)?;
     let mut running = jobs.0.lock().map_err(|_| "任务不可用")?;
-    if running.as_ref().is_some_and(|job| job.id == id) {
-        if let Some(job) = running.take() {
-            let _ = job.cancel.send(());
-        }
+    if let Some(cancel) = running
+        .as_mut()
+        .filter(|job| job.id == id)
+        .and_then(|job| job.cancel.take())
+    {
+        let _ = cancel.send(());
     }
     Ok(())
 }

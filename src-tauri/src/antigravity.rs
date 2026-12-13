@@ -1,4 +1,4 @@
-use super::{agent_cli, image_data, model_output, prompt, Request, Result, MAX_RESPONSE};
+use super::{agent_cli, agent_stream, image_data, prompt, Request, Result, MAX_RESPONSE};
 use serde_json::{json, Value};
 use std::time::Duration;
 use tokio::{
@@ -6,14 +6,15 @@ use tokio::{
     process::{ChildStdin, ChildStdout},
 };
 
-struct Session {
+struct Session<'a> {
+    progress: agent_stream::Progress<'a>,
     input: ChildStdin,
     output: BufReader<ChildStdout>,
     text: String,
     session_id: String,
 }
 
-impl Session {
+impl Session<'_> {
     async fn send(&mut self, message: Value) -> Result<()> {
         let mut raw = message.to_string().into_bytes();
         raw.push(b'\n');
@@ -62,6 +63,7 @@ impl Session {
                             return Err("模型回复过大".into());
                         }
                         self.text.push_str(text);
+                        self.progress.update(&self.text);
                     }
                 }
                 continue;
@@ -84,7 +86,7 @@ impl Session {
     }
 }
 
-pub(super) async fn run(req: &Request) -> Result<String> {
+pub(super) async fn run(req: &Request, window: &tauri::WebviewWindow) -> Result<String> {
     let cli = agent_cli::resolve(req.provider, req.command.as_deref())
         .ok_or("找不到 Antigravity CLI，请检查 agy 路径")?;
     let dir = tempfile::tempdir().map_err(|_| "无法建立临时目录")?;
@@ -94,6 +96,7 @@ pub(super) async fn run(req: &Request) -> Result<String> {
         .spawn()
         .map_err(|_| "无法启动 Antigravity ACP")?;
     let mut client = Session {
+        progress: agent_stream::Progress::new(window, req),
         input: child.stdin.take().ok_or("无法写入任务")?,
         output: BufReader::new(child.stdout.take().ok_or("无法读取回复")?),
         text: String::new(),
@@ -151,9 +154,18 @@ pub(super) async fn run(req: &Request) -> Result<String> {
         .call(4, "session/prompt", json!({"sessionId":sid,"prompt":parts}))
         .await?;
     drop(client.input);
-    let _ = tokio::time::timeout(Duration::from_secs(2), child.wait()).await;
+    // The terminal RPC owns the result. Reap this one-shot process separately.
+    tauri::async_runtime::spawn(async move {
+        if tokio::time::timeout(Duration::from_secs(2), child.wait())
+            .await
+            .is_err()
+        {
+            let _ = child.kill().await;
+        }
+        drop(dir);
+    });
     if end["stopReason"] != "end_turn" {
         return Err("Antigravity 未完成生成".into());
     }
-    model_output(&client.text)
+    Ok(client.text)
 }
