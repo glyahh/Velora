@@ -32,6 +32,7 @@ export type AgentTurn = {
     annotated: boolean;
     annotations?: { x: number; y: number; text: string }[];
     provider: string;
+    nativeScope?: string;
   };
   activity: Activity[];
   phase?: ProgressPhase;
@@ -45,10 +46,11 @@ export type LiveTurn = {
   receiving?: boolean;
   answer?: string;
   stopping?: boolean;
+  nativePhase?: "checking" | "repairing";
 };
 
 export function receiveProgress(run: LiveTurn, event: GenerationEvent): LiveTurn {
-  if (event.id !== run.id || run.packing || run.stopping) return run;
+  if (event.id !== run.id || run.packing || run.stopping || run.nativePhase === "checking") return run;
   switch (event.stage) {
     case "output.started":
       return run.receiving ? run : { ...run, phase: "work", receiving: true };
@@ -218,7 +220,8 @@ export function AgentExchange({ turn, live, versions, activeId, previewState, di
                 {input?.provider && <ThoughtChainItem>{input.provider}</ThoughtChainItem>}
                 {steps.length > 0 && <ActivityList steps={steps} running={workRunning} />}
                 {workRunning && !live?.answer && !steps.some(step => step.state === "started") && (
-                  <ThoughtChainItem><StepMessage text={live?.receiving ? "接收回复" : "等待模型回复"} active /></ThoughtChainItem>
+                  <ThoughtChainItem><StepMessage text={live?.nativePhase === "checking" ? "检查候选稿" :
+                    live?.nativePhase === "repairing" ? "修复候选稿" : live?.receiving ? "接收回复" : "等待模型回复"} active /></ThoughtChainItem>
                 )}
               </>
             )}

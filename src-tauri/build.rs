@@ -17,6 +17,7 @@ fn main() {
         "generate_component",
         "detect_agent_tools",
         "save_model_key",
+        "configure_native_agent",
         "cancel_generation",
         "capture_studio",
         "export_package",

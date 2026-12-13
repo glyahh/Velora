@@ -263,6 +263,7 @@ fn main() -> tauri::Result<()> {
             authoring::generate_component,
             authoring::detect_agent_tools,
             authoring::save_model_key,
+            authoring::configure_native_agent,
             authoring::cancel_generation,
             library::capture_studio,
             library::export_package,

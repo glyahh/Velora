@@ -52,7 +52,7 @@ impl<'a> Progress<'a> {
             self.receiving = true;
             emit_stage(self.window, &self.request.id, "output.started");
         }
-        if self.request.source.is_empty()
+        if (self.request.source.is_empty() && self.request.provider != Provider::Native)
             || text.len() > 16 * 1024
             || self
                 .last

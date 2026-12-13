@@ -29,6 +29,7 @@ import "./agent-workspace.css";
 import { AgentEngine, defaultEngine, normalizeEngine, engineChoice, type EngineConfig, type EngineCatalog } from "./AgentEngine";
 import { useAnnotations, annotationPrompt, captureArtwork, type Annotation } from "./AgentAnnotations";
 import { type Reference, referenceFromFile, referenceFromUrl } from "./reference";
+import { recentContext, runNative, type Generation } from "./nativeAgent";
 
 const AgentHistory = lazy(() => import("./AgentHistory").then((module) => ({ default: module.AgentHistory })));
 
@@ -37,7 +38,6 @@ export interface AgentInput {
   variant?: AssetVariant;
 }
 type Version = { html: string; brief: string; id: string; number: number; operation?: "generated" | "edited" };
-type Generation = string | { answer: string } | { html: string; summary: string };
 type Ticket = { url: string; session: string };
 type DraftPreview =
   | { version: Version; state: "failed" }
@@ -259,6 +259,7 @@ export function AgentPage({
   const composing = useRef(false);
   const historyHandle = useRef<HTMLButtonElement>(null);
   const job = useRef<LiveTurn | undefined>(undefined);
+  const candidate = useRef<AbortController | undefined>(undefined);
   const selection = useRef(0);
   const active = draft.versions[index];
   const { preview, loaded: previewLoaded, retry: retryPreview } = useDraftPreview(active);
@@ -432,6 +433,7 @@ export function AgentPage({
     return () => {
       alive = false;
       selection.current++;
+      candidate.current?.abort();
       if (job.current) {
         const { id } = job.current;
         job.current = undefined;
@@ -530,6 +532,7 @@ export function AgentPage({
     const run = job.current;
     if (!run || run.stopping) return;
     job.current = { ...run, stopping: true, answer: undefined };
+    candidate.current?.abort();
     setLive(job.current);
     void invoke("cancel_generation", { id: run.id }).catch(error => {
       if (job.current?.id === run.id) report(error);
@@ -538,6 +541,8 @@ export function AgentPage({
   async function generate() {
     if (job.current || working) return;
     const { label, ...engine } = engineChoice(config, catalog);
+    const native = engine.provider === "native" ? config.native : undefined;
+    if (engine.provider === "native" && !native) return report("请先设置 Studio Agent");
     setPanel(undefined);
     const id = crypto.randomUUID();
     const run: LiveTurn = { id, activity: [], packing: false, phase: "read" };
@@ -556,12 +561,20 @@ export function AgentPage({
         annotated: notes.length > 0,
         annotations: notes.length ? notes : undefined,
         provider: label,
+        nativeScope: native?.scope,
       },
       activity: [],
       result: { state: "running" },
     };
     setChanged(true);
     setDraft((previous) => ({ ...previous, turns: [...previous.turns, turn] }));
+    const controller = new AbortController();
+    if (native) candidate.current = controller;
+    const timeout = native ? setTimeout(() => {
+      if (job.current?.id !== id) return;
+      controller.abort(new Error("本轮已超时，原稿已保留"));
+      void invoke("cancel_generation", { id }).catch(report);
+    }, 300000) : undefined;
     try {
       const request = {
         id,
@@ -581,7 +594,14 @@ export function AgentPage({
         images: modelFrames,
         examples: examples.join("\n"),
       };
-      const output = await invoke<Generation>("generate_component", { request });
+      const output = native
+        ? await runNative(request, native, recentContext(draft.turns, native.scope, active?.number), controller.signal, nativePhase => {
+            const current = job.current;
+            if (!current || current.id !== id || current.stopping) return;
+            job.current = { ...current, phase: "work", nativePhase, answer: undefined, receiving: false };
+            setLive(job.current);
+          })
+        : await invoke<Generation>("generate_component", { request });
       if (job.current?.id !== id) return;
       if (job.current.stopping) throw new Error("已取消生成");
       if (typeof output === "string") append(output, turn.brief, "", job.current);
@@ -590,7 +610,7 @@ export function AgentPage({
         const { activity } = job.current;
         setDraft(previous => {
           const remaining = { ...previous.annotations };
-          if (active) delete remaining[active.id];
+          if (active && !native) delete remaining[active.id];
           return { ...previous, annotations: remaining, brief: "",
             turns: previous.turns.map(entry => entry.id === id
               ? { ...entry, activity, phase: "work", result: { state: "answered", answer: output.answer } }
@@ -600,13 +620,15 @@ export function AgentPage({
     } catch (e) {
       if (job.current?.id === id) {
         const { activity, phase } = job.current;
-        const stopped = job.current.stopping || String(e) === "已取消生成";
+        const stopped = job.current.stopping || (!controller.signal.aborted && String(e) === "已取消生成");
         const result: TurnResult = { state: stopped ? "stopped" : "failed" };
         setDraft((previous) => ({ ...previous, turns: previous.turns.map((entry) =>
           entry.id === id ? { ...entry, activity, phase, result } : entry) }));
-        if (!stopped) report(e);
+        if (!stopped) report(controller.signal.reason ?? e);
       }
     } finally {
+      clearTimeout(timeout);
+      if (candidate.current === controller) candidate.current = undefined;
       if (job.current?.id === id) {
         job.current = undefined;
         setLive(undefined);
@@ -638,7 +660,11 @@ export function AgentPage({
       await pendingSave;
       await save(item, preview.files);
       if (remember && active.brief) {
-        const next = [active.brief, ...examples.filter((x) => x !== active.brief)].slice(0, 8);
+        const turn = draft.turns.find(t => t.result.state === "ready" && t.result.versionId === active.id);
+        const annotations = turn?.input?.annotations?.map(note => note.text.trim()) ?? [];
+        const brief = active.brief === annotations.length + " 处标注" ? "" : active.brief;
+        const preference = [brief, ...annotations].filter(Boolean).join("，");
+        const next = [preference, ...examples.filter(x => x !== preference)].slice(0, 8);
         await setting("examples", JSON.stringify(next)).catch(() =>
           reportFailure("保存失败", "组件已保存，偏好保存失败"),
         );

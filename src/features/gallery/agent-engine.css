@@ -104,6 +104,9 @@
 .engine-board .engine-model-filter { width: calc(100% - 12px); margin: 0 6px 7px; flex-shrink: 0; }
 .engine-fields { display: grid; gap: 12px; padding: 2px 10px 10px; }
 .engine-fields label { display: grid; gap: 5px; color: #bdb9b4; font-size: 12px; }
+.engine-fields .native-key { display: flex; align-items: center; gap: 8px; }
+.native-key button { color: #bdb9b4; padding: 5px; }
+.native-key button:hover { color: var(--studio-bg); }
 .engine-fields [role="switch"] { justify-content: space-between; height: 26px; }
 .engine-fields [role="switch"] i { width: 32px; border-radius: 20px; background: #56524e; padding: 3px; }
 .engine-fields [role="switch"] i::before {
