@@ -390,7 +390,9 @@ pub async fn save_setting(
     value: String,
 ) -> Result<()> {
     trusted(&window)?;
-    if !matches!(key.as_str(), "agent" | "draft" | "examples") || value.len() > 8 * 1024 * 1024 {
+    if !matches!(key.as_str(), "agent" | "draft" | "examples" | "taste")
+        || value.len() > 8 * 1024 * 1024
+    {
         return Err("设置无效".into());
     }
     library.set(&key, &value)
@@ -402,7 +404,7 @@ pub async fn read_setting(
     key: String,
 ) -> Result<Option<String>> {
     trusted(&window)?;
-    if !matches!(key.as_str(), "agent" | "draft" | "examples") {
+    if !matches!(key.as_str(), "agent" | "draft" | "examples" | "taste") {
         return Err("设置无效".into());
     }
     library.setting(&key)

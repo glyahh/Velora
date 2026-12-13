@@ -1,0 +1,36 @@
+.taste-sample-art {
+  position: relative;
+  display: block;
+  isolation: isolate;
+  width: 100%;
+  aspect-ratio: 8 / 5;
+  overflow: hidden;
+  background-color: var(--studio-surface-subtle);
+  pointer-events: none;
+}
+
+.taste-sample-art > canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.taste-sample-art > .taste-sample-mover {
+  animation: taste-sample-arrive var(--sample-duration) var(--sample-easing) both;
+}
+
+@keyframes taste-sample-arrive {
+  from { transform: translate(var(--sample-x, var(--sample-travel)), var(--sample-y, 0)); }
+  to { transform: translateX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .taste-sample-art[data-manual-replay] > .taste-sample-mover {
+    animation: taste-sample-arrive var(--sample-duration) var(--sample-easing) both !important;
+  }
+  .taste-sample-art:not([data-manual-replay]) > .taste-sample-mover {
+    animation: none;
+  }
+}

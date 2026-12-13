@@ -8,6 +8,7 @@ import {
   Camera,
   CodeXml,
   Copy,
+  Contrast,
   FileCode2,
   Layers,
   Palette,
@@ -23,6 +24,7 @@ import { copyText } from "@/components/studio/PreviewWorkbench";
 import { type CatalogItem, type SaveItem, readSetting, setting } from "./catalog";
 import { type AssetVariant, readAssetDetails } from "./preview";
 import { componentCode, freshItem, packHtml, type Files } from "./packages";
+import { TasteInvite, TastePanel, useTaste } from "./taste/Taste";
 import { Sheet } from "./LibraryTools";
 import { AgentExchange, draftMetadata, receiveProgress, type AgentTurn, type GenerationEvent, type LiveTurn, type TurnResult } from "./AgentConversation";
 import "./agent-workspace.css";
@@ -60,6 +62,7 @@ type Panel =
   | "url"
   | "source"
   | "publish"
+  | "taste"
   | "examples"
   | "input"
   | "choose";
@@ -231,6 +234,7 @@ export function AgentPage({
       .then(() => setting("agent", JSON.stringify(next)))
       .catch((error) => reportFailure("保存失败", error));
   }
+  const taste = useTaste();
   const [examples, setExamples] = useState<string[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [changed, setChanged] = useState(false);
@@ -592,7 +596,7 @@ export function AgentPage({
         source: active?.html ?? "",
         referenceSource: reference?.source === active?.html ? undefined : reference?.source,
         images: modelFrames,
-        examples: examples.join("\n"),
+        examples: native?.preferences && taste.hint ? [...examples, taste.hint].join("\n") : examples.join("\n"),
       };
       const output = native
         ? await runNative(request, native, recentContext(draft.turns, native.scope, active?.number), controller.signal, nativePhase => {
@@ -838,6 +842,9 @@ export function AgentPage({
           onClick={() => setHistoryOpen(!historyOpen)}
         ><i aria-hidden="true" /></button>
       </div>
+      {taste.invite && !panel && !controlsDisabled && !historyOpen && !annotations.editing && !draft.brief && (
+        <TasteInvite dismiss={taste.dismiss} open={() => { taste.dismiss(); setPanel("taste"); }} />
+      )}
       {panel && (
         <Sheet key={panel}
           title={
@@ -851,6 +858,7 @@ export function AgentPage({
               source: "组件代码",
               choose: "选择组件",
               examples: "制作偏好",
+              taste: "审美测试",
               publish: "确认入库",
             }[panel]
           }
@@ -874,6 +882,7 @@ export function AgentPage({
               <button onClick={() => setPanel("url")}><Link2 />参考链接</button>
               {(reference || (captured && captured.id === active?.id)) &&
                 <button onClick={() => setPanel("reference")}><Layers />参考资料</button>}
+              <button disabled={!taste.profile} onClick={() => { taste.dismiss(); setPanel("taste"); }}><Contrast />审美测试</button>
               <button onClick={() => setPanel("examples")}><SlidersVertical />制作偏好</button>
               <button disabled={!canSave} onClick={() => setPanel("publish")}><Archive />确认入库</button>
             </div>
@@ -985,6 +994,7 @@ export function AgentPage({
               {!items.some((i) => i.revision) && <p>暂无可微调组件</p>}
             </div>
           )}
+          {panel === "taste" && <TastePanel taste={taste} />}
           {panel === "examples" && (
             <form
               onSubmit={async (e) => {
