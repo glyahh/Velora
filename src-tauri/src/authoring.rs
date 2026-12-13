@@ -16,6 +16,8 @@ mod agent_cli;
 mod agent_stream;
 #[path = "antigravity.rs"]
 mod antigravity;
+#[path = "native_agent.rs"]
+mod native_agent;
 
 type Result<T> = std::result::Result<T, String>;
 const MAX_RESPONSE: usize = 4 * 1024 * 1024;
@@ -40,6 +42,7 @@ pub struct Request {
 #[derive(Clone, Copy, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 enum Provider {
+    Native,
     Codex,
     Local,
     Cloud,
@@ -121,7 +124,7 @@ impl Provider {
     fn supports_edits(self) -> bool {
         matches!(
             self,
-            Self::Codex | Self::Claude | Self::Gemini | Self::Antigravity
+            Self::Native | Self::Codex | Self::Claude | Self::Gemini | Self::Antigravity
         )
     }
 }
@@ -181,7 +184,7 @@ fn draft_result(source: &str, output: &str) -> Result<Generation> {
     if output.len() > MAX_RESPONSE {
         return Err("回复过大".into());
     }
-    if !body.starts_with('{') || source.is_empty() {
+    if !body.starts_with('{') {
         return model_output(output).map(Generation::Page);
     }
     let invalid = "局部修改无法准确匹配，原稿已保留。可要求返回完整 HTML。";
@@ -189,7 +192,9 @@ fn draft_result(source: &str, output: &str) -> Result<Generation> {
         DraftResult::Answer { answer } if !answer.trim().is_empty() => {
             Ok(Generation::Answer { answer })
         }
-        DraftResult::Edit { edits, summary } if (1..=64).contains(&edits.len()) => {
+        DraftResult::Edit { edits, summary }
+            if !source.is_empty() && (1..=64).contains(&edits.len()) =>
+        {
             // Resolve every edit against the same source before changing a single byte.
             let mut spans = Vec::with_capacity(edits.len());
             for change in edits {
@@ -469,10 +474,22 @@ async fn response_bytes(response: &mut reqwest::Response) -> Result<Vec<u8>> {
 }
 
 #[tauri::command]
+pub async fn configure_native_agent(
+    window: WebviewWindow,
+    endpoint: String,
+    key: String,
+    forget: bool,
+) -> Result<String> {
+    trusted(&window)?;
+    native_agent::configure(&endpoint, &key, forget)
+}
+
+#[tauri::command]
 pub async fn generate_component(
     window: WebviewWindow,
     jobs: State<'_, Jobs>,
     request: Request,
+    native: Option<native_agent::Options>,
 ) -> Result<Generation> {
     trusted(&window)?;
     if request.brief.trim().is_empty()
@@ -507,6 +524,14 @@ pub async fn generate_component(
         emit_stage(&window, &request.id, "read.started");
         emit_stage(&window, &request.id, "work.started");
         let output = match request.provider {
+            Provider::Native => {
+                native_agent::run(
+                    &request,
+                    native.as_ref().ok_or("请设置 Studio Agent")?,
+                    &window,
+                )
+                .await
+            }
             Provider::Codex => run_codex(&request, &window).await,
             Provider::Antigravity => antigravity::run(&request, &window).await,
             Provider::Local | Provider::Cloud => {
@@ -520,8 +545,12 @@ pub async fn generate_component(
             }
             _ => agent_cli::run(&request, &window).await,
         }?;
-        if request.provider.supports_edits() {
+        if request.provider.supports_edits()
+            && (!request.source.is_empty() || request.provider == Provider::Native)
+        {
             draft_result(&request.source, &output)
+        } else if request.provider.supports_edits() {
+            model_output(&output).map(Generation::Page)
         } else {
             Ok(Generation::Page(output))
         }
@@ -541,7 +570,9 @@ pub async fn generate_component(
     if !completed {
         return Err("已取消生成".into());
     }
-    if matches!(result, Ok(Generation::Page(_) | Generation::Edit { .. })) {
+    if request.provider != Provider::Native
+        && matches!(result, Ok(Generation::Page(_) | Generation::Edit { .. }))
+    {
         emit_stage(&window, &request.id, "turn.completed");
     }
     result

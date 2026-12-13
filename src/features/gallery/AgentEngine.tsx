@@ -2,12 +2,14 @@ import { reportFailure } from "@/components/studio/FailureNotice";
 import { invoke } from "@tauri-apps/api/core";
 import {
   ArrowLeft, Box, Check, ChevronDown, ChevronRight, Cloud, FileTerminal, Laptop, Plus,
-  RotateCw, Search, Settings2, Terminal, Trash2, X,
+  RotateCw, Search, Settings2, Spline, Terminal, Trash2, X,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import "./agent-engine.css";
+import type { NativeSettings } from "./nativeAgent";
 
 const builtins = {
+  native: { name: "Studio Agent", command: "", models: [] },
   codex: { name: "Codex", command: "codex", models: ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna"] },
   claude: { name: "Claude Code", command: "claude", models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"] },
   antigravity: { name: "Gemini · ACP", command: "agy", models: ["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen"] },
@@ -24,9 +26,10 @@ type CustomTool = { id: string; name: string; command: string; model: string; ef
 type Tool = { id: string; name: string; command: string; models: readonly string[]; custom?: CustomTool };
 export type EngineCatalog = Record<string, { available: boolean; models?: string[]; efforts?: Record<string, string[]> }>;
 type Panel = "tools" | "models" | "effort" | "setup" | "edit" | "remove";
-type Form = { name: string; command: string; model: string; port: string; effort: boolean; secret: string };
+type Form = { name: string; command: string; model: string; port: string; effort: boolean; secret: string; endpoint?: string; repair?: boolean; preferences?: boolean; forget?: boolean };
 const defaultCloudModel = "gpt-6.2-sol";
 export type EngineConfig = {
+  native?: NativeSettings;
   provider: string;
   codex: string;
   local: string;
@@ -91,8 +94,13 @@ export function normalizeEngine(input: unknown): EngineConfig {
     }
   }
   const provider = clean(raw.provider);
+  const native = data(raw.native);
   const port = typeof raw.port === "number" && validPort(raw.port) ? raw.port : defaultEngine.port;
   return {
+    native: clean(native.endpoint) ? {
+      endpoint: clean(native.endpoint), scope: clean(native.scope),
+      useKey: native.useKey === true, repair: native.repair === true, preferences: native.preferences === true,
+    } : undefined,
     provider: isBuiltin(provider) || customTools.some(tool => tool.id === provider) ? provider : defaultEngine.provider,
     codex: clean(raw.codex), local: clean(raw.local), cloud: clean(raw.cloud), port,
     models: strings(raw.models),
@@ -125,12 +133,13 @@ function modelLabel(tool: Tool, model: string) {
     return model.replace("gpt", "GPT").replace(/-([a-z])/, (_, letter: string) => " " + letter.toUpperCase());
   }
   if (model) return Object.hasOwn(modelLabels, model) ? modelLabels[model] : model;
-  if (tool.id === "local") return "选择模型";
+  if (tool.id === "local" || tool.id === "native") return "选择模型";
   if (tool.id === "cloud") return "默认模型";
   return "CLI 默认";
 }
 
 function availableEfforts(tool: Tool, model: string, catalog: EngineCatalog): readonly Effort[] {
+  if (tool.id === "native") return ["low", "medium", "high"];
   if (tool.custom?.effort) return efforts.slice(0, 4);
   if (tool.id === "codex") {
     const supported = catalog.codex?.efforts?.[model];
@@ -184,6 +193,7 @@ function ToolIcon({ id }: { id: string }) {
   if (id === "gemini" || id === "antigravity") {
     return <svg viewBox="0 0 24 24" fill="#9db9ef" aria-hidden="true"><path d="M12 0Q13 11 24 12Q13 13 12 24Q11 13 0 12Q11 11 12 0"/></svg>;
   }
+  if (id === "native") return <Spline aria-hidden="true" style={{color:"var(--studio-accent)"}}/>;
   const icon = { cursor: Box, local: Laptop, opencode: Terminal, cloud: Cloud };
   const Icon = Object.hasOwn(icon, id) ? icon[id as keyof typeof icon] : FileTerminal;
   return <Icon aria-hidden="true"/>;
@@ -225,12 +235,12 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
   const detected = probe[tool.id]?.models;
   const effort = allowed.find(level => level === config.efforts[tool.id]?.[model]);
   const modelChoices = [...new Set([
-    ...(["local", "cloud"].includes(tool.id) || tool.custom ? [] : [""]), ...tool.models, ...(detected ?? []), model,
+    ...(["local", "cloud", "native"].includes(tool.id) || tool.custom ? [] : [""]), ...tool.models, ...(detected ?? []), model,
   ])].filter(value => value || !["local", "cloud"].includes(tool.id) && !tool.custom).filter(value =>
     [value, modelLabel(tool, value)].some(text => text.toLowerCase().includes(search.trim().toLowerCase())));
   const manualModel = search.trim();
   const canUseManual = manualModel && !modelChoices.includes(manualModel);
-  const cliTools = tools.filter(item => item.id !== "local" && item.id !== "cloud");
+  const cliTools = tools.filter(item => !["native","local","cloud"].includes(item.id));
   const settingsTools = tools.filter(item => item.id === "local" || item.id === "cloud");
   const title = panel && {
     tools: "AI 工具", setup: "模型设置", models: tool.name, effort: "思考强度",
@@ -275,6 +285,7 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
     setBack(previous);
     setForm({
       name: item.name, command: item.custom?.command || config.commands[item.id] || item.command,
+      endpoint: config.native?.endpoint, preferences: config.native?.preferences, repair: config.native?.repair,
       model: selectedModel(config, item), port: String(config.port), effort: item.custom?.effort ?? false, secret: "",
     });
     go("edit");
@@ -315,6 +326,11 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
         return;
       }
       next.port = port;
+    } else if (id === "native") {
+      if (!form.endpoint?.trim() || !chosen) {
+        reportFailure("保存失败", "请填写 API 地址和模型");
+        return;
+      }
     } else if (id !== "cloud") {
       next.commands = { ...config.commands, [id]: command === subject.command ? "" : command };
       if (!next.commands[id]) delete next.commands[id];
@@ -323,9 +339,21 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
     writing.current = true;
     setSaving(true);
     try {
+      if (id === "native") {
+        const endpoint = await invoke<string>("configure_native_agent", {
+          endpoint: form.endpoint?.trim(), key: form.secret.trim(), forget: Boolean(form.forget),
+        });
+        const same = config.native?.endpoint === endpoint;
+        next.native = {
+          endpoint, repair: !!form.repair, preferences: !!form.preferences,
+          useKey: !form.forget && (!!form.secret.trim() || (same && !!config.native?.useKey)),
+          scope: same && config.native?.scope && !form.secret && !form.forget &&
+            config.native.preferences === !!form.preferences ? config.native.scope : crypto.randomUUID(),
+        };
+      }
       if (id === "cloud" && form.secret.trim()) await invoke("save_model_key", { key: form.secret.trim() });
       apply(next);
-      void scan(next, false);
+      if (id !== "native") void scan(next, false);
     } catch (error) {
       reportFailure("保存失败", error);
     } finally {
@@ -407,7 +435,7 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
     }
     go(next);
     if (next === "models" && tool.id === "local" && !model && !probe.local?.models?.length) setSearching(true);
-    if (!ranProbe.current && (next === "tools" || (next === "models" && tool.id !== "codex"))) void scan(config, false);
+    if (!ranProbe.current && (next === "tools" || (next === "models" && !["native", "codex"].includes(tool.id)))) void scan(config, false);
   }
 
   function button(id: "tools" | "models" | "effort", label: string, value: string, body: ReactNode) {
@@ -430,7 +458,7 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
     const status = available === false ? item.id === "cloud" ? "未配置" : "未检测到" : "";
     return <button key={item.id} type="button" data-tool={item.id} className="engine-choice" aria-pressed={active}
       onClick={() => {
-        if (panel === "setup" || available === false || item.id === "local" && !config.local && !probe.local?.models?.length) {
+        if (panel === "setup" || available === false || (item.id === "native" && !config.native) || item.id === "local" && !config.local && !probe.local?.models?.length) {
           configure(item, panel === "setup" ? "setup" : "tools");
         }
         else apply({ ...config, provider: item.id });
@@ -497,7 +525,7 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
       </div>
       {(panel === "tools" || panel === "setup") && <>
         {scanning && panel === "tools" && <div className="engine-scan" role="status">正在检测</div>}
-        <div className="engine-choices">{cliTools.map(row)}<hr/>{settingsTools.map(row)}</div>
+        <div className="engine-choices">{row({ id:"native", ...builtins.native })}<hr/>{cliTools.map(row)}<hr/>{settingsTools.map(row)}</div>
         <hr/><button className="engine-choice engine-secondary" type="button" onClick={addCustom}><Plus/>自定义 CLI</button>
       </>}
       {panel === "models" && <>
@@ -525,10 +553,31 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
       </button>)}
       {panel === "edit" && subject && <div className="engine-fields" aria-busy={saving}>
         {subject.custom && field("名称", "name")}
-        {subject.id !== "local" && subject.id !== "cloud" && field("命令或路径", "command", subject.command)}
+        {subject.id === "native" && <label>API 地址
+          <input aria-label="API 地址" placeholder="https://…/v1" autoComplete="off" maxLength={2048}
+            disabled={saving} value={form.endpoint ?? ""} onChange={event => setForm({
+              ...form, endpoint: event.target.value, secret: "", forget: false, preferences: false, repair: false,
+            })}/>
+        </label>}
+        {!["native","local","cloud"].includes(subject.id) && field("命令或路径", "command", subject.command)}
         {field("模型", "model", modelLabel(subject, ""))}
         {subject.id === "local" && field("本机 Ollama 端口", "port")}
         {subject.id === "cloud" && field("API 密钥", "secret")}
+        {subject.id === "native" && <>
+          <label>API 密钥
+            <span className="native-key">
+              <input aria-label="API 密钥" type="password" autoComplete="off" maxLength={2048}
+                placeholder={!form.forget && config.native?.useKey && config.native.endpoint === form.endpoint ? "已保存" : "可选"}
+                disabled={saving} value={form.secret} onChange={event => setForm({...form, secret:event.target.value, forget:false})}/>
+              {config.native?.useKey && config.native.endpoint===form.endpoint && !form.forget &&
+                <button type="button" disabled={saving} aria-label="移除密钥" title="移除密钥" onClick={()=>setForm({...form, secret:"", forget:true})}><Trash2/></button>}
+            </span>
+          </label>
+          <button type="button" role="switch" aria-checked={!!form.preferences} disabled={saving}
+            onClick={()=>setForm({...form,preferences:!form.preferences})}>发送制作偏好<i/></button>
+          <button type="button" role="switch" aria-checked={!!form.repair} disabled={saving}
+            onClick={()=>setForm({...form,repair:!form.repair})}>自动修复一次<i/></button>
+        </>}
         {subject.custom && <button type="button" role="switch" aria-checked={form.effort} disabled={saving}
           onClick={() => setForm({ ...form, effort: !form.effort })}>思考强度<i/></button>}
         <div className="engine-field-bottom">

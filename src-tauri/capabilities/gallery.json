@@ -20,6 +20,7 @@
     "allow-generate-component",
     "allow-detect-agent-tools",
     "allow-save-model-key",
+    "allow-configure-native-agent",
     "allow-cancel-generation",
     "allow-read-library",
     "allow-save-record",
