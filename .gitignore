@@ -125,6 +125,10 @@
 !/.github/workflows/windows-p0.yml
 !/src-tauri/src/agent_stream.rs
 !/src-tauri/src/native_agent.rs
+!/src/features/gallery/AgentHorizon.tsx
+!/src/features/gallery/horizon.css
+!/src/features/gallery/horizon.frag
+!/src/features/gallery/horizon.webp
 !/src/features/gallery/nativeAgent.ts
 !/src/features/gallery/taste/
 !/src/features/gallery/taste/Taste.tsx
