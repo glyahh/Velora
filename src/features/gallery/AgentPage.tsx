@@ -26,8 +26,9 @@ import { type AssetVariant, readAssetDetails } from "./preview";
 import { componentCode, freshItem, packHtml, type Files } from "./packages";
 import { TasteInvite, TastePanel, useTaste } from "./taste/Taste";
 import { AgentHorizon, entranceMs } from "./AgentHorizon";
-import { DraftDeck, Attachments, collectReferences, type Card } from "./DraftDeck";
+import { DraftDeck, Attachments, cardName, collectReferences, type Card } from "./DraftDeck";
 import type { DraftSlot } from "./catalog";
+import { useComposerLayout, useFocusPreview, withPreviewExit } from "./FocusPreview";
 import { Sheet } from "./LibraryTools";
 import { AgentExchange, draftMetadata, receiveProgress, type AgentTurn, type GenerationEvent, type LiveTurn, type TurnResult } from "./AgentConversation";
 import "./agent-workspace.css";
@@ -67,6 +68,8 @@ type Panel =
   | "reference"
   | "reset"
   | "url"
+  | "snippet"
+  | "library"
   | "source"
   | "publish"
   | "taste"
@@ -189,7 +192,9 @@ function useDraftPreview(current: Version | undefined, quiet = false) {
       try {
         const files = await packHtml(current.html);
         if (signal.aborted) return;
-        const ticket = await invoke<Ticket>("preview_draft", { files });
+        const display = quiet ? files : await packHtml(withPreviewExit(current.html));
+        if (signal.aborted) return;
+        const ticket = await invoke<Ticket>("preview_draft", { files: display });
         if (signal.aborted) {
           await release(ticket);
           return;
@@ -237,7 +242,7 @@ export function AgentPage({
   input?: AgentInput;
   save: SaveItem;
   added: (id: string) => void;
-  titlebar: (tools: ReactNode, workName: string, home?: () => void) => ReactNode;
+  titlebar: (tools: ReactNode, workName: string, home?: () => void, previewControl?: ReactNode) => ReactNode;
 }) {
   const [draft, setDraft] = useState<Draft>(blank);
   const [cards, setCards] = useState<Card[]>([]);
@@ -396,6 +401,10 @@ export function AgentPage({
     disabled: controlsDisabled,
     showArtwork: () => setShowRef(false),
   });
+  const { control, focused } = useFocusPreview(stage, canSave && !busy && !showRef && !annotations.open && !panel);
+  const expanded = useComposerLayout(composer, busy ? "" : draft.brief, !busy && chosen.length > 0);
+  const [collect, setCollect] = useState(false);
+  const collectFile = useRef<HTMLInputElement>(null);
   const reference = draft.reference;
   const image = reference?.frames[point];
   const extraFrame =
@@ -474,7 +483,7 @@ export function AgentPage({
     return () => observer.disconnect();
   }, [busy, historyOpen]);
   useEffect(() => {
-    if (panel || !historyOpen && !annotations.open) return;
+    if (focused || panel || !historyOpen && !annotations.open) return;
     function closeTransient(event: KeyboardEvent) {
       if (event.key !== "Escape" || event.isComposing || document.querySelector("dialog[open]")) return;
       event.preventDefault();
@@ -487,7 +496,7 @@ export function AgentPage({
     }
     window.addEventListener("keydown", closeTransient);
     return () => window.removeEventListener("keydown", closeTransient);
-  }, [annotations, historyOpen, panel]);
+  }, [annotations, historyOpen, panel, focused]);
   async function choose(item: CatalogItem, variant?: AssetVariant) {
     const current = ++selection.current;
     setWorking(true);
@@ -627,6 +636,19 @@ export function AgentPage({
       clearTimeout(delay);
     };
   }, [canSave, active, draft.original, reference]);
+  async function addReference(load: Promise<Reference>) {
+    const token = ++selection.current;
+    setWorking(true);
+    try {
+      const ref = await load;
+      if (selection.current !== token) return;
+      const key = newSlot();
+      await persist(key, { ...blank(), upload: true, name: ref.label, reference: ref });
+      toggle(key);
+      setPanel(undefined);
+    } catch (e) { report(e); }
+    finally { setWorking(false); }
+  }
   async function attach(load: Promise<Reference>) {
     const token = ++selection.current;
     setWorking(true);
@@ -820,7 +842,8 @@ export function AgentPage({
     }
   }
   return (
-    <main className="studio-agent" data-horizon={empty ? "idle" : entering ? "entering" : undefined}
+    <main className="studio-agent" data-focused={focused || undefined} data-art={!!active || undefined}
+      data-noting={annotations.open || undefined} data-horizon={empty ? "idle" : entering ? "entering" : undefined}
       onDragOver={event => event.preventDefault()}
       onDrop={event => {
         event.preventDefault();
@@ -834,11 +857,12 @@ export function AgentPage({
         </button>,
         (draft.mode === "tweak" ? draft.name.replace(/ · 微调$/, "") : draft.name) || (active ? "草稿 v" + active.number : ""),
         !empty && loaded && !busy ? home : undefined,
+        control,
       )}
       <div className="agent-columns" data-history={historyOpen} data-chat={draft.turns.length > 0}>
         <section
           ref={conversation}
-          className="agent-conversation"
+          className="agent-conversation" inert={focused}
           onScroll={(event) => {
             if (historyOpen) return;
             const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
@@ -904,7 +928,7 @@ export function AgentPage({
             </div>
           )}
           {!busy && annotations.chips}
-          <form ref={composer} className="composer agent-composer" onSubmit={(event) => {event.preventDefault();submit();}}>
+          <form ref={composer} inert={focused} data-expanded={expanded} className="composer agent-composer" onSubmit={(event) => {event.preventDefault();submit();}}>
             <input
               type="file"
               ref={file}
@@ -920,7 +944,24 @@ export function AgentPage({
               }}
             />
             {!busy && chosen.length > 0 && <Attachments chosen={chosen} toggle={toggle} disabled={controlsDisabled}/>}
-            <button className="agent-icon" type="button" disabled aria-label="预留入口"><Plus size={17}/></button>
+            <input type="file" hidden ref={collectFile} accept="image/*,video/*,.html,.js,.tsx,.css,.txt"
+              onChange={event => {
+                const source = event.target.files?.[0];
+                event.target.value = "";
+                if (source) void addReference(referenceFromFile(source));
+              }}/>
+            <div className="agent-collect" onBlur={e => {
+              if (!e.currentTarget.contains(e.relatedTarget)) setCollect(false);
+            }} onKeyDown={e => { if (e.key === "Escape") setCollect(false); }}>
+              <button className="agent-icon" type="button" disabled={controlsDisabled} aria-label="添加参考" aria-expanded={collect}
+                onClick={() => setCollect(!collect)}><Plus size={18}/></button>
+              {collect && <div className="collect-menu" onClick={() => setCollect(false)}>
+                <button type="button" onClick={() => setPanel("url")}><Link2/>网页或图片链接</button>
+                <button type="button" onClick={() => collectFile.current?.click()}><Paperclip/>图片、视频或文件</button>
+                <button type="button" onClick={() => setPanel("snippet")}><CodeXml/>文字与代码</button>
+                {cards.some(c => c.key !== slot) && <button type="button" onClick={() => setPanel("library")}><Layers/>已有草稿</button>}
+              </div>}
+            </div>
             <textarea
               rows={1}
               aria-label="制作要求"
@@ -1005,6 +1046,8 @@ export function AgentPage({
               reset: "新建草稿",
               input: "编辑 HTML",
               url: "添加链接",
+              snippet: "文字与代码",
+              library: "已有草稿",
               source: "组件代码",
               choose: "选择组件",
               examples: "制作偏好",
@@ -1070,11 +1113,27 @@ export function AgentPage({
               </button>
             </div>
           )}
+          {panel === "library" && (
+            <div className="settings-body">
+              {cards.filter(c => c.key !== slot && (c.draft.versions.length || c.draft.reference?.source || c.draft.reference?.frames.length)).map(card =>
+                <button key={card.key} className="studio-btn-outline" aria-pressed={picks.includes(card.key)}
+                  onClick={() => toggle(card.key)}>{picks.includes(card.key) && "✓ "}{cardName(card.draft)}</button>)}
+              <button className="studio-btn-primary" onClick={() => setPanel(undefined)}>完成</button>
+            </div>
+          )}
+          {panel === "snippet" && <form onSubmit={e => {
+            e.preventDefault();
+            const source = String(new FormData(e.currentTarget).get("snippet"));
+            if (source.trim()) void addReference(Promise.resolve({ source, frames: [], times: [], label: "文字与代码" }));
+          }}>
+            <textarea rows={6} required name="snippet" aria-label="参考内容" />
+            <button className="studio-btn-primary" disabled={working}>添加</button>
+          </form>}
           {panel === "url" && (
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                void attach(referenceFromUrl(String(new FormData(e.currentTarget).get("url"))));
+                void addReference(referenceFromUrl(String(new FormData(e.currentTarget).get("url"))));
               }}
             >
               <input
