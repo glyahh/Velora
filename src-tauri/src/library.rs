@@ -382,6 +382,15 @@ pub async fn preview_draft(
         .await
         .map_err(|_| "草稿无法在离线预览中运行".into())
 }
+fn draft_slot(key: &str) -> bool {
+    key.strip_prefix("draft:")
+        .is_some_and(|id| Uuid::parse_str(id).is_ok())
+}
+
+fn client_setting(key: &str) -> bool {
+    matches!(key, "agent" | "draft" | "examples" | "taste" | "composer") || draft_slot(key)
+}
+
 #[tauri::command]
 pub async fn save_setting(
     window: WebviewWindow,
@@ -390,10 +399,16 @@ pub async fn save_setting(
     value: String,
 ) -> Result<()> {
     trusted(&window)?;
-    if !matches!(key.as_str(), "agent" | "draft" | "examples" | "taste")
-        || value.len() > 8 * 1024 * 1024
-    {
+    if !client_setting(&key) || value.len() > 8 * 1024 * 1024 {
         return Err("设置无效".into());
+    }
+    if draft_slot(&key) && value.is_empty() {
+        let store = library.state.lock().map_err(|_| STORAGE)?;
+        store
+            .db
+            .execute("DELETE FROM settings WHERE key=?1", [&key])
+            .map_err(|_| STORAGE)?;
+        return Ok(());
     }
     library.set(&key, &value)
 }
@@ -404,7 +419,20 @@ pub async fn read_setting(
     key: String,
 ) -> Result<Option<String>> {
     trusted(&window)?;
-    if !matches!(key.as_str(), "agent" | "draft" | "examples" | "taste") {
+    if key == "deck" {
+        let store = library.state.lock().map_err(|_| STORAGE)?;
+        let mut query = store
+            .db
+            .prepare("SELECT key FROM settings WHERE key GLOB 'draft:*' ORDER BY rowid DESC")
+            .map_err(|_| STORAGE)?;
+        let slots = query
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(|_| STORAGE)?
+            .collect::<rusqlite::Result<Vec<_>>>()
+            .map_err(|_| STORAGE)?;
+        return Ok(Some(serde_json::to_string(&slots).map_err(|_| STORAGE)?));
+    }
+    if !client_setting(&key) {
         return Err("设置无效".into());
     }
     library.setting(&key)
