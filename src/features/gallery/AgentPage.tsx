@@ -11,6 +11,7 @@ import {
   Contrast,
   FileCode2,
   Layers,
+  Images,
   Palette,
   Plus,
   SlidersVertical,
@@ -497,6 +498,14 @@ export function AgentPage({
     window.addEventListener("keydown", closeTransient);
     return () => window.removeEventListener("keydown", closeTransient);
   }, [annotations, historyOpen, panel, focused]);
+  const [filter, setFilter] = useState("");
+  const editable = items.filter(item => item.revision && item.versionKey && !item.trashed);
+  const matches = editable.filter(item => [item.name, ...item.tags].join(" ").toLowerCase().includes(filter.trim().toLowerCase()));
+  function openGallery() {
+    setFilter("");
+    setSelected(undefined);
+    setPanel("choose");
+  }
   async function choose(item: CatalogItem, variant?: AssetVariant) {
     const current = ++selection.current;
     setWorking(true);
@@ -529,6 +538,8 @@ export function AgentPage({
       reset({
         ...blank(),
         mode: "tweak",
+        brief: empty ? draft.brief : "",
+        attachments: empty ? draft.attachments : undefined,
         name: item.name + (variant ? " · " + variant.label : "") + " · 微调",
         original: code,
         versions: [{ id: crypto.randomUUID(), number: 1, brief: "原件", html: code }],
@@ -959,6 +970,7 @@ export function AgentPage({
                 <button type="button" onClick={() => setPanel("url")}><Link2/>网页或图片链接</button>
                 <button type="button" onClick={() => collectFile.current?.click()}><Paperclip/>图片、视频或文件</button>
                 <button type="button" onClick={() => setPanel("snippet")}><CodeXml/>文字与代码</button>
+                <button type="button" onClick={openGallery}><Images/>从画廊导入</button>
                 {cards.some(c => c.key !== slot) && <button type="button" onClick={() => setPanel("library")}><Layers/>已有草稿</button>}
               </div>}
             </div>
@@ -986,10 +998,7 @@ export function AgentPage({
             />
             {loaded && <AgentEngine config={config} onChange={changeEngine} disabled={controlsDisabled} probe={catalog} setProbe={setCatalog} />}
             <div className="agent-compose-actions">
-              {empty ? (
-                <button type="button" className="agent-icon" aria-label="选择参考" title="选择参考"
-                  onClick={() => pickFile()}><Paperclip size={17} /></button>
-              ) : annotations.button}
+              {!empty && annotations.button}
               {busy ? (
                 <button key="stop" type="button" className="agent-icon" aria-label="停止生成" title="停止生成"
                   disabled={live?.stopping} onClick={stop}>
@@ -1066,7 +1075,7 @@ export function AgentPage({
           {panel === "tools" && (
             <div className="agent-tools">
               <button onClick={() => setPanel("reset")}><Plus />添加组件</button>
-              <button onClick={() => { setSelected(undefined); setPanel("choose"); }}><Layers />微调组件</button>
+              <button onClick={openGallery}><Layers />微调组件</button>
               <button onClick={() => { setHtml(active?.html || reference?.source || ""); setPanel("input"); }}><FileCode2 />编辑 HTML</button>
               <button disabled={!active} onClick={() => setPanel("tone")}><Palette />色彩微调</button>
               <button disabled={!active} onClick={() => setPanel("source")}><CodeXml />查看代码</button>
@@ -1179,6 +1188,9 @@ export function AgentPage({
           )}
           {panel === "choose" && (
             <div className="settings-body">
+              {!selected && !!editable.length && <input type="search" aria-label="搜索画廊" placeholder="搜索画廊"
+                value={filter} onChange={event => setFilter(event.target.value)} />}
+              {selected && <button disabled={working} onClick={() => setSelected(undefined)}>返回画廊列表</button>}
               {selected
                 ? variants.map((v) => (
                     <button
@@ -1189,18 +1201,18 @@ export function AgentPage({
                       {v.label}
                     </button>
                   ))
-                : items
-                    .filter((i) => i.revision)
+                : matches
                     .map((item) => (
                       <button
                         key={item.id}
-                        className="studio-btn-outline"
+                        className="gallery-choice" disabled={working}
                         onClick={() => void choose(item)}
                       >
-                        {item.name}
+                        {item.cover ? <img src={item.cover} alt=""/> : <Images size={18}/>}
+                        <span data-studio-content="user">{item.name}</span>
                       </button>
                     ))}
-              {!items.some((i) => i.revision) && <p>暂无可微调组件</p>}
+              {!selected && !matches.length && <p>{editable.length ? "没有匹配的组件" : "暂无可微调组件"}</p>}
             </div>
           )}
           {panel === "taste" && <TastePanel taste={taste} />}
