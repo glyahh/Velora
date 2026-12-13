@@ -1,4 +1,6 @@
-use super::{image_data, model_output, prompt, Provider, Request, Result, MAX_RESPONSE};
+use super::{
+    agent_stream, image_data, model_output, prompt, Provider, Request, Result, MAX_RESPONSE,
+};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Map, Value};
 use std::{
@@ -45,10 +47,13 @@ impl Cli {
     }
 }
 
-pub(super) fn detect(commands: &HashMap<String, String>) -> Map<String, Value> {
+pub(super) fn detect(commands: &HashMap<String, String>, codex_only: bool) -> Map<String, Value> {
     let mut result = Map::new();
     let dirs = path_dirs();
     for (id, provider) in BUILTINS {
+        if codex_only && provider != Provider::Codex {
+            continue;
+        }
         let cli = find_cli(provider, commands.get(id).map(String::as_str), &dirs);
         result.insert(id.into(), json!({"available": cli.is_some()}));
     }
@@ -57,6 +62,9 @@ pub(super) fn detect(commands: &HashMap<String, String>) -> Map<String, Value> {
             result["codex"]["models"] = models;
             result["codex"]["efforts"] = levels;
         }
+    }
+    if codex_only {
+        return result;
     }
     result.insert("custom".into(), json!({"available": false}));
     for (id, command) in commands {
@@ -297,7 +305,7 @@ pub(super) fn frame_paths(workdir: &Path, images: &[String]) -> Result<Vec<PathB
         .collect()
 }
 
-pub(super) async fn run(req: &Request) -> Result<String> {
+pub(super) async fn run(req: &Request, window: &tauri::WebviewWindow) -> Result<String> {
     let name = match req.provider {
         Provider::Claude => "Claude Code",
         Provider::Gemini => "Gemini CLI",
@@ -320,6 +328,7 @@ pub(super) async fn run(req: &Request) -> Result<String> {
                 "--print",
                 "--output-format",
                 "stream-json",
+                "--include-partial-messages",
                 "--verbose",
                 "--tools",
                 "",
@@ -372,7 +381,7 @@ pub(super) async fn run(req: &Request) -> Result<String> {
             // Only our generated filenames should be interpreted as Gemini @ references.
             std::fs::write(dir.path().join("studio-task.txt"), &brief)
                 .map_err(|_| "无法准备 Gemini 任务")?;
-            brief = "按以下任务文件的要求生成 HTML。\n@studio-task.txt".into();
+            brief = "按以下任务文件中指定的格式回答。\n@studio-task.txt".into();
             for path in frame_paths(dir.path(), &req.images)? {
                 let file = path
                     .file_name()
@@ -388,7 +397,7 @@ pub(super) async fn run(req: &Request) -> Result<String> {
             .map_err(|_| "无法准备 Gemini 任务")?;
             cmd.args([
                 "--output-format",
-                "json",
+                "stream-json",
                 "--approval-mode",
                 "plan",
                 "--extensions",
@@ -448,12 +457,21 @@ pub(super) async fn run(req: &Request) -> Result<String> {
     let stderr = child.stderr.take().ok_or("无法读取工具状态")?;
     let input = child.stdin.take().ok_or("无法发送任务")?;
     let output = child.stdout.take().ok_or("无法读取生成结果")?;
-    let mut bytes = Vec::new();
     let read = async {
+        if matches!(req.provider, Provider::Claude | Provider::Gemini) {
+            let mut progress = agent_stream::Progress::new(window, req);
+            return agent_stream::read(output, req.provider, |text| progress.update(text)).await;
+        }
+        let mut bytes = Vec::new();
         output
             .take((MAX_RESPONSE * 2 + 1) as u64)
             .read_to_end(&mut bytes)
             .await
+            .map_err(|_| format!("{name} 回复中断"))?;
+        if bytes.len() > MAX_RESPONSE * 2 {
+            return Err("模型回复过大".into());
+        }
+        String::from_utf8(bytes).map_err(|_| "模型返回格式无效".into())
     };
     let mut diagnostics = Vec::new();
     let drain = async {
@@ -462,9 +480,6 @@ pub(super) async fn run(req: &Request) -> Result<String> {
         tokio::io::copy(&mut stream.into_inner(), &mut tokio::io::sink()).await
     };
     let (sent, read, _) = tokio::join!(write_prompt(input, &brief), read, drain);
-    if bytes.len() > MAX_RESPONSE * 2 {
-        return Err("模型回复过大".into());
-    }
     let status = child.wait().await.map_err(|_| format!("{name} 中断"))?;
     let failed = || format!("{name} 生成失败，请检查登录状态、版本和模型配置");
     if !status.success() {
@@ -474,26 +489,22 @@ pub(super) async fn run(req: &Request) -> Result<String> {
         {
             return Err("Google 已停用个人账号的 Gemini CLI 登录。请在 Gemini CLI 配置可用的 API 或企业账号。".into());
         }
-        if req.provider == Provider::Claude
-            && (error.contains("Not logged in")
-                || String::from_utf8_lossy(&bytes).contains("Not logged in"))
-        {
+        if req.provider == Provider::Claude && error.contains("Not logged in") {
             return Err("Claude Code 未登录，请在本机完成登录后重试".into());
         }
-        if req.provider == Provider::Claude {
-            let output = String::from_utf8_lossy(&bytes);
-            if output.contains("timeout")
-                || output.contains("timed out")
-                || error.contains("timeout")
-            {
-                return Err("Claude Code 请求超时，请检查连接后重试".into());
-            }
+        if req.provider == Provider::Claude && error.contains("timeout") {
+            return Err("Claude Code 请求超时，请检查连接后重试".into());
+        }
+        if let Err(message) = read {
+            return Err(message);
         }
         return Err(failed());
     }
     sent.map_err(|_| format!("{name} 无法接收任务"))?;
-    read.map_err(|_| format!("{name} 回复中断"))?;
-    let answer = String::from_utf8(bytes).map_err(|_| "模型返回格式无效")?;
+    let answer = read?;
+    if matches!(req.provider, Provider::Claude | Provider::Gemini) {
+        return Ok(answer);
+    }
     if req.provider == Provider::Custom {
         return model_output(&answer);
     }
@@ -515,25 +526,11 @@ pub(super) async fn run(req: &Request) -> Result<String> {
         }
         return model_output(&result);
     }
-    let value: Value = if req.provider == Provider::Claude {
-        answer
-            .lines()
-            .rev()
-            .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-            .find(|event| event["type"] == "result" || event["result"].is_string())
-            .ok_or("Claude Code 未返回最终结果")?
-    } else {
-        serde_json::from_str(&answer).map_err(|_| "模型返回格式无效")?
-    };
+    let value: Value = serde_json::from_str(&answer).map_err(|_| "模型返回格式无效")?;
     if value["is_error"] == true || !value["error"].is_null() {
         return Err(failed());
     }
-    let key = if req.provider == Provider::Gemini {
-        "response"
-    } else {
-        "result"
-    };
-    model_output(value[key].as_str().ok_or("模型没有返回组件代码")?)
+    model_output(value["result"].as_str().ok_or("模型没有返回组件代码")?)
 }
 
 fn claude_frames(brief: &str, images: &[String]) -> Result<String> {

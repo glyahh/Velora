@@ -123,3 +123,4 @@
 !/.github/
 !/.github/workflows/
 !/.github/workflows/windows-p0.yml
+!/src-tauri/src/agent_stream.rs

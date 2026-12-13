@@ -15,7 +15,8 @@ type ProgressPhase = "read" | "work" | "pack";
 export type Activity = { id: string; kind: keyof typeof activityNames; state: "started" | "completed" | "failed" };
 export type GenerationEvent = {
   id: string;
-  stage: "read.started" | "work.started" | "turn.started" | "item.started" | "item.completed" | "turn.completed";
+  stage: "read.started" | "work.started" | "turn.started" | "item.started" | "item.completed" | "turn.completed" | "output.started" | "answer.preview";
+  answer?: string;
   item?: { id: string; kind: Activity["kind"]; failed?: boolean } | null;
 };
 export type TurnResult =
@@ -36,11 +37,24 @@ export type AgentTurn = {
   phase?: ProgressPhase;
   result: TurnResult;
 };
-export type LiveTurn = { id: string; activity: Activity[]; packing: boolean; phase?: ProgressPhase };
+export type LiveTurn = {
+  id: string;
+  activity: Activity[];
+  packing: boolean;
+  phase?: ProgressPhase;
+  receiving?: boolean;
+  answer?: string;
+  stopping?: boolean;
+};
 
 export function receiveProgress(run: LiveTurn, event: GenerationEvent): LiveTurn {
-  if (event.id !== run.id || run.packing) return run;
+  if (event.id !== run.id || run.packing || run.stopping) return run;
   switch (event.stage) {
+    case "output.started":
+      return run.receiving ? run : { ...run, phase: "work", receiving: true };
+    case "answer.preview":
+      if (!event.answer || event.answer === run.answer) return run;
+      return { ...run, phase: "work", receiving: true, answer: event.answer };
     case "read.started":
       return run.phase || run.activity.length ? run : { ...run, phase: "read" };
     case "work.started":
@@ -168,7 +182,7 @@ export function AgentExchange({ turn, live, versions, activeId, previewState, di
     : running || previewLoading ? "active" : "done";
 
   const readTitle = input?.version ? "读取草稿" : "整理需求";
-  const workTitle = result.state === "answered" ? "回答问题" : !input && !turn.phase && !running ? "处理记录" : input?.version ? "调整组件" : "制作组件";
+  const workTitle = result.state === "answered" || live?.answer ? "回答问题" : !input && !turn.phase && !running ? "处理记录" : input?.version ? "调整组件" : "制作组件";
   const packTitle = ready && !previewLoading
     ? `${versionIndex >= 0 ? "草稿 v" : "已生成 v"}${result.number}`
     : "整理草稿";
@@ -203,8 +217,8 @@ export function AgentExchange({ turn, live, versions, activeId, previewState, di
               <>
                 {input?.provider && <ThoughtChainItem>{input.provider}</ThoughtChainItem>}
                 {steps.length > 0 && <ActivityList steps={steps} running={workRunning} />}
-                {workRunning && !steps.some(step => step.state === "started") && (
-                  <ThoughtChainItem><StepMessage text="等待模型回复" active /></ThoughtChainItem>
+                {workRunning && !live?.answer && !steps.some(step => step.state === "started") && (
+                  <ThoughtChainItem><StepMessage text={live?.receiving ? "接收回复" : "等待模型回复"} active /></ThoughtChainItem>
                 )}
               </>
             )}
@@ -234,7 +248,11 @@ export function AgentExchange({ turn, live, versions, activeId, previewState, di
           </ThoughtChainStep>
         )}
       </ThoughtChain>
-      {result.state === "answered" && <p className="agent-reply flow-answer" data-studio-content="assistant">{result.answer}</p>}
+      {(result.state === "answered" || (running && live?.answer)) && (
+        <p className="agent-reply flow-answer" data-studio-content="assistant">
+          {result.state === "answered" ? result.answer : live?.answer}
+        </p>
+      )}
       {ready && !previewLoading && result.summary && (
         <p className="agent-reply flow-answer" data-studio-content="assistant">{result.summary}</p>
       )}

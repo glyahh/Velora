@@ -526,6 +526,15 @@ export function AgentPage({
       report(e);
     }
   }
+  function stop() {
+    const run = job.current;
+    if (!run || run.stopping) return;
+    job.current = { ...run, stopping: true, answer: undefined };
+    setLive(job.current);
+    void invoke("cancel_generation", { id: run.id }).catch(error => {
+      if (job.current?.id === run.id) report(error);
+    });
+  }
   async function generate() {
     if (job.current || working) return;
     const { label, ...engine } = engineChoice(config, catalog);
@@ -574,6 +583,7 @@ export function AgentPage({
       };
       const output = await invoke<Generation>("generate_component", { request });
       if (job.current?.id !== id) return;
+      if (job.current.stopping) throw new Error("已取消生成");
       if (typeof output === "string") append(output, turn.brief, "", job.current);
       else if ("html" in output) append(output.html, turn.brief, "", job.current, output.summary);
       else {
@@ -590,7 +600,7 @@ export function AgentPage({
     } catch (e) {
       if (job.current?.id === id) {
         const { activity, phase } = job.current;
-        const stopped = String(e) === "已取消生成";
+        const stopped = job.current.stopping || String(e) === "已取消生成";
         const result: TurnResult = { state: stopped ? "stopped" : "failed" };
         setDraft((previous) => ({ ...previous, turns: previous.turns.map((entry) =>
           entry.id === id ? { ...entry, activity, phase, result } : entry) }));
@@ -766,10 +776,7 @@ export function AgentPage({
               {annotations.button}
               {busy ? (
                 <button key="stop" type="button" className="agent-icon" aria-label="停止生成" title="停止生成"
-                  onClick={(event) => {
-                    event.preventDefault();
-                    if (job.current) void invoke("cancel_generation", { id: job.current.id }).catch(report);
-                  }}>
+                  disabled={live?.stopping} onClick={stop}>
                   <Square size={17}/>
                 </button>
               ) : (

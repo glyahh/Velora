@@ -249,17 +249,17 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
     if (restore) trigger.current?.focus({ preventScroll: true });
   }
 
-  async function scan(next: EngineConfig, reportError: boolean) {
+  async function scan(next: EngineConfig, reportError: boolean, codexOnly = false) {
     const attempt = ++detection.current;
-    ranProbe.current = true;
+    ranProbe.current = !codexOnly;
     setScanning(true);
     const commands = Object.fromEntries([
       ...Object.entries(next.commands),
       ...next.customTools.map(item => [item.id, item.command]),
     ]);
     try {
-      const result = await invoke<EngineCatalog>("detect_agent_tools", { commands, port: next.port });
-      if (attempt === detection.current) setProbe(result ?? {});
+      const result = await invoke<EngineCatalog>("detect_agent_tools", { commands, port: next.port, codexOnly });
+      if (attempt === detection.current) setProbe(codexOnly ? { ...probe, ...result } : result ?? {});
     } catch (error) {
       if (attempt === detection.current) {
         ranProbe.current = false;
@@ -395,7 +395,7 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
   useEffect(() => () => { ++detection.current; }, []);
 
   useEffect(() => {
-    if (config.provider === "codex" && !probe.codex) void scan(config, false);
+    if (config.provider === "codex" && !probe.codex) void scan(config, false, true);
   }, []);
 
   function open(next: "tools" | "models" | "effort", button: HTMLButtonElement) {
@@ -407,7 +407,7 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
     }
     go(next);
     if (next === "models" && tool.id === "local" && !model && !probe.local?.models?.length) setSearching(true);
-    if (next !== "effort" && !ranProbe.current) void scan(config, false);
+    if (!ranProbe.current && (next === "tools" || (next === "models" && tool.id !== "codex"))) void scan(config, false);
   }
 
   function button(id: "tools" | "models" | "effort", label: string, value: string, body: ReactNode) {
