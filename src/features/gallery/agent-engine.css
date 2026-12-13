@@ -37,7 +37,6 @@
 .engine-levels { display: inline-flex; height: 14px; align-items: flex-end; gap: 2px; flex: none; }
 .engine-levels i { width: 2.5px; background: currentColor; border-radius: 1px; }
 .engine-key[data-key="effort"] { margin-right: 6px; }
-.engine::after { content: ""; height: 16px; width: 1px; background: #484640; margin: 0 4px; }
 .engine-board {
   position: absolute;
   z-index: 20;
@@ -139,7 +138,6 @@
 }
 @container agent-entry (max-width: 503px) {
   .engine { position: static; grid-column: 1 / -1; grid-row: 2; margin-left: 6px; gap: 4px; }
-  .engine::after { display: none; }
   .engine .engine-tool-name { display: block; }
   .engine-key { font-size: 12px; max-width: 41%; }
   .engine .engine-board { width: min(290px, 95%); bottom: calc(100% + 6px); left: 0; right: auto; max-height: min(455px, max(160px, calc(100dvh - 292px))); }

@@ -101,3 +101,12 @@
   .agent-output .composer.agent-composer[data-expanded=false] .agent-collect {grid-row:2}
 }
 .studio-agent[data-focused] :is(.agent-history-handle,.agent-history) { display: none; }
+.gallery-choice {
+  display: flex; align-items: center; gap: 12px;
+  padding: 8px 10px; text-align: left; min-height: 42px;
+  color: var(--studio-ink); border-radius: var(--radius-md);
+}
+.gallery-choice:hover { background: var(--studio-surface-subtle); }
+.gallery-choice img { width: 56px; height: 36px; object-fit: cover; border-radius: var(--radius-xs); }
+.gallery-choice svg { flex: none; margin-inline: 19px; color: var(--studio-ink-secondary); }
+.gallery-choice span { overflow-wrap: anywhere; }
