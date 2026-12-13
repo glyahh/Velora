@@ -24,6 +24,7 @@ interface WindowTitlebarProps {
   agent: boolean;
   agentTools?: ReactNode;
   onAgentHome?: () => void;
+  previewControl?: React.ReactNode;
   workName?: string;
   onAgent: () => void;
   onSync: () => void;
@@ -53,6 +54,7 @@ export function WindowTitlebar({
   agent,
   agentTools,
   onAgentHome,
+  previewControl,
   workName,
   onAgent,
   onSync,
@@ -188,6 +190,7 @@ export function WindowTitlebar({
 
       {agent && workName && <span className="agent-work-name" title={workName}>{workName}</span>}
       <div className="studio-titlebar-right">
+        {agent && previewControl}
         <button
           hidden={agent}
           className={cn(
