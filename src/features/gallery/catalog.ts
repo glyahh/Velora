@@ -84,15 +84,21 @@ export type SaveItem = (
   files?: Record<string, string>,
   localOnly?: boolean,
 ) => Promise<void>;
-type ReadableSetting = "agent" | "draft" | "examples" | "taste";
+export type DraftSlot = "draft" | `draft:${string}`;
+type ReadableSetting = DraftSlot | "agent" | "examples" | "taste" | "composer";
 export function setting(key: ReadableSetting, value: string) {
   if (!isTauri()) {
-    localStorage.setItem("studio." + key, value);
+    if (!value && key.startsWith("draft:")) localStorage.removeItem("studio." + key);
+    else localStorage.setItem("studio." + key, value);
     return Promise.resolve();
   }
   return invoke<void>("save_setting", { key, value });
 }
-export function readSetting(key: ReadableSetting) {
+export function readSetting(key: ReadableSetting | "deck") {
+  if (!isTauri() && key === "deck") {
+    return Promise.resolve(JSON.stringify(Object.keys(localStorage)
+      .filter(key => key.startsWith("studio.draft:")).map(key => key.slice(7))));
+  }
   if (!isTauri()) return Promise.resolve(localStorage.getItem("studio." + key));
   return invoke<string | null>("read_setting", { key });
 }

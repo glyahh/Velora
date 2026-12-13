@@ -904,9 +904,10 @@ export function Gallery() {
       onRename={handleRenameAsset}
     />
   );
-  const titlebar = (agentTools?: ReactNode, workName?: string) => (
+  const titlebar = (agentTools?: ReactNode, workName?: string, onHome?: () => void) => (
       <WindowTitlebar
         agentTools={agentTools}
+        onAgentHome={onHome}
         workName={workName}
         sidebarCollapsed={sidebarCollapsed}
         inspectorCollapsed={inspectorCollapsed}

@@ -26,6 +26,8 @@ import { type AssetVariant, readAssetDetails } from "./preview";
 import { componentCode, freshItem, packHtml, type Files } from "./packages";
 import { TasteInvite, TastePanel, useTaste } from "./taste/Taste";
 import { AgentHorizon, entranceMs } from "./AgentHorizon";
+import { DraftDeck, Attachments, collectReferences, type Card } from "./DraftDeck";
+import type { DraftSlot } from "./catalog";
 import { Sheet } from "./LibraryTools";
 import { AgentExchange, draftMetadata, receiveProgress, type AgentTurn, type GenerationEvent, type LiveTurn, type TurnResult } from "./AgentConversation";
 import "./agent-workspace.css";
@@ -45,7 +47,11 @@ type Ticket = { url: string; session: string };
 type DraftPreview =
   | { version: Version; state: "failed" }
   | { version: Version; state: "loading" | "ready"; ticket: Ticket; files: Files };
-type Draft = {
+const newSlot = (): DraftSlot => `draft:${crypto.randomUUID()}`;
+export type Draft = {
+  upload?: boolean;
+  modified?: number;
+  attachments?: DraftSlot[];
   name: string;
   versions: Version[];
   turns: AgentTurn[];
@@ -167,7 +173,7 @@ function ToneControls({
 
 let pendingPreview = Promise.resolve();
 let pendingSave = Promise.resolve();
-function useDraftPreview(current: Version | undefined) {
+function useDraftPreview(current: Version | undefined, quiet = false) {
   const [result, setResult] = useState<DraftPreview>();
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -193,7 +199,7 @@ function useDraftPreview(current: Version | undefined) {
       } catch (e) {
         if (!signal.aborted) {
           setResult({ version: current, state: "failed" });
-          reportFailure("预览失败", e, signal);
+          if (!quiet) reportFailure("预览失败", e, signal);
         }
       }
     });
@@ -201,7 +207,7 @@ function useDraftPreview(current: Version | undefined) {
       controller.abort();
       if (active) void release(active);
     };
-  }, [current, attempt]);
+  }, [current, attempt, quiet]);
   const preview = result?.version === current ? result : undefined;
   function loaded() {
     setResult(previous => previous === preview && previous?.state === "loading"
@@ -211,6 +217,13 @@ function useDraftPreview(current: Version | undefined) {
     if (preview?.state === "failed") setAttempt(count => count + 1);
   }
   return { preview, loaded, retry };
+}
+
+function DraftCover({ version }: { version: Version }) {
+  const { preview } = useDraftPreview(version, true);
+  return preview && preview.state !== "failed" ?
+    <iframe title="草稿缩略图" inert sandbox="allow-scripts" referrerPolicy="no-referrer" src={preview.ticket.url} /> :
+    <FileCode2 size={20}/>;
 }
 
 export function AgentPage({
@@ -224,9 +237,78 @@ export function AgentPage({
   input?: AgentInput;
   save: SaveItem;
   added: (id: string) => void;
-  titlebar: (tools: ReactNode, workName: string) => ReactNode;
+  titlebar: (tools: ReactNode, workName: string, home?: () => void) => ReactNode;
 }) {
   const [draft, setDraft] = useState<Draft>(blank);
+  const [cards, setCards] = useState<Card[]>([]);
+  const [slot, setSlot] = useState<DraftSlot>("draft");
+  const replacement = useRef<Card | undefined>(undefined);
+  const picks = draft.attachments ?? [];
+  const chosen = picks.flatMap(key => cards.filter(card => card.key === key));
+  const lastFailure = useRef(false);
+  const [ready, setReady] = useState(false);
+  function toggle(key: DraftSlot) {
+    patch({ attachments: picks.includes(key) ? picks.filter(id => id !== key) : [...picks, key] });
+  }
+  function persist(key: DraftSlot, next: Draft | null) {
+    const value = next ? JSON.stringify({ ...next, modified: Date.now() }) : "";
+    const task = pendingSave.then(async () => {
+      if (new Blob([value]).size > 8 * 1024 * 1024) throw Error("草稿超过 8 MB，原稿已保留");
+      await setting(key, value);
+      setCards(previous => {
+        const others = previous.filter(card => card.key !== key);
+        return next ? [{ key, draft: next }, ...others] : others;
+      });
+    });
+    pendingSave = task.catch(report);
+    return task;
+  }
+  async function manage(card: Card, next: Draft | null) {
+    setWorking(true);
+    try {
+      await persist(card.key, next);
+      if (!next && picks.includes(card.key)) toggle(card.key);
+    } catch {
+      // The write queue reports the original failure.
+    } finally {
+      setWorking(false);
+    }
+  }
+  function pickFile(target?: Card) {
+    replacement.current = target;
+    if (file.current) {
+      file.current.multiple = empty && !target;
+      file.current.click();
+    }
+  }
+  async function addFiles(files: File[], target?: Card) {
+    if (!files.length || controlsDisabled) return;
+    if (!empty) {
+      if (files.length > 1) return report("请在 Agent 首页添加多个附件");
+      await attach(referenceFromFile(files[0]));
+      return;
+    }
+    setWorking(true);
+    try {
+      for (const source of target ? files.slice(0, 1) : files) {
+        const reference = await referenceFromFile(source);
+        await persist(target?.key ?? newSlot(), {
+          ...blank(), upload: true, name: target?.draft.name || source.name, reference,
+        });
+      }
+    } catch (error) {
+      report(error);
+    } finally {
+      setWorking(false);
+    }
+  }
+  async function home() {
+    if (busy || working || saving) return;
+    await pendingSave;
+    if (lastFailure.current) return reportFailure("保存失败", "草稿尚未保存，暂未离开");
+    reset({ ...blank(), brief: (await readSetting("composer")) ?? "" }, false);
+  }
+
   const [config, setConfig] = useState<EngineConfig>(defaultEngine);
   const [catalog, setCatalog] = useState<EngineCatalog>({});
   function changeEngine(next: EngineConfig) {
@@ -305,7 +387,7 @@ export function AgentPage({
   const { preview, loaded: previewLoaded, retry: retryPreview } = useDraftPreview(active);
   const previewState = active ? preview?.state ?? "loading" : undefined;
   const canSave = previewState === "ready";
-  const controlsDisabled = working || busy || !loaded || saving;
+  const controlsDisabled = working || busy || !loaded || !ready || saving;
   const notes = active ? draft.annotations?.[active.id] ?? [] : [];
   const annotations = useAnnotations({
     notes,
@@ -324,7 +406,9 @@ export function AgentPage({
     setChanged(true);
     setDraft((d) => ({ ...d, ...change }));
   }
-  function reset(next: Draft, dirty = true) {
+  function reset(next: Draft, dirty = true, key: DraftSlot = newSlot()) {
+    setSlot(key);
+    lastFailure.current = false;
     setChanged(dirty);
     setStatus("");
     setIndex(Math.max(0, next.versions.length - 1));
@@ -362,7 +446,7 @@ export function AgentPage({
     setIndex(Math.min(draft.versions.length, 9));
     setChanged(true);
     setDraft((previous) => ({
-      ...previous, name: previous.name || name, brief: nextBrief,
+      ...previous, name: previous.name || name, brief: nextBrief, attachments: undefined,
       versions: [...previous.versions, version].slice(-10),
       annotations: Object.fromEntries(Object.entries(previous.annotations ?? {}).filter(([id]) =>
         (!run || id !== active?.id) && previous.versions.slice(-9).some(v => v.id === id)
@@ -456,14 +540,23 @@ export function AgentPage({
     let alive = true;
     void pendingSave
       .then(() =>
-        Promise.all([readSetting("agent"), readSetting("draft"), readSetting("examples")]),
+        Promise.all([readSetting("agent"), readSetting("draft"), readSetting("examples"), readSetting("deck"), readSetting("composer")]),
       )
-      .then(([prefs, text, saved]) => {
+      .then(async ([prefs, text, saved, keys, brief]) => {
+        const ids: DraftSlot[] = JSON.parse(keys || "[]");
+        const loadedCards = await Promise.all(ids.map(async key => {
+          if (!/^draft:[0-9a-f-]{36}$/.test(key)) throw Error("草稿编号无效");
+          return { key, draft: unwrapDraft(await readSetting(key)) };
+        }));
         if (!alive) return;
         if (prefs) setConfig(normalizeEngine(JSON.parse(prefs)));
         if (saved) setExamples(JSON.parse(saved));
         const restored = unwrapDraft(text);
-        reset(restored, false);
+        const hasLegacy = restored.versions.length || restored.turns.length || restored.reference;
+        if (hasLegacy) loadedCards.push({ key: "draft", draft: restored });
+        setCards(loadedCards.sort((a,b) => (b.draft.modified ?? 0) - (a.draft.modified ?? 0)));
+        reset({ ...blank(), brief: brief ?? (hasLegacy ? "" : restored.brief) }, false, hasLegacy ? newSlot() : "draft");
+        setReady(true);
         if (input) void choose(input.item, input.variant);
       })
       .catch(report)
@@ -483,15 +576,12 @@ export function AgentPage({
   }, []);
   useEffect(() => {
     if (!loaded || working || !changed) return;
-    const content = JSON.stringify(draft);
-    if (content.length > 8 * 1024 * 1024) {
-      reportFailure("保存失败", "草稿过大，已保留上一次保存的版本。请缩短参考片段");
-      return;
+    if (empty) {
+      pendingSave = pendingSave.then(() => setting("composer", draft.brief)).catch(report);
+    } else {
+      void persist(slot, draft).then(() => { lastFailure.current = false; }, () => { lastFailure.current = true; });
     }
-    pendingSave = pendingSave
-      .then(() => setting("draft", content))
-      .catch(() => reportFailure("保存失败", "草稿保存失败，请缩小参考或精简历史"));
-  }, [draft, loaded, working, changed]);
+  }, [draft, loaded, working, changed, slot, empty]);
   useEffect(() => {
     let active = true;
     const subscription = listen<GenerationEvent>(
@@ -579,7 +669,13 @@ export function AgentPage({
     });
   }
   async function generate() {
-    if (job.current || working) return;
+    if (job.current || working || !ready) return;
+    if (picks.length !== chosen.length) return report("引用已失效，请重新选择");
+    let refs;
+    try {
+      refs = collectReferences(chosen);
+      if (refs.images.length + modelFrames.length > 10) throw Error("最多发送 10 帧，请减少附件");
+    } catch (error) { report(error); return; }
     const { label, ...engine } = engineChoice(config, catalog);
     const native = engine.provider === "native" ? config.native : undefined;
     if (engine.provider === "native" && !native) return report("请先设置 Studio Agent");
@@ -589,6 +685,7 @@ export function AgentPage({
     if (empty && composer.current && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       setLaunch({ id, rect: composer.current.getBoundingClientRect() });
     }
+    if (empty) pendingSave = pendingSave.then(() => setting("composer", "")).catch(report);
     job.current = run;
     followConversation.current = true;
     setHistoryOpen(false);
@@ -600,7 +697,7 @@ export function AgentPage({
       brief: draft.brief.trim() ? draft.brief : `${notes.length} 处标注`,
       input: {
         version: active?.number,
-        frames: modelFrames.length,
+        frames: modelFrames.length + refs.images.length,
         annotated: notes.length > 0,
         annotations: notes.length ? notes : undefined,
         provider: label,
@@ -624,7 +721,7 @@ export function AgentPage({
         ...engine,
         brief:
           draft.brief +
-          annotationPrompt(notes) +
+          annotationPrompt(notes) + refs.brief +
           (extraFrame ? "\n最后一帧是当前草稿实拍，请定位与原参考的差异。" : "") +
           (reference?.frames.length
             ? "\n参考帧时间（毫秒）" +
@@ -633,8 +730,8 @@ export function AgentPage({
               reference.times[point]
             : ""),
         source: active?.html ?? "",
-        referenceSource: reference?.source === active?.html ? undefined : reference?.source,
-        images: modelFrames,
+        referenceSource: [reference?.source === active?.html ? undefined : reference?.source, refs.source].filter(Boolean).join("\n\n") || undefined,
+        images: [...refs.images, ...modelFrames],
         examples: native?.preferences && taste.hint ? [...examples, taste.hint].join("\n") : examples.join("\n"),
       };
       const output = native
@@ -654,7 +751,7 @@ export function AgentPage({
         setDraft(previous => {
           const remaining = { ...previous.annotations };
           if (active && !native) delete remaining[active.id];
-          return { ...previous, annotations: remaining, brief: "",
+          return { ...previous, annotations: remaining, brief: "", attachments: undefined,
             turns: previous.turns.map(entry => entry.id === id
               ? { ...entry, activity, phase: "work", result: { state: "answered", answer: output.answer } }
               : entry) };
@@ -714,7 +811,7 @@ export function AgentPage({
         );
       }
       setChanged(false);
-      await setting("draft", "").catch(() => reportFailure("操作失败", "组件已保存，草稿清理失败"));
+      await persist(slot, null).catch(() => reportFailure("操作失败", "组件已保存，草稿清理失败"));
       added(item.id);
     } catch (e) {
       report(e);
@@ -723,7 +820,12 @@ export function AgentPage({
     }
   }
   return (
-    <main className="studio-agent" data-horizon={empty ? "idle" : entering ? "entering" : undefined}>
+    <main className="studio-agent" data-horizon={empty ? "idle" : entering ? "entering" : undefined}
+      onDragOver={event => event.preventDefault()}
+      onDrop={event => {
+        event.preventDefault();
+        if (!panel) void addFiles(Array.from(event.dataTransfer.files));
+      }}>
       {(empty || entering) && <AgentHorizon entering={entering} />}
       {titlebar(
         <button type="button" className="agent-title" aria-label="工作区工具" title="工作区工具"
@@ -731,6 +833,7 @@ export function AgentPage({
           Agent
         </button>,
         (draft.mode === "tweak" ? draft.name.replace(/ · 微调$/, "") : draft.name) || (active ? "草稿 v" + active.number : ""),
+        !empty && loaded && !busy ? home : undefined,
       )}
       <div className="agent-columns" data-history={historyOpen} data-chat={draft.turns.length > 0}>
         <section
@@ -761,12 +864,7 @@ export function AgentPage({
         <section
           className="agent-output"
           aria-label="作品画布"
-          onDragOver={(event) => event.preventDefault()}
-          onDrop={(event) => {
-            event.preventDefault();
-            const first = event.dataTransfer.files[0];
-            if (first && !controlsDisabled) void attach(referenceFromFile(first));
-          }}
+
         >
           <div className="agent-stage" ref={stage} aria-busy={previewState === "loading"}>
             {image && showRef && <img src={image} alt="参考帧" />}
@@ -789,7 +887,7 @@ export function AgentPage({
               <button
                 disabled={controlsDisabled}
                 aria-label="选择参考"
-                onClick={() => file.current?.click()}
+                onClick={() => pickFile()}
               >
                 <Paperclip size={34} />
               </button>
@@ -810,14 +908,18 @@ export function AgentPage({
             <input
               type="file"
               ref={file}
+              multiple={empty}
               hidden
               accept="image/*,video/*,.html,.js,.tsx,.css,.txt"
               onChange={(event) => {
-                const first = event.target.files?.[0];
+                const files = Array.from(event.target.files ?? []);
                 event.target.value = "";
-                if (first) void attach(referenceFromFile(first));
+                const target = replacement.current;
+                replacement.current = undefined;
+                void addFiles(files, target);
               }}
             />
+            {!busy && chosen.length > 0 && <Attachments chosen={chosen} toggle={toggle} disabled={controlsDisabled}/>}
             <button className="agent-icon" type="button" disabled aria-label="预留入口"><Plus size={17}/></button>
             <textarea
               rows={1}
@@ -835,10 +937,9 @@ export function AgentPage({
                 event.currentTarget.form?.requestSubmit();
               }}
               onPaste={(event) => {
-                const first = event.clipboardData.files[0];
-                if (first) {
+                if (event.clipboardData.files.length) {
                   event.preventDefault();
-                  void attach(referenceFromFile(first));
+                  void addFiles(Array.from(event.clipboardData.files));
                 }
               }}
             />
@@ -846,7 +947,7 @@ export function AgentPage({
             <div className="agent-compose-actions">
               {empty ? (
                 <button type="button" className="agent-icon" aria-label="选择参考" title="选择参考"
-                  onClick={() => file.current?.click()}><Paperclip size={17} /></button>
+                  onClick={() => pickFile()}><Paperclip size={17} /></button>
               ) : annotations.button}
               {busy ? (
                 <button key="stop" type="button" className="agent-icon" aria-label="停止生成" title="停止生成"
@@ -886,6 +987,11 @@ export function AgentPage({
           onClick={() => setHistoryOpen(!historyOpen)}
         ><i aria-hidden="true" /></button>
       </div>
+      {empty && cards.length > 0 && <DraftDeck cards={cards} chosen={chosen} toggle={toggle} disabled={controlsDisabled}
+        preview={entry => entry.versions.length ? <DraftCover version={entry.versions.at(-1)!}/> : null}
+        resume={card => reset({ ...card.draft, attachments: card.draft.attachments?.filter(id => cards.some(c => c.key === id)) }, false, card.key)}
+        rename={(card, name) => void manage(card, { ...card.draft, name })}
+        remove={card => void manage(card, null)} replace={pickFile}/>}
       {taste.invite && !panel && !controlsDisabled && !historyOpen && !annotations.editing && !draft.brief && (
         <TasteInvite dismiss={taste.dismiss} open={() => { taste.dismiss(); setPanel("taste"); }} />
       )}
@@ -922,7 +1028,7 @@ export function AgentPage({
               <button disabled={!active} onClick={() => setPanel("tone")}><Palette />色彩微调</button>
               <button disabled={!active} onClick={() => setPanel("source")}><CodeXml />查看代码</button>
               <button disabled={!canSave} onClick={() => { setPanel(undefined); void capture(); }}><Camera />当前帧作封面</button>
-              <button onClick={() => { setPanel(undefined); file.current?.click(); }}><Paperclip />添加参考文件</button>
+              <button onClick={() => { setPanel(undefined); pickFile(); }}><Paperclip />添加参考文件</button>
               <button onClick={() => setPanel("url")}><Link2 />参考链接</button>
               {(reference || (captured && captured.id === active?.id)) &&
                 <button onClick={() => setPanel("reference")}><Layers />参考资料</button>}
@@ -958,8 +1064,8 @@ export function AgentPage({
           )}
           {panel === "reset" && (
             <div className="settings-body">
-              <p>将替换当前草稿。已入库的组件会保留。</p>
-              <button className="studio-btn-primary" onClick={() => reset(blank())}>
+              <p>当前草稿会保留。</p>
+              <button className="studio-btn-primary" onClick={() => { setPanel(undefined); void home(); }}>
                 新建草稿
               </button>
             </div>
