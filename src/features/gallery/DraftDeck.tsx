@@ -29,7 +29,7 @@ export function collectReferences(cards: Card[]) {
 }
 
 function Icon({ draft }: { draft: Draft }) {
-  const image = !draft.versions.length && draft.reference?.frames[0];
+  const image = !draft.versions.length && (draft.gallery?.cover || draft.reference?.frames[0]);
   if (image) return <img alt="" src={image} />;
   return draft.versions.length || draft.reference?.source ? <FileCode2 size={20} /> : <FileText size={20} />;
 }
@@ -78,7 +78,7 @@ export function DraftDeck({ cards, chosen, toggle, disabled, preview, resume, re
             <span className="draft-cover" data-studio-content="artwork">
               {preview(draft) ?? <Icon draft={draft}/>}
             </span>
-            <small>{draft.versions.length ? "草稿 · v" + draft.versions.at(-1)!.number : draft.upload ? "文件" : "草稿"}</small>
+            <small>{draft.versions.length ? "草稿 · v" + draft.versions.at(-1)!.number : draft.gallery ? "画廊" : draft.upload ? "文件" : "草稿"}</small>
             <b data-studio-content="user">{name}</b>
             {selected >= 0 && <i>{selected+1}</i>}
           </button>

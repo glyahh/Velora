@@ -1,5 +1,5 @@
 .agent-output .composer.agent-composer:has(.engine) {
-  grid-template-columns: 32px minmax(0, 1fr) auto auto;
+  grid-template-columns: 32px 1fr auto auto;
   position: relative;
   background: #232220;
   border-color: #45423e;
@@ -41,7 +41,7 @@
   position: absolute;
   z-index: 20;
   bottom: calc(100% + 17px);
-  right: 9px;
+  right: 0;
   width: 274px;
   display: flex;
   flex-direction: column;
@@ -58,8 +58,7 @@
   animation: engine-rise .2s var(--ease-swiss);
   transform-origin: bottom;
 }
-.engine-tools, .engine-setup { right: auto; left: 0; }
-.engine-models { width: 244px; right: 55px; }
+.engine-models { width: 244px; }
 .engine-effort { width: 182px; }
 .engine-edit { width: 288px; }
 .engine-board-head { gap: 4px; padding: 4px 4px 7px 10px; color: #b8b4ad; font-size: 12px; min-height: 38px; flex: none; }
@@ -131,29 +130,42 @@
 @keyframes engine-roll { to { transform: rotate(360deg); } }
 @keyframes engine-rise { from { transform: translateY(7px) scale(.985); opacity: 0; } }
 
-@container agent-entry (max-width: 660px) {
-  .engine .engine-tool-name { display: none; }
-  .engine-key { padding: 0 5px; gap: 4px; max-width: 122px; }
-  .engine-tools, .engine-setup, .engine-models, .engine-edit { left: auto; right: 0; }
+.engine-model-icon { display: none; }
+.engine-key:not([data-key="models"]) { flex: none; }
+@container agent-entry (min-width: 620px) {
+  .agent-composer[data-expanded=false] .engine-key {
+    padding-inline: 5px;
+    gap: 0;
+    margin: 0;
+    font-size: 12px;
+    justify-content: center;
+  }
+  .agent-composer[data-expanded=false] .engine-key :is(.engine-angle,.engine-tool-name),
+  .agent-composer[data-expanded=false] .engine-key[data-key="effort"] > span:not(.engine-levels) { display: none; }
 }
-@container agent-entry (max-width: 503px) {
-  .engine { position: static; grid-column: 1 / -1; grid-row: 2; margin-left: 6px; gap: 4px; }
-  .engine .engine-tool-name { display: block; }
-  .engine-key { font-size: 12px; max-width: 41%; }
+@container agent-entry (620px <= width < 675px) {
+  .agent-composer[data-expanded=false] .engine-model-icon { display: block; }
+  .agent-composer[data-expanded=false] .engine-key[data-key="models"] span { display: none; }
+}
+@container agent-entry (675px <= width < 765px) {
+  .studio-agent[data-art] .agent-composer[data-expanded=false] .engine-model-icon { display: block; }
+  .studio-agent[data-art] .agent-composer[data-expanded=false] .engine-key[data-key="models"] span { display: none; }
+}
+@container agent-entry (max-width: 520px) {
+  .engine { position: static; }
+  .engine .engine-key { font-size: 12px; margin: 0; gap: 0; padding: 0 6px; max-width: 124px; justify-content: center; }
+  .engine .engine-key :is(.engine-tool-name,.engine-angle),
+  .engine .engine-key[data-key="effort"] > span:not(.engine-levels) { display: none; }
   .engine .engine-board { width: min(290px, 95%); bottom: calc(100% + 6px); left: 0; right: auto; max-height: min(455px, max(160px, calc(100dvh - 292px))); }
-  .agent-composer:has(.engine) .agent-compose-actions { grid-column: 4; grid-row: 1; }
-  .agent-composer:has(.engine) textarea { grid-column: 2 / 4; grid-row: 1; }
   .engine-board .engine-choice { height: 34px; min-height: 34px; }
   .engine-fields { gap: 8px; }
 }
-@container agent-entry (max-width: 315px) {
-  .engine-key .engine-angle { display: none; }
-  .engine { margin-left: 0; gap: 0; }
-  .engine-key { max-width: 47%; padding: 0 4px; }
+@container agent-entry (max-width: 290px) {
+  .engine .engine-model-icon { display: block; }
+  .engine .engine-key[data-key="models"] span { display: none; }
+  .engine .engine-key { width: 24px; padding-inline: 0; }
+  .engine-key .engine-levels { gap: 1px; }
   .engine .engine-board { width: min(295px, calc(100vw - 48px)); max-height: max(160px, calc(100dvh - 310px)); }
-}
-@media (max-width: 479px) {
-  .studio-agent .agent-columns[data-history="true"] .agent-composer:has(.engine) { grid-template-columns: 25px minmax(0, 1fr) 0 auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   .engine-board, .engine-turn { animation: none; }

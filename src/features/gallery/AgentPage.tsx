@@ -52,6 +52,7 @@ type DraftPreview =
 const newSlot = (): DraftSlot => `draft:${crypto.randomUUID()}`;
 export type Draft = {
   upload?: boolean;
+  gallery?: { id: string; variant?: string; cover?: string };
   modified?: number;
   attachments?: DraftSlot[];
   name: string;
@@ -76,6 +77,7 @@ type Panel =
   | "taste"
   | "examples"
   | "input"
+  | "import"
   | "choose";
 const blank = (): Draft => ({ name: "", mode: "new", versions: [], turns: [], brief: "" });
 const sample =
@@ -501,10 +503,10 @@ export function AgentPage({
   const [filter, setFilter] = useState("");
   const editable = items.filter(item => item.revision && item.versionKey && !item.trashed);
   const matches = editable.filter(item => [item.name, ...item.tags].join(" ").toLowerCase().includes(filter.trim().toLowerCase()));
-  function openGallery() {
+  function openGallery(mode: "import" | "choose") {
     setFilter("");
     setSelected(undefined);
-    setPanel("choose");
+    setPanel(mode);
   }
   async function choose(item: CatalogItem, variant?: AssetVariant) {
     const current = ++selection.current;
@@ -529,22 +531,35 @@ export function AgentPage({
         if (choices.length) {
           setSelected(item);
           setVariants(choices);
-          setPanel("choose");
+          setPanel(panel === "import" ? "import" : "choose");
           return;
         }
       }
       const code = await componentCode(item, variant?.id);
       if (selection.current !== current) return;
+      const label = item.name + (variant ? " · " + variant.label : "");
+      if (panel === "import") {
+        const existing = cards.find(({ draft }) => draft.gallery?.id === item.id &&
+          draft.gallery.variant === variant?.id && draft.reference?.source === code);
+        if (existing) {
+          if (!picks.includes(existing.key)) toggle(existing.key);
+          setPanel(undefined);
+        } else {
+          await storeReference({ label, source: code, frames: [], times: [] }, current,
+            { id: item.id, variant: variant?.id, cover: item.cover || undefined });
+        }
+        return;
+      }
       reset({
         ...blank(),
         mode: "tweak",
         brief: empty ? draft.brief : "",
         attachments: empty ? draft.attachments : undefined,
-        name: item.name + (variant ? " · " + variant.label : "") + " · 微调",
+        name: label + " · 微调",
         original: code,
         versions: [{ id: crypto.randomUUID(), number: 1, brief: "原件", html: code }],
         reference: {
-          label: item.name + (variant ? " · " + variant.label : ""),
+          label,
           frames: [],
           times: [],
           url: item.originalUrl || undefined,
@@ -647,18 +662,21 @@ export function AgentPage({
       clearTimeout(delay);
     };
   }, [canSave, active, draft.original, reference]);
+  async function storeReference(ref: Reference, token: number, gallery?: Draft["gallery"]) {
+    if (selection.current !== token) return;
+    const key = newSlot();
+    await persist(key, { ...blank(), upload: true, name: ref.label, reference: ref, gallery });
+    if (selection.current !== token) return;
+    toggle(key);
+    setPanel(undefined);
+  }
   async function addReference(load: Promise<Reference>) {
     const token = ++selection.current;
     setWorking(true);
     try {
-      const ref = await load;
-      if (selection.current !== token) return;
-      const key = newSlot();
-      await persist(key, { ...blank(), upload: true, name: ref.label, reference: ref });
-      toggle(key);
-      setPanel(undefined);
+      await storeReference(await load, token);
     } catch (e) { report(e); }
-    finally { setWorking(false); }
+    finally { if (selection.current === token) setWorking(false); }
   }
   async function attach(load: Promise<Reference>) {
     const token = ++selection.current;
@@ -970,7 +988,7 @@ export function AgentPage({
                 <button type="button" onClick={() => setPanel("url")}><Link2/>网页或图片链接</button>
                 <button type="button" onClick={() => collectFile.current?.click()}><Paperclip/>图片、视频或文件</button>
                 <button type="button" onClick={() => setPanel("snippet")}><CodeXml/>文字与代码</button>
-                <button type="button" onClick={openGallery}><Images/>从画廊导入</button>
+                <button type="button" onClick={() => openGallery("import")}><Images/>从画廊导入</button>
                 {cards.some(c => c.key !== slot) && <button type="button" onClick={() => setPanel("library")}><Layers/>已有草稿</button>}
               </div>}
             </div>
@@ -1059,6 +1077,7 @@ export function AgentPage({
               library: "已有草稿",
               source: "组件代码",
               choose: "选择组件",
+              import: "从画廊导入",
               examples: "制作偏好",
               taste: "审美测试",
               publish: "确认入库",
@@ -1075,7 +1094,7 @@ export function AgentPage({
           {panel === "tools" && (
             <div className="agent-tools">
               <button onClick={() => setPanel("reset")}><Plus />添加组件</button>
-              <button onClick={openGallery}><Layers />微调组件</button>
+              <button onClick={() => openGallery("choose")}><Layers />微调组件</button>
               <button onClick={() => { setHtml(active?.html || reference?.source || ""); setPanel("input"); }}><FileCode2 />编辑 HTML</button>
               <button disabled={!active} onClick={() => setPanel("tone")}><Palette />色彩微调</button>
               <button disabled={!active} onClick={() => setPanel("source")}><CodeXml />查看代码</button>
@@ -1186,7 +1205,7 @@ export function AgentPage({
               <pre>{active?.html}</pre>
             </div>
           )}
-          {panel === "choose" && (
+          {(panel === "choose" || panel === "import") && (
             <div className="settings-body">
               {!selected && !!editable.length && <input type="search" aria-label="搜索画廊" placeholder="搜索画廊"
                 value={filter} onChange={event => setFilter(event.target.value)} />}

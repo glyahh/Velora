@@ -67,15 +67,12 @@ export function useComposerLayout(form: RefObject<HTMLFormElement | null>, value
     function measure() {
       const style = getComputedStyle(field!);
       context.font = style.font || style.fontSize + " " + style.fontFamily;
-      const tools = element!.querySelector<HTMLElement>(".engine");
-      const actions = element!.querySelector<HTMLElement>(".agent-compose-actions")!;
-      const room = element!.clientWidth - (tools?.offsetWidth ?? 0) - actions.offsetWidth - 88;
-      setExpanded(attached || value.includes("\n") || (!!value && context.measureText(value).width > room));
+      // Use the same threshold when labels expand on the second row.
+      const room = element!.clientWidth * 0.6;
+      setExpanded(attached || value.includes("\n") || context.measureText(value).width > room);
     }
     const observer = new ResizeObserver(measure);
     observer.observe(element);
-    const tools = element.querySelector(".engine");
-    if (tools) observer.observe(tools);
     measure();
     return () => observer.disconnect();
   }, [form, value, attached]);
