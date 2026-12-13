@@ -16,8 +16,8 @@
 }
 
 .studio-library .studio-agent > .studio-titlebar {
-  background: var(--studio-ink);
-  border-color: var(--agent-edge);
+  background: transparent;
+  border-bottom: none;
 }
 .studio-agent .studio-titlebar h1 {
   margin: 0 3px;
@@ -74,7 +74,6 @@
   gap: 12px;
   padding: 11px 16px 12px 19px;
   scrollbar-color: var(--agent-edge) transparent;
-  border-right: 1px solid var(--agent-edge);
   scrollbar-width: thin;
 }
 .agent-conversation[hidden],
@@ -302,7 +301,7 @@
   flex: 1 1 235px;
   position: relative;
   background: var(--agent-surface);
-  border: 1px solid var(--agent-edge);
+  border: none;
   border-radius: var(--radius-md);
 }
 .agent-output .agent-stage iframe { background: var(--studio-bg); }
@@ -341,7 +340,7 @@
   gap: 5px;
   padding: 3px 5px 3px 7px;
   background: var(--agent-surface);
-  border: 1px solid var(--agent-edge);
+  border: none;
   border-radius: 25px;
   min-height: 42px;
 }
@@ -369,14 +368,26 @@
   grid-column: 3;
   position: relative;
   min-width: 0;
-  overflow: hidden;
-  border-left: 1px solid var(--agent-edge);
-  display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
   isolation: isolate;
 }
-.agent-history-light { position: absolute; inset: 0; z-index: -1; transform: scaleX(-1); pointer-events: none; }
-.agent-history-dial { position: relative; overflow: hidden; min-height: 0; touch-action: none; cursor: grab; }
+.agent-history-light {
+  position: absolute;
+  inset: -60px -20px -12px -10px;
+  mask-image: linear-gradient(to left, transparent, black min(28px, 12%));
+  z-index: -1;
+  transform: scaleX(-1);
+  pointer-events: none;
+}
+.agent-history-light .agency-prism-fallback {
+  position: absolute;
+  width: max(240%, 130vh);
+  aspect-ratio: 1;
+  translate: -50% -50%;
+  mask-image: radial-gradient(closest-side, transparent 3%, rgb(0 0 0 / 65%) 46%, transparent);
+  animation: history-rays linear infinite;
+}
+@keyframes history-rays { to { transform: rotate(1turn); } }
+.agent-history-dial { position: absolute; inset: 0 -20px 0 -10px; overflow: hidden; min-height: 0; touch-action: none; cursor: grab; }
 .agent-history-dial[data-dragging="true"] { cursor: grabbing; }
 .agent-history-arc {
   position: absolute;
@@ -420,8 +431,6 @@
 .agent-history-entry[aria-pressed="true"] small { color: color-mix(in srgb, var(--studio-accent) 64%, var(--studio-bg)); }
 .agent-history-entry small { font: 12px var(--font-mono); }
 .agent-history-entry span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.agent-history-actions { display: flex; justify-content: flex-end; gap: 4px; padding: 6px 9px 0; border-top: 1px solid var(--agent-edge); }
-.agent-history-actions .agent-icon { border: 1px solid var(--agent-edge); }
 .agent-history-handle {
   position: absolute;
   right: -18px;
@@ -461,7 +470,7 @@
   }
   .studio-agent .agent-columns[data-history="false"] .agent-output { grid-row: 1; grid-column: 1; }
   .studio-agent .agent-columns[data-history="false"] .agent-conversation {
-    grid-column: 1; grid-row: 2; border-right: none; border-top: 1px solid var(--agent-edge); max-height: min(147px, 25dvh); margin-top: 8px;
+    grid-column: 1; grid-row: 2; max-height: min(147px, 25dvh); margin-top: 8px;
   }
   .studio-agent .agent-columns[data-history="true"] { --agent-history-width: clamp(122px, 29vw, 180px); }
   .agent-history-entry span { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }

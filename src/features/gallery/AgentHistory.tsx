@@ -1,4 +1,3 @@
-import { ArrowDown, ArrowUp } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { AgencyPrismLight } from "./AgentHistoryLight";
 
@@ -67,8 +66,8 @@ export function AgentHistory({
           opacity={0.34}
           grain={0.28}
           speed={0.3}
-          origin={{ x: 0.03, y: 0.5 }}
-          fadeEdges
+          origin={{ x: -0.12, y: 0.5 }}
+          fadeEdges={false}
           style={{ height: "100%" }}
         />
       </div>
@@ -152,14 +151,6 @@ export function AgentHistory({
             );
           })}
         </nav>
-      </div>
-      <div className="agent-history-actions">
-        <button type="button" className="agent-icon" aria-label="上一版本" disabled={disabled || index === 0} onClick={() => choose(index - 1)}>
-          <ArrowUp size={17} />
-        </button>
-        <button type="button" className="agent-icon" aria-label="下一版本" disabled={disabled || index === versions.length - 1} onClick={() => choose(index + 1)}>
-          <ArrowDown size={17} />
-        </button>
       </div>
     </aside>
   );

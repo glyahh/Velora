@@ -284,11 +284,17 @@ export function AgencyPrismLight({
   }, [quality]);
 
   const fade = fadeEdges ? "linear-gradient(to bottom, transparent, #000 16%, #000 80%, transparent)" : undefined;
-  const fallbackColor = rgb(color, "#b85648").map(channel => Math.round(channel * 255)).join(",");
   return <div ref={host} className={`agency-prism-light ${className}`} aria-hidden="true" data-renderer="fallback" data-motion="fallback"
     style={{ position: "absolute", inset: 0, overflow: "hidden", pointerEvents: "none", background, ...style }}>
     <div style={{ position: "absolute", inset: 0, opacity: clamp(opacity, 0, 1), maskImage: fade, WebkitMaskImage: fade }}>
-      <div className="agency-prism-fallback" style={{ position: "absolute", inset: 0, opacity: clamp(intensity, 0, 1), background: `radial-gradient(ellipse at ${clamp(origin.x, -.5, 1.5)*100}% ${clamp(origin.y, -.5, 1.5)*100}%, transparent 12%, rgba(${fallbackColor},.33) 44%, transparent 70%)` }} />
+      <div className="agency-prism-fallback" style={{
+        left: clamp(origin.x, -.5, 1.5) * 100 + "%",
+        top: clamp(origin.y, -.5, 1.5) * 100 + "%",
+        color, opacity: clamp(intensity, 0, 1),
+        background: `repeating-conic-gradient(from 21deg, transparent 0deg, ${lightColor} 9deg, transparent 18deg 23deg, currentColor 35deg, transparent 49deg 56deg, currentColor 61deg, transparent 68deg 72deg)`,
+        animationDuration: 54 / clamp(speed, .01, 2) + "s",
+        animationPlayState: paused || motion === "paused" || speed <= 0 ? "paused" : "running",
+      }} />
       <canvas ref={canvas} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }} />
     </div>
     <style>{`.agency-prism-light[data-renderer="webgl"] > div > .agency-prism-fallback { display: none; }`}</style>

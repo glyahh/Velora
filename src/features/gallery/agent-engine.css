@@ -87,7 +87,7 @@
 .engine-tail + .engine-row-end { margin-left: 0; }
 .engine-board .engine-tick { color: color-mix(in srgb, var(--studio-accent) 64%, var(--studio-bg)); stroke-width: 2.4; }
 .engine-secondary { color: #c2beb7; }
-.engine-board hr { margin: 5px 10px; border: none; border-top: 1px solid #ffffff17; flex-shrink: 0; }
+.engine-board hr { margin: 5px 10px; border: none; flex-shrink: 0; }
 .engine-board input {
   width: 100%;
   min-width: 0;
