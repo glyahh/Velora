@@ -126,3 +126,12 @@
 !/src-tauri/src/agent_stream.rs
 !/src-tauri/src/native_agent.rs
 !/src/features/gallery/nativeAgent.ts
+!/src/features/gallery/taste/
+!/src/features/gallery/taste/Taste.tsx
+!/src/features/gallery/taste/samples/
+!/src/features/gallery/taste/samples/artwork.ts
+!/src/features/gallery/taste/samples/index.tsx
+!/src/features/gallery/taste/samples/samples.css
+!/src/features/gallery/taste/session/
+!/src/features/gallery/taste/session/index.ts
+!/src/features/gallery/taste/taste.css

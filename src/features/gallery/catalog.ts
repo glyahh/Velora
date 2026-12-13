@@ -84,7 +84,7 @@ export type SaveItem = (
   files?: Record<string, string>,
   localOnly?: boolean,
 ) => Promise<void>;
-type ReadableSetting = "agent" | "draft" | "examples";
+type ReadableSetting = "agent" | "draft" | "examples" | "taste";
 export function setting(key: ReadableSetting, value: string) {
   if (!isTauri()) {
     localStorage.setItem("studio." + key, value);

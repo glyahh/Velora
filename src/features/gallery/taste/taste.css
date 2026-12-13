@@ -1,0 +1,90 @@
+.taste-invite {
+  position: absolute;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: flex;
+  padding: 3px 5px;
+  border-radius: 24px;
+  color: var(--studio-ink);
+  background: var(--studio-bg);
+  border: 1px solid var(--studio-border);
+}
+.taste-invite button, .taste-row button, .taste-actions button:not(.studio-btn-primary), .taste-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 11px;
+  color: var(--studio-ink-secondary);
+  font-size: 13px;
+  border-radius: 20px;
+  white-space: nowrap;
+}
+.taste-invite button:first-child svg { color: var(--studio-accent); }
+.taste-invite button:hover, .taste-panel button:not(.studio-btn-primary):hover:enabled {
+  background: var(--studio-surface-subtle);
+  color: var(--studio-ink);
+}
+.studio-library dialog.library-sheet:has(.taste-panel) {
+  width: min(940px, 94vw);
+  max-height: 92vh;
+  padding: clamp(14px, 3vw, 28px);
+  background: var(--studio-bg);
+}
+.studio-library dialog.library-sheet:has(.taste-summary, .taste-panel > .taste-actions:only-child) {
+  width: min(450px, 94vw);
+}
+.taste-panel {
+  margin: 16px 0 0;
+  padding: 0;
+  border: none;
+  min-width: 0;
+  display: grid;
+  gap: 14px;
+}
+.taste-row, .taste-actions, .taste-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+}
+.taste-row {
+  min-height: 36px;
+  font-size: 13px;
+  color: var(--studio-ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+.taste-actions { justify-content: center; }
+.taste-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.taste-pair button, .taste-pair button > span {
+  display: block;
+  overflow: hidden;
+  width: 100%;
+  border-radius: var(--radius-md);
+}
+.taste-pair button:disabled { opacity: 1; }
+.taste-pair button:is(:hover:enabled,:focus-visible) {
+  outline: 2px solid var(--studio-accent);
+  outline-offset: 3px;
+}
+.taste-clear { justify-self: center; }
+.taste-summary { justify-content: flex-start; }
+.taste-summary span {
+  background: var(--studio-surface-subtle);
+  color: var(--studio-ink);
+  padding: 6px 10px;
+  font-size: 13px;
+  border-radius: var(--radius-sm);
+}
+@media (max-width: 600px) {
+  .taste-pair { grid-template-columns: minmax(0, 1fr); width: min(100%, 48vh); justify-self: center; }
+  .taste-panel { gap: 10px; margin-top: 8px; }
+  .taste-actions { gap: 0; }
+}
