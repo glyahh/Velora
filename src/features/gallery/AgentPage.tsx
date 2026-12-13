@@ -25,6 +25,7 @@ import { type CatalogItem, type SaveItem, readSetting, setting } from "./catalog
 import { type AssetVariant, readAssetDetails } from "./preview";
 import { componentCode, freshItem, packHtml, type Files } from "./packages";
 import { TasteInvite, TastePanel, useTaste } from "./taste/Taste";
+import { AgentHorizon, entranceMs } from "./AgentHorizon";
 import { Sheet } from "./LibraryTools";
 import { AgentExchange, draftMetadata, receiveProgress, type AgentTurn, type GenerationEvent, type LiveTurn, type TurnResult } from "./AgentConversation";
 import "./agent-workspace.css";
@@ -249,6 +250,41 @@ export function AgentPage({
   const [status, setStatus] = useState("");
   const [review, setReview] = useState("");
   const busy = Boolean(live);
+  const composer = useRef<HTMLFormElement>(null);
+  const [launch, setLaunch] = useState<{ id: string; rect: DOMRect }>();
+  const empty = loaded && !draft.versions.length && !draft.turns.length && !draft.reference;
+  const entering = !!launch && live?.id === launch.id && !live.stopping;
+
+  useLayoutEffect(() => {
+    if (!launch || !entering || !composer.current) return;
+    const form = composer.current;
+    const media = matchMedia("(prefers-reduced-motion: reduce)");
+    const finish = () => setLaunch(undefined);
+    const end = form.getBoundingClientRect();
+    const start = launch.rect;
+    const dx = start.left + start.width / 2 - end.left - end.width / 2;
+    const dy = start.top + start.height / 2 - end.top - end.height / 2;
+    const frames = Array.from({ length: 40 }, (_, i) => {
+      const t = i / 39;
+      const ease = (v: number) => v * v * (3 - 2 * v);
+      const slide = ease(Math.min(1, t * 1.2));
+      const widen = ease(Math.max(0, (t - .425) / .575));
+      return {
+        width: start.width + (end.width - start.width) * widen + "px",
+        transform: `translate(${dx * (1-widen)}px, ${dy * (1-slide)}px)`,
+      };
+    });
+    const animation = form.animate(frames, { duration: entranceMs * .6 });
+    const timeout = window.setTimeout(finish, entranceMs);
+    media.addEventListener("change", finish);
+    window.addEventListener("resize", finish);
+    return () => {
+      animation.cancel();
+      window.clearTimeout(timeout);
+      window.removeEventListener("resize", finish);
+      media.removeEventListener("change", finish);
+    };
+  }, [launch, entering]);
   const [saving, setSaving] = useState(false);
   const [working, setWorking] = useState(false);
   const [showRef, setShowRef] = useState(false);
@@ -550,6 +586,9 @@ export function AgentPage({
     setPanel(undefined);
     const id = crypto.randomUUID();
     const run: LiveTurn = { id, activity: [], packing: false, phase: "read" };
+    if (empty && composer.current && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      setLaunch({ id, rect: composer.current.getBoundingClientRect() });
+    }
     job.current = run;
     followConversation.current = true;
     setHistoryOpen(false);
@@ -635,6 +674,7 @@ export function AgentPage({
       if (candidate.current === controller) candidate.current = undefined;
       if (job.current?.id === id) {
         job.current = undefined;
+        setLaunch(undefined);
         setLive(undefined);
       }
     }
@@ -683,7 +723,8 @@ export function AgentPage({
     }
   }
   return (
-    <main className="studio-agent">
+    <main className="studio-agent" data-horizon={empty ? "idle" : entering ? "entering" : undefined}>
+      {(empty || entering) && <AgentHorizon entering={entering} />}
       {titlebar(
         <button type="button" className="agent-title" aria-label="工作区工具" title="工作区工具"
           aria-haspopup="dialog" disabled={controlsDisabled} onClick={() => setPanel("tools")}>
@@ -744,7 +785,7 @@ export function AgentPage({
                 inert={!canSave}
                 onLoad={previewLoaded}
               />
-            ) : !active && (
+            ) : !active && !empty && (
               <button
                 disabled={controlsDisabled}
                 aria-label="选择参考"
@@ -765,7 +806,7 @@ export function AgentPage({
             </div>
           )}
           {!busy && annotations.chips}
-          <form className="composer agent-composer" onSubmit={(event) => {event.preventDefault();submit();}}>
+          <form ref={composer} className="composer agent-composer" onSubmit={(event) => {event.preventDefault();submit();}}>
             <input
               type="file"
               ref={file}
@@ -803,7 +844,10 @@ export function AgentPage({
             />
             {loaded && <AgentEngine config={config} onChange={changeEngine} disabled={controlsDisabled} probe={catalog} setProbe={setCatalog} />}
             <div className="agent-compose-actions">
-              {annotations.button}
+              {empty ? (
+                <button type="button" className="agent-icon" aria-label="选择参考" title="选择参考"
+                  onClick={() => file.current?.click()}><Paperclip size={17} /></button>
+              ) : annotations.button}
               {busy ? (
                 <button key="stop" type="button" className="agent-icon" aria-label="停止生成" title="停止生成"
                   disabled={live?.stopping} onClick={stop}>
