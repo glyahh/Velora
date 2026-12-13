@@ -63,18 +63,14 @@
 .draft-pages button { pointer-events: auto; color: var(--studio-ink); padding: 6px; }
 .draft-pages button:disabled { opacity: .25; }
 .draft-chips {
-  position: absolute; bottom: calc(100% - 1px); inset-inline: 0; display: flex; gap: 7px;
-  padding: 10px 10px 4px; background: inherit; border-radius: 20px 20px 0 0;
+  display: flex; gap: 7px; grid-column: 1/-1; grid-row: 1;
   overflow-x: auto; scrollbar-width: thin;
 }
-.agent-output .composer.agent-composer:has(.draft-chips) { border-top-left-radius: 0; border-top-right-radius: 0; }
-.studio-agent[data-horizon="idle"] .agent-output .composer.agent-composer:has(.draft-chips) { border-top-left-radius: 0; border-top-right-radius: 0; }
 .draft-chips button { flex: none; display: flex; align-items: center; gap: 7px; padding: 4px 8px; border-radius: 10px; background: #373330; color: var(--studio-bg); font-size: 12px; }
 .draft-chips button:hover { background: #494341; }
 .draft-chips img { width: 36px; height: 27px; object-fit: cover; border-radius: 5px; }
 .draft-chips i { color: #f7ae9a; font: 12px var(--font-mono); }
 .draft-chips span { max-width: 90px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.agent-stage:has(~ .composer .draft-chips) { margin-bottom: 52px; }
 @media(max-width:680px) {
   .draft-deck { top: calc(var(--entry-y) + 71px); }
   .draft-deck .draft-piece { transform: translate(calc(var(--side)*143px),calc(var(--distance)*10px)) rotate(calc(var(--side)*11deg)); }

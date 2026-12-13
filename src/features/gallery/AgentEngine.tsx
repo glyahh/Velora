@@ -485,7 +485,7 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
 
   return <div className="engine" ref={root}>
     {button("tools", "AI 工具", tool.name, <><ToolIcon id={tool.id}/><span className="engine-tool-name">{tool.name}</span></>)}
-    {button("models", "选择模型", modelLabel(tool, model), <span>{modelLabel(tool, model)}</span>)}
+    {button("models", "选择模型", modelLabel(tool, model), <><Box aria-hidden="true" className="engine-model-icon"/><span>{modelLabel(tool, model)}</span></>)}
     {allowed.length > 0 && button("effort", "思考强度", effort ? effortLabels[effort] : "默认强度",
       <><Bars effort={effort} levels={allowed}/><span>{effort ? effortLabels[effort] : "默认"}</span></>)}
     {panel && !disabled && <section key={panel} id={dialogId} role="dialog" aria-label={title} className={`engine-board engine-${panel}`}

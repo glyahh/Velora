@@ -1,8 +1,8 @@
 <p align="center"><img src="media/hero.png" width="100%" alt="Personal Design Studio"></p>
 
-<p align="center"><a href="https://github.com/glyahh/personal-design-studio/releases/download/v0.3.10/Personal-Design-Studio-0.3.10-Windows-x64-setup.exe"><img src="media/download.png" alt="下载 Windows 版 0.3.10" width="246" height="46" align="middle"></a></p>
+<p align="center"><a href="https://github.com/glyahh/personal-design-studio/releases/download/v0.3.19/Personal-Design-Studio-0.3.19-Windows-x64-setup.exe"><img src="media/download.png" alt="下载 Windows 版 0.3.19" width="246" height="46" align="middle"></a></p>
 
-<p align="center"><a href="https://github.com/glyahh/personal-design-studio/releases/tag/v0.3.10">更新说明</a>　·　<a href="https://github.com/glyahh/personal-design-studio/releases">历史版本</a></p>
+<p align="center"><a href="https://github.com/glyahh/personal-design-studio/releases/tag/v0.3.19">更新说明</a>　·　<a href="https://github.com/glyahh/personal-design-studio/releases">历史版本</a></p>
 
 ## 画廊
 
@@ -24,7 +24,7 @@
 
 ## Agent 微调
 
-在画布上点选几处，写下想改的细节。Agent 会把这些改动合成一份新稿，随时可以试用或切回原稿。
+从一句想法开始，或把画廊里的作品加入参考。点选画布上的细节，一次提交多处修改，随时切回原稿。
 
 > “让花瓣转慢一点，圆心换成瑞典红。”
 
@@ -37,6 +37,8 @@
 
 - **预览与复用**　按 `Ctrl+K` 搜索素材，悬停即可离线预览。点「试用」体验交互，点「复制」获取代码。样式集合里的每一款都能单独复制。
 - **本地编辑**　色相、饱和度、亮度和 HTML 都可以在本机修改。
+- **创作与预览**　从「＋」添加画廊素材、链接或文件，发送前可以移除。专注预览隐藏工具和标注，按 Esc 返回。
+- **Studio Agent**　可配置 API 地址、密钥和模型。首次使用时可以通过画面对比选择风格偏好，也可以跳过。
 - **自然语言微调**　选择工具、模型和可用的思考档位。支持 Codex、Claude Code、Gemini · ACP、Gemini CLI、OpenCode、Cursor CLI、Ollama、OpenAI API 和自定义命令行工具。实际可用的模型和档位取决于工具与账号。
 - **画布标注**　点选位置，写下要求，勾选保存。可以连续标注多处，一次发送。使用 Codex 时，也可以直接提问，回答保留在对话里。
 - **发送与保存**　按 Enter 直接发送，Shift+Enter 换行。当前稿代码、要求、标注和选用的参考资料会交给所选工具处理。使用远程模型前请确认内容适合发送。满意后另存入库。
@@ -71,10 +73,10 @@
 
 **校验安装包**
 
-把[安装包](https://github.com/glyahh/personal-design-studio/releases/download/v0.3.10/Personal-Design-Studio-0.3.10-Windows-x64-setup.exe)和[校验文件](https://github.com/glyahh/personal-design-studio/releases/download/v0.3.10/Personal-Design-Studio-0.3.10-Windows-x64-setup.exe.sha256)下载到同一目录，在该目录打开 PowerShell 并运行下列命令。返回 `True` 表示文件与发布版本一致。
+把[安装包](https://github.com/glyahh/personal-design-studio/releases/download/v0.3.19/Personal-Design-Studio-0.3.19-Windows-x64-setup.exe)和[校验文件](https://github.com/glyahh/personal-design-studio/releases/download/v0.3.19/Personal-Design-Studio-0.3.19-Windows-x64-setup.exe.sha256)下载到同一目录，在该目录打开 PowerShell 并运行下列命令。返回 `True` 表示文件与发布版本一致。
 
 ```powershell
-$file = 'Personal-Design-Studio-0.3.10-Windows-x64-setup.exe'
+$file = 'Personal-Design-Studio-0.3.19-Windows-x64-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```

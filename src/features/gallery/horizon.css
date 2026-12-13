@@ -28,9 +28,9 @@
 }
 .studio-agent[data-horizon="idle"] .agent-output .composer.agent-composer {
   position: absolute;
-  top: calc(var(--entry-y) - 60px);
+  top: calc(var(--entry-y) - 60px + 28px);
   left: 50vw;
-  transform: translate(-50%, -50%);
+  transform: translate(-50%, -100%);
   width: min(700px, calc(100vw - 46px));
   background: #1a1819;
   box-shadow: 0 9px 32px #34202129;
