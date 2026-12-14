@@ -327,9 +327,10 @@ pub async fn save_record(
     files: Option<Package>,
     expected: Option<String>,
     local_only: Option<bool>,
-) -> Result<Snapshot> {
+) -> Result<Record> {
     trusted(&window)?;
-    let old = library.lookup(&entry.item.id)?;
+    let id = entry.item.id.clone();
+    let old = library.lookup(&id)?;
     entry.version_key = match files {
         Some(pack) => Some(library.stage(&pack)?),
         None => old.as_ref().and_then(|r| r.entry.version_key.clone()),
@@ -347,7 +348,7 @@ pub async fn save_record(
         expected.as_deref(),
         local_only.unwrap_or(false),
     )?;
-    library.snapshot()
+    library.lookup(&id)?.ok_or_else(|| CHANGED.into())
 }
 #[tauri::command]
 pub async fn read_package(
