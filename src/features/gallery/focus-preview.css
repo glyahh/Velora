@@ -57,14 +57,16 @@
 .agent-output .composer[data-expanded=true] .agent-compose-actions { grid-row: 2; grid-column: 4; }
 .agent-output .composer:has(.draft-chips) > textarea { grid-row: 2; }
 .agent-output .composer:has(.draft-chips) :is(.agent-collect,.engine,.agent-compose-actions) { grid-row: 3; }
-.collect-menu {
-  position: absolute; left: 8px; bottom: 54px; z-index: 21;
-  background: #282625; color: var(--studio-bg); padding: 6px; border-radius: 16px;
-  box-shadow: 0 12px 32px #12101040;
+.agent-collect .collect-menu {
+  width: max-content;
+  max-width: calc(100vw - 62px);
+  left: 0;
+  right: auto;
+  bottom: calc(100% + 6px);
+  transform-origin: 22px bottom;
 }
-.collect-menu button { display: flex; align-items: center; gap: 10px; width: 100%; font-size: 13px; padding: 10px 14px; border-radius: 11px; }
-.collect-menu button:hover { background: #ffffff14; }
-.collect-menu svg { width: 16px; height: 16px; }
+.collect-menu svg { width: 17px; height: 17px; stroke-width: 1.7; }
+.agent-collect .agent-icon[aria-expanded=true] { background: #ffffff1c; }
 .studio-agent[data-art] .agent-stage:has([data-captures]) ~ * { visibility: hidden; }
 .studio-agent[data-focused] { grid-template-rows: 0 minmax(0,1fr); }
 .studio-agent[data-focused] .agent-columns {

@@ -1,6 +1,6 @@
 import { reportFailure } from "@/components/studio/FailureNotice";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { blank, newSlot, readDeck, savePreference, useDraftStorage, type Draft, type Version } from "./drafts";
 import { listen } from "@tauri-apps/api/event";
 import {
@@ -27,6 +27,7 @@ import { type CatalogItem, type SaveItem, readSetting, setting } from "./catalog
 import { type AssetVariant, readAssetDetails } from "./preview";
 import { componentCode, freshItem, packHtml, type Files } from "./packages";
 import { TasteInvite, TastePanel, useTaste } from "./taste/Taste";
+import { AgentLaunch } from "./AgentLaunch";
 import { AgentHorizon, entranceMs } from "./AgentHorizon";
 import { DraftDeck, Attachments, cardName, collectReferences, type Card } from "./DraftDeck";
 import type { DraftSlot } from "./catalog";
@@ -214,9 +215,16 @@ export function AgentPage({
 }) {
   const [draft, setDraft] = useState<Draft>(blank);
   const [slot, setSlot] = useState<DraftSlot>("draft");
+  const [arriving, setArriving] = useState(() => document.documentElement.dataset.agentTransition === "open");
   const [loaded, setLoaded] = useState(false);
   const [changed, setChanged] = useState(false);
   const { cards, setCards, empty, persist, flush, typing } = useDraftStorage(draft, slot, loaded && changed, beforeLeave);
+  useEffect(() => {
+    if (!arriving) return;
+    if (!empty) { setArriving(false); return; }
+    const timer = window.setTimeout(() => setArriving(false), 1720);
+    return () => clearTimeout(timer);
+  }, [arriving, empty]);
   const replacement = useRef<Card | undefined>(undefined);
   const picks = draft.attachments ?? [];
   const chosen = picks.flatMap(key => cards.filter(card => card.key === key));
@@ -550,6 +558,7 @@ export function AgentPage({
     };
   }, []);
   useEffect(() => {
+    if (!isTauri()) return;
     let active = true;
     const subscription = listen<GenerationEvent>(
       "studio-generation",
@@ -715,7 +724,11 @@ export function AgentPage({
         source: active?.html ?? "",
         referenceSource: [reference?.source === active?.html ? undefined : reference?.source, refs.source].filter(Boolean).join("\n\n") || undefined,
         images: [...refs.images, ...modelFrames],
-        examples: native?.preferences && taste.hint ? [...examples, taste.hint].join("\n") : examples.join("\n"),
+        examples: [
+          ...examples,
+          ...taste.styles.map(s => `审美偏好 · ${s.name}（本轮明确要求优先）：${s.instruction}`),
+          native?.preferences ? taste.hint : "",
+        ].filter(Boolean).join("\n"),
       };
       const output = native
         ? await runNative(request, native, recentContext(draft.turns, native.scope, active?.number), controller.signal, nativePhase => {
@@ -800,14 +813,14 @@ export function AgentPage({
     }
   }
   return (
-    <main className="studio-agent" data-focused={focused || undefined} data-art={!!active || undefined}
+    <main className="studio-agent" data-arriving={arriving && empty || undefined} data-focused={focused || undefined} data-art={!!active || undefined}
       data-noting={annotations.open || undefined} data-horizon={empty ? "idle" : entering ? "entering" : undefined}
       onDragOver={event => event.preventDefault()}
       onDrop={event => {
         event.preventDefault();
         if (!panel) void addFiles(Array.from(event.dataTransfer.files));
       }}>
-      {(empty || entering) && <AgentHorizon entering={entering} />}
+      {(empty || entering) && <AgentHorizon entering={entering} arriving={arriving} />}
       {titlebar(
         <button type="button" className="agent-title" aria-label="工作区工具" title="工作区工具"
           aria-haspopup="dialog" disabled={controlsDisabled} onClick={() => setPanel("tools")}>
@@ -914,17 +927,17 @@ export function AgentPage({
               <button className="agent-icon" type="button" disabled={controlsDisabled} aria-label="添加参考" aria-expanded={collect}
                 onClick={() => setCollect(!collect)}><Plus size={18}/></button>
               {collect && <div className="collect-menu" onClick={() => setCollect(false)}>
-                <button type="button" onClick={() => setPanel("url")}><Link2/>网页或图片链接</button>
-                <button type="button" onClick={() => collectFile.current?.click()}><Paperclip/>图片、视频或文件</button>
-                <button type="button" onClick={() => setPanel("snippet")}><CodeXml/>文字与代码</button>
-                <button type="button" onClick={() => openGallery("import")}><Images/>从画廊导入</button>
-                {cards.some(c => c.key !== slot) && <button type="button" onClick={() => setPanel("library")}><Layers/>已有草稿</button>}
+                <button className="engine-choice" type="button" onClick={() => setPanel("url")}><Link2/>网页或图片链接</button>
+                <button className="engine-choice" type="button" onClick={() => collectFile.current?.click()}><Paperclip/>图片、视频或文件</button>
+                <button className="engine-choice" type="button" onClick={() => setPanel("snippet")}><CodeXml/>文字与代码</button>
+                <button className="engine-choice" type="button" onClick={() => openGallery("import")}><Images/>从画廊导入</button>
+                {cards.some(c => c.key !== slot) && <button className="engine-choice" type="button" onClick={() => setPanel("library")}><Layers/>已有草稿</button>}
               </div>}
             </div>
             <textarea
               rows={1}
               aria-label="制作要求"
-              placeholder="发送消息"
+              placeholder={empty && taste.styles.length ? "发送消息 · " + taste.styles.map(style => style.name).join("、") : "发送消息"}
               disabled={controlsDisabled}
               value={busy ? "" : draft.brief}
               onChange={(event) => { typing.current = true; patch({ brief: event.target.value }); }}
@@ -984,13 +997,21 @@ export function AgentPage({
           onClick={() => setHistoryOpen(!historyOpen)}
         ><i aria-hidden="true" /></button>
       </div>
-      {empty && cards.length > 0 && <DraftDeck cards={cards} chosen={chosen} toggle={toggle} disabled={controlsDisabled}
+      {empty && loaded && <AgentLaunch cards={cards} items={items} chosen={chosen} taste={taste}
+        disabled={controlsDisabled} typing={!!draft.brief} edit={item => void choose(item)}
+        importFile={() => pickFile()} importCode={() => setPanel("snippet")} importGallery={() => openGallery("import")}
+        suggest={(brief, key) => {
+          patch({ brief, attachments: key && !picks.includes(key) ? [...picks, key] : draft.attachments });
+          composer.current?.querySelector("textarea")?.focus();
+        }}
+        deck={resumeOnClick => cards.length > 0 && <DraftDeck cards={cards} chosen={chosen}
+        resumeOnClick={resumeOnClick} toggle={toggle} disabled={controlsDisabled}
         preview={entry => entry.versions.length ? <DraftCover version={entry.versions.at(-1)!}/> : null}
         resume={async card => {
           if (await flush()) reset({ ...card.draft, attachments: card.draft.attachments?.filter(id => cards.some(c => c.key === id)) }, false, card.key);
         }}
         rename={(card, name) => void manage(card, { ...card.draft, name })}
-        remove={card => void manage(card, null)} replace={pickFile}/>}
+        remove={card => void manage(card, null)} replace={pickFile}/>}/>}
       {taste.invite && !panel && !controlsDisabled && !historyOpen && !annotations.editing && !draft.brief && (
         <TasteInvite dismiss={taste.dismiss} open={() => { taste.dismiss(); setPanel("taste"); }} />
       )}
