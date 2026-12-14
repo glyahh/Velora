@@ -48,6 +48,10 @@
   padding: 0;
   background: #f7f6f22b;
 }
+.studio-agent[data-horizon="idle"] .draft-deck ~ .taste-invite {
+  top: 56px;
+  background: #f7f6f2cc;
+}
 .studio-agent[data-horizon="idle"] .taste-invite button { color: #332424; }
 .studio-agent[data-horizon="idle"] .taste-invite svg { color: #832f27; }
 .studio-agent[data-horizon="idle"] .agent-stage { background: transparent; }

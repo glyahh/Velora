@@ -901,6 +901,7 @@ export function Gallery() {
   function edit(item?: CatalogItem) {
     const variant = item?.id === selectedId ? selectedVariant : undefined;
     setAgentInput(item ? { item, variant } : undefined);
+    setView("agent");
     location.hash = "/agent";
   }
   async function readCode(item: CatalogItem, open = false) {

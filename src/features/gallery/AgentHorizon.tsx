@@ -84,8 +84,7 @@ export function AgentHorizon({ entering }: { entering: boolean }) {
       }
       frame = requestAnimationFrame(paint);
     }
-    function update() {
-      cancelAnimationFrame(frame);
+    function initialize() {
       if (motion.matches || document.hidden || covered()) return;
       renderer ??= createRenderer(surface);
       const { clientWidth, clientHeight } = surface;
@@ -95,6 +94,11 @@ export function AgentHorizon({ entering }: { entering: boolean }) {
         last = 0;
         frame = requestAnimationFrame(paint);
       }
+    }
+    function update() {
+      cancelAnimationFrame(frame);
+      // Paint the poster before creating a WebGL context and compiling shaders.
+      frame = requestAnimationFrame(initialize);
     }
     function lost(event: Event) {
       event.preventDefault();

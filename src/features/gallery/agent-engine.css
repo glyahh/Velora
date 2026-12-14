@@ -46,22 +46,23 @@
   display: flex;
   flex-direction: column;
   padding: 6px;
-  background: #242321;
+  background: linear-gradient(#17141652, #17141652), var(--composer-glass);
+  backdrop-filter: var(--composer-blur);
   border: 1px solid #ffffff23;
-  box-shadow: 0 11px 36px #120e0a35, 0 2px 6px #100c0926;
+  box-shadow: inset 0 1px #ffffff26, 0 11px 36px #120e0a35, 0 2px 6px #100c0926;
   border-radius: 16px;
   color: var(--studio-bg);
   text-align: left;
   max-height: min(480px, calc(100dvh - 148px));
   overflow: auto;
-  scrollbar-width: thin;
+  scrollbar-width: none;
   animation: engine-rise .2s var(--ease-swiss);
   transform-origin: bottom;
 }
 .engine-models { width: 244px; }
 .engine-effort { width: 182px; }
 .engine-edit { width: 288px; }
-.engine-board-head { gap: 4px; padding: 4px 4px 7px 10px; color: #b8b4ad; font-size: 12px; min-height: 38px; flex: none; }
+.engine-board-head { gap: 4px; padding: 4px 4px 7px 10px; color: #fffaf1cf; font-size: 12px; min-height: 38px; flex: none; }
 .engine-board-head b { font-weight: 540; margin-right: auto; }
 .engine-board-head button { width: 26px; height: 26px; border-radius: 7px; flex: none; justify-content: center; }
 .engine-board-head button svg { width: 15px; height: 15px; }
@@ -78,8 +79,8 @@
   text-align: left;
   flex-shrink: 0;
 }
-.engine-choice[aria-pressed="true"] { background: #393632; color: var(--studio-bg); }
-.engine-choice[aria-pressed="true"]:hover:enabled { background: #423e39; }
+.engine-choice[aria-pressed="true"] { background: #ffffff1c; color: var(--studio-bg); }
+.engine-choice[aria-pressed="true"]:hover:enabled { background: #ffffff29; }
 .engine-tail { flex: none; margin-left: auto; font-size: 12px; color: #aca8a1; white-space: nowrap; }
 .engine-row-end { margin-left: auto; color: #aca8a1; }
 .engine-tail + .engine-row-end { margin-left: 0; }
@@ -121,9 +122,9 @@
 .engine-field-bottom { padding-top: 4px; justify-content: flex-end; gap: 6px; }
 .engine-field-bottom button { padding: 7px 12px; border-radius: 8px; }
 .engine-field-bottom .engine-commit:hover:enabled { background: var(--studio-accent-hover); }
-.engine-scan { color: #b8b4ad; font-size: 12px; padding: 3px 10px 7px; }
+.engine-scan { color: #fffaf1cf; font-size: 12px; padding: 3px 10px 7px; }
 .engine-turn { animation: engine-roll 1s linear infinite; }
-.engine-choices { overflow-y: auto; min-height: 0; scrollbar-width: thin; }
+.engine-choices { overflow-y: auto; min-height: 0; scrollbar-width: none; }
 .agent-output .agent-composer:has(.engine) .agent-submit:enabled { background: var(--studio-accent); }
 .agent-output .agent-composer:has(.engine) textarea { padding-left: 3px; font-size: 14px; }
 

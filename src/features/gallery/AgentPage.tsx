@@ -342,7 +342,7 @@ export function AgentPage({
   const busy = Boolean(live);
   const composer = useRef<HTMLFormElement>(null);
   const [launch, setLaunch] = useState<{ id: string; rect: DOMRect }>();
-  const empty = loaded && !draft.versions.length && !draft.turns.length && !draft.reference;
+  const empty = !draft.versions.length && !draft.turns.length && !draft.reference;
   const entering = !!launch && live?.id === launch.id && !live.stopping;
 
   useLayoutEffect(() => {
