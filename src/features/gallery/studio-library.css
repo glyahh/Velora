@@ -855,6 +855,7 @@
   border-radius: 22px;
 }
 .paper-stack {
+  display: block;
   flex: none;
   position: relative;
   width: 208px;

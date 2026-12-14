@@ -771,6 +771,11 @@ export function Gallery() {
     [categoryCounts],
   );
 
+  function clearFilters() {
+    setSearchQuery("");
+    setTechFilter("all");
+    setTierFilter("all");
+  }
   const hasFilters =
     searchQuery.trim().length > 0 || techFilter !== "all" || tierFilter !== "all";
 
@@ -1160,11 +1165,7 @@ export function Gallery() {
                             <button
                               type="button"
                               className="filter-reset-btn"
-                              onClick={() => {
-                                setSearchQuery("");
-                                setTechFilter("all");
-                                setTierFilter("all");
-                              }}
+                              onClick={clearFilters}
                             >
                               重置
                             </button>
@@ -1190,6 +1191,14 @@ export function Gallery() {
                         <button type="button" className="studio-btn-outline" onClick={refresh}>重试读取</button>
                       ) : isTauri() && !library ? (
                         <span role="status">加载中…</span>
+                      ) : hasFilters ? (
+                        <button type="button" className="studio-btn-outline" onClick={clearFilters}>清除筛选</button>
+                      ) : trash ? (
+                        <span role="img" aria-label="废纸篓为空"><StackedCards /></span>
+                      ) : category.id === "favorites" ? (
+                        <button type="button" className="studio-btn-outline" onClick={() => handleSelectCategory(categories[0])}>
+                          返回全部素材
+                        </button>
                       ) : (
                         <button
                           type="button"
@@ -1198,19 +1207,6 @@ export function Gallery() {
                           onClick={() => setPanel("collect")}
                         >
                           <StackedCards />
-                        </button>
-                      )}
-                      {hasFilters && (
-                        <button
-                          type="button"
-                          className="studio-btn-outline"
-                          onClick={() => {
-                            setSearchQuery("");
-                            setTechFilter("all");
-                            setTierFilter("all");
-                          }}
-                        >
-                          清除筛选
                         </button>
                       )}
                     </section>

@@ -767,7 +767,6 @@ select:focus {
   flex-direction: column;
 }
 
-/* Empty Stage with Full GlyphBackground */
 /* Asset Grid */
 .asset-grid {
   list-style: none;
