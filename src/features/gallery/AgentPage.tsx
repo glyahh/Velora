@@ -1,7 +1,7 @@
 import { reportFailure } from "@/components/studio/FailureNotice";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { invoke, isTauri } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
+import { invoke } from "@tauri-apps/api/core";
+import { blank, newSlot, readDeck, savePreference, useDraftStorage, type Draft, type Version } from "./drafts";
 import { listen } from "@tauri-apps/api/event";
 import {
   Archive,
@@ -35,7 +35,7 @@ import { Sheet } from "./LibraryTools";
 import { AgentExchange, draftMetadata, receiveProgress, type AgentTurn, type GenerationEvent, type LiveTurn, type TurnResult } from "./AgentConversation";
 import "./agent-workspace.css";
 import { AgentEngine, defaultEngine, normalizeEngine, engineChoice, type EngineConfig, type EngineCatalog } from "./AgentEngine";
-import { useAnnotations, annotationPrompt, captureArtwork, type Annotation } from "./AgentAnnotations";
+import { useAnnotations, annotationPrompt, captureArtwork } from "./AgentAnnotations";
 import { type Reference, referenceFromFile, referenceFromUrl } from "./reference";
 import { recentContext, runNative, type Generation } from "./nativeAgent";
 
@@ -45,26 +45,10 @@ export interface AgentInput {
   item: CatalogItem;
   variant?: AssetVariant;
 }
-type Version = { html: string; brief: string; id: string; number: number; operation?: "generated" | "edited" };
 type Ticket = { url: string; session: string };
 type DraftPreview =
   | { version: Version; state: "failed" }
   | { version: Version; state: "loading" | "ready"; ticket: Ticket; files: Files };
-const newSlot = (): DraftSlot => `draft:${crypto.randomUUID()}`;
-export type Draft = {
-  upload?: boolean;
-  gallery?: { id: string; variant?: string; cover?: string };
-  modified?: number;
-  attachments?: DraftSlot[];
-  name: string;
-  versions: Version[];
-  turns: AgentTurn[];
-  annotations?: Record<string, Annotation[]>;
-  reference?: Reference;
-  original?: string;
-  mode: "new" | "tweak";
-  brief: string;
-};
 type Panel =
   | "tools"
   | "tone"
@@ -80,29 +64,8 @@ type Panel =
   | "input"
   | "import"
   | "choose";
-const blank = (): Draft => ({ name: "", mode: "new", versions: [], turns: [], brief: "" });
 const sample =
   '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><style>body{margin:0;height:100vh;display:grid;place-items:center;background:#f7f6f2}button{background:#b35345;border:0;border-radius:10px;padding:16px 34px;color:white;font:600 16px system-ui;cursor:pointer;transition:transform .22s}button:hover{transform:translateY(-4px)}</style></head><body><button>收藏</button></body></html>';
-function unwrapDraft(text: string | null): Draft {
-  if (!text) return blank();
-  const obj = JSON.parse(text);
-  if (
-    !Array.isArray(obj?.versions) ||
-    !obj.versions.every((v: Version) => typeof v.html === "string" && typeof v.id === "string")
-  )
-    throw new Error("草稿读取失败");
-  const versions: Version[] = obj.versions.map((v: Version, i: number) => ({
-    ...v, number: Number.isInteger(v.number) && v.number > 0 ? v.number : i + 1,
-  }));
-  const turns: AgentTurn[] = Array.isArray(obj.turns) ? obj.turns.map((turn: AgentTurn) =>
-    turn.result.state === "running" ? { ...turn, result: { state: "interrupted" } } : turn)
-    : versions.filter((v) => v.operation === "generated").map((v) => ({
-      id: v.id, brief: v.brief, activity: [],
-      result: { state: "ready", versionId: v.id, number: v.number, summary: draftMetadata(v.html).summary },
-    }));
-  return { ...blank(), ...obj, versions, turns };
-}
-
 type Tone = [hue: number, saturation: number, brightness: number];
 const neutralTone: Tone = [0, 100, 100];
 const toneFields = [
@@ -179,7 +142,6 @@ function ToneControls({
 }
 
 let pendingPreview = Promise.resolve();
-let pendingSave = Promise.resolve();
 function useDraftPreview(current: Version | undefined, quiet = false) {
   const [result, setResult] = useState<DraftPreview>();
   const [attempt, setAttempt] = useState(0);
@@ -251,62 +213,16 @@ export function AgentPage({
   titlebar: (tools: ReactNode, workName: string, home?: () => void, previewControl?: ReactNode) => ReactNode;
 }) {
   const [draft, setDraft] = useState<Draft>(blank);
-  const [cards, setCards] = useState<Card[]>([]);
   const [slot, setSlot] = useState<DraftSlot>("draft");
+  const [loaded, setLoaded] = useState(false);
+  const [changed, setChanged] = useState(false);
+  const { cards, setCards, empty, persist, flush, typing } = useDraftStorage(draft, slot, loaded && changed, beforeLeave);
   const replacement = useRef<Card | undefined>(undefined);
   const picks = draft.attachments ?? [];
   const chosen = picks.flatMap(key => cards.filter(card => card.key === key));
-  const typing = useRef(false);
-  const timer = useRef<number | undefined>(undefined);
-  const unsaved = useRef<(() => Promise<void>) | null>(null);
-
-  async function writeLatest() {
-    clearTimeout(timer.current);
-    const write = unsaved.current;
-    if (!write) return true;
-    try {
-      await write();
-      if (unsaved.current === write) unsaved.current = null;
-      return !unsaved.current;
-    } catch {
-      // Each queued write reports its own error. Keep the edit available for retry.
-      return false;
-    }
-  }
-  async function flush() {
-    clearTimeout(timer.current);
-    await pendingSave;
-    if (await writeLatest()) return true;
-    reportFailure("保存失败", "草稿尚未保存，暂未离开");
-    return false;
-  }
-  useLayoutEffect(() => {
-    beforeLeave.current = flush;
-    const closing = isTauri() ? getCurrentWindow().onCloseRequested(async event => {
-      if (!await flush()) event.preventDefault();
-    }) : undefined;
-    return () => {
-      beforeLeave.current = null;
-      clearTimeout(timer.current);
-      void closing?.then(stop => stop()).catch(report);
-    };
-  }, [beforeLeave]);
   const [ready, setReady] = useState(false);
   function toggle(key: DraftSlot) {
     patch({ attachments: picks.includes(key) ? picks.filter(id => id !== key) : [...picks, key] });
-  }
-  function persist(key: DraftSlot, next: Draft | null) {
-    const value = next ? JSON.stringify({ ...next, modified: Date.now() }) : "";
-    const task = pendingSave.then(async () => {
-      if (new Blob([value]).size > 8 * 1024 * 1024) throw Error("草稿超过 8 MB，原稿已保留");
-      await setting(key, value);
-      setCards(previous => {
-        const others = previous.filter(card => card.key !== key);
-        return next ? [{ key, draft: next }, ...others] : others;
-      });
-    });
-    pendingSave = task.catch(report);
-    return task;
   }
   async function manage(card: Card, next: Draft | null) {
     setWorking(true);
@@ -360,14 +276,10 @@ export function AgentPage({
   const [catalog, setCatalog] = useState<EngineCatalog>({});
   function changeEngine(next: EngineConfig) {
     setConfig(next);
-    pendingSave = pendingSave
-      .then(() => setting("agent", JSON.stringify(next)))
-      .catch((error) => reportFailure("保存失败", error));
+    savePreference("agent", JSON.stringify(next));
   }
   const taste = useTaste();
   const [examples, setExamples] = useState<string[]>([]);
-  const [loaded, setLoaded] = useState(false);
-  const [changed, setChanged] = useState(false);
   const [remember, setRemember] = useState(false);
   const [includeFrame, setIncludeFrame] = useState(false);
   const [panel, setPanel] = useState<Panel>();
@@ -381,7 +293,6 @@ export function AgentPage({
   const busy = Boolean(live);
   const composer = useRef<HTMLFormElement>(null);
   const [launch, setLaunch] = useState<{ id: string; rect: DOMRect }>();
-  const empty = !draft.versions.length && !draft.turns.length && !draft.reference;
   const entering = !!launch && live?.id === launch.id && !live.stopping;
 
   useLayoutEffect(() => {
@@ -613,36 +524,13 @@ export function AgentPage({
   }
   useEffect(() => {
     let alive = true;
-    void pendingSave
-      .then(async () => {
-        const [prefs, saved, keys, brief] = await Promise.all([
-          readSetting("agent"), readSetting("examples"), readSetting("deck"), readSetting("composer"),
-        ]);
-        const ids: DraftSlot[] = JSON.parse(keys || "[]");
-        const results = await Promise.allSettled((["draft", ...ids] as DraftSlot[]).map(async key => {
-          if (key !== "draft" && !/^draft:[0-9a-f-]{36}$/.test(key)) throw Error("草稿编号无效");
-          const draft = unwrapDraft(await readSetting(key));
-          return { key, draft };
-        }));
+    void Promise.all([readDeck(), readSetting("agent"), readSetting("examples")])
+      .then(([deck, prefs, saved]) => {
         if (!alive) return;
         if (prefs) setConfig(normalizeEngine(JSON.parse(prefs)));
         if (saved) setExamples(JSON.parse(saved));
-        const loadedCards: Card[] = [];
-        let available = false;
-        let initialBrief = brief ?? "";
-        for (const result of results) {
-          if (result.status === "rejected") {
-            reportFailure("读取失败", result.reason);
-            continue;
-          }
-          const { key, draft } = result.value;
-          if (key === "draft" && !draft.versions.length && !draft.turns.length && !draft.reference) {
-            available = true;
-            initialBrief = brief ?? draft.brief;
-          } else loadedCards.push(result.value);
-        }
-        setCards(loadedCards.sort((a,b) => (b.draft.modified ?? 0) - (a.draft.modified ?? 0)));
-        reset({ ...blank(), brief: initialBrief }, false, available ? "draft" : newSlot());
+        setCards(deck.cards);
+        reset({ ...blank(), brief: deck.brief }, false, deck.slot);
         setReady(true);
         if (input) void choose(input.item, input.variant);
       })
@@ -661,18 +549,6 @@ export function AgentPage({
       }
     };
   }, []);
-  useLayoutEffect(() => {
-    if (!loaded || !changed) return;
-    unsaved.current = empty ? () => {
-      const task = pendingSave.then(() => setting("composer", draft.brief));
-      pendingSave = task.catch(report);
-      return task;
-    } : () => persist(slot, draft);
-    clearTimeout(timer.current);
-    if (typing.current) timer.current = window.setTimeout(writeLatest, 250);
-    else void writeLatest();
-    typing.current = false;
-  }, [draft, loaded, changed, slot, empty]);
   useEffect(() => {
     let active = true;
     const subscription = listen<GenerationEvent>(
@@ -792,8 +668,7 @@ export function AgentPage({
     if (empty && composer.current && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       setLaunch({ id, rect: composer.current.getBoundingClientRect() });
     }
-    clearTimeout(timer.current);
-    if (empty) pendingSave = pendingSave.then(() => setting("composer", "")).catch(report);
+    if (empty) savePreference("composer", "");
     job.current = run;
     followConversation.current = true;
     setHistoryOpen(false);

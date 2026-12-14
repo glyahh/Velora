@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 export function useNavigation(blocked: boolean) {
   const [pinned, setPinned] = useState(true);
@@ -86,4 +86,41 @@ export function useNavigation(blocked: boolean) {
     };
   }, [blocked, pinned]);
   return { pin: pinned, open: pinned || (!blocked && peek), setPinned, panel };
+}
+
+type StudioView = "home" | "library" | "agent";
+
+function viewFromHash(): StudioView {
+  if (location.hash === "#/agent") return "agent";
+  if (location.hash === "#/library") return "library";
+  return "home";
+}
+
+export function useStudioRoute() {
+  // A normal launch starts at welcome. Explicit library links reopen directly.
+  const [view, display] = useState<StudioView>(() =>
+    history.state?.fromWelcome && viewFromHash() === "library" ? "home" : viewFromHash(),
+  );
+  const beforeLeave = useRef<(() => Promise<boolean>) | null>(null);
+  const navigate = useCallback(async (next: StudioView) => {
+    if (next !== "agent" && beforeLeave.current && !await beforeLeave.current()) {
+      history.replaceState(null, "", "#/agent");
+      return;
+    }
+    if (viewFromHash() !== next) {
+      const url = next === "home" ? location.pathname + location.search : "#/" + next;
+      const fromWelcome = next === "library" && viewFromHash() === "home";
+      history.pushState({ fromWelcome }, "", url);
+    }
+    display(next);
+  }, []);
+  useEffect(() => {
+    if (history.state?.fromWelcome && viewFromHash() === "library") {
+      history.replaceState(null, "", location.pathname + location.search);
+    }
+    const changed = () => void navigate(viewFromHash());
+    window.addEventListener("hashchange", changed);
+    return () => window.removeEventListener("hashchange", changed);
+  }, [navigate]);
+  return { view, navigate, beforeLeave };
 }
