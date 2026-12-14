@@ -1,3 +1,5 @@
+import { isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { FailureNotice, reportFailure } from "@/components/studio/FailureNotice";
 import {
   Blend,
@@ -51,7 +53,7 @@ import {
   PreviewWorkbench,
 } from "@/components/studio/PreviewWorkbench";
 import { StudioContextMenu, type ContextMenuState } from "@/components/studio/StudioContextMenu";
-import { StudioHome } from "@/components/studio/StudioHome";
+import { StudioHome, type HomeEntry } from "@/components/studio/StudioHome";
 import { StudioSelect } from "@/components/studio/StudioSelect";
 import { WindowTitlebar } from "@/components/studio/WindowTitlebar";
 import { GlyphBackground } from "@/components/ui/backgrounds-glyph";
@@ -285,6 +287,27 @@ export function Gallery() {
   const [trash, setTrash] = useState(false);
   const [view, setView] = useState(viewFromHash);
   const homeMode = view === "home";
+  const [entry, setEntry] = useState<HomeEntry>(() =>
+    isTauri() ? "preparing" : "launch",
+  );
+
+  useEffect(() => {
+    if (!isTauri()) return;
+    // Let WebView2 paint the first route before exposing the native window.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        const reveal = () =>
+          setEntry((current) => (current === "preparing" ? "launch" : current));
+        void getCurrentWindow().show().then(reveal, reveal);
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  useEffect(() => {
+    if (!homeMode) setEntry("home");
+  }, [homeMode]);
+
   const agent = view === "agent";
   const [agentInput, setAgentInput] = useState<AgentInput>();
   const [lightbox, setLightbox] = useState(false);
@@ -963,6 +986,7 @@ export function Gallery() {
           {homeMode ? (
             <StudioHome
               key="studio-home"
+              entry={entry}
               categories={homeCategories}
               onEnterCategory={handleEnterFromHome}
             />
