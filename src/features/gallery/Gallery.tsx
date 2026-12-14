@@ -345,6 +345,7 @@ export function Gallery() {
   }, [homeMode]);
 
   const agent = view === "agent";
+  const beforeLeave = useRef<(() => Promise<boolean>) | null>(null);
   const [agentInput, setAgentInput] = useState<AgentInput>();
   const [lightbox, setLightbox] = useState(false);
   const [toast, setToast] = useState("");
@@ -868,7 +869,11 @@ export function Gallery() {
     setInspectorCollapsed(true);
   }, [closePreview]);
   useEffect(() => {
-    function navigate() {
+    async function navigate() {
+      if (viewFromHash() !== "agent" && beforeLeave.current && !await beforeLeave.current()) {
+        history.replaceState(null, "", "#/agent");
+        return;
+      }
       exitPreview();
       cancelHover();
       setPanel(null);
@@ -1014,6 +1019,7 @@ export function Gallery() {
         <AgentPage
           titlebar={titlebar}
           items={(library?.items ?? activeItems).filter((i) => !i.trashed)}
+          beforeLeave={beforeLeave}
           input={agentInput}
           save={save}
           added={added}

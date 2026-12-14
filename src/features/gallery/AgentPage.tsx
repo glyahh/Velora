@@ -240,7 +240,9 @@ export function AgentPage({
   save,
   added,
   titlebar,
+  beforeLeave,
 }: {
+  beforeLeave: React.RefObject<(() => Promise<boolean>) | null>;
   items: CatalogItem[];
   input?: AgentInput;
   save: SaveItem;
@@ -253,7 +255,31 @@ export function AgentPage({
   const replacement = useRef<Card | undefined>(undefined);
   const picks = draft.attachments ?? [];
   const chosen = picks.flatMap(key => cards.filter(card => card.key === key));
-  const lastFailure = useRef(false);
+  const unsaved = useRef<(() => Promise<void>) | null>(null);
+  function autosave(write: () => Promise<void>) {
+    unsaved.current = write;
+    void write().then(() => {
+      if (unsaved.current === write) unsaved.current = null;
+    }, report);
+  }
+
+  async function flush() {
+    await pendingSave;
+    const retry = unsaved.current;
+    if (!retry) return true;
+    try {
+      await retry();
+      if (unsaved.current === retry) unsaved.current = null;
+      return !unsaved.current;
+    } catch (error) {
+      reportFailure("保存失败", error);
+      return false;
+    }
+  }
+  useLayoutEffect(() => {
+    beforeLeave.current = flush;
+    return () => { beforeLeave.current = null; };
+  }, [beforeLeave]);
   const [ready, setReady] = useState(false);
   function toggle(key: DraftSlot) {
     patch({ attachments: picks.includes(key) ? picks.filter(id => id !== key) : [...picks, key] });
@@ -312,9 +338,11 @@ export function AgentPage({
   }
   async function home() {
     if (busy || working || saving) return;
-    await pendingSave;
-    if (lastFailure.current) return reportFailure("保存失败", "草稿尚未保存，暂未离开");
-    reset({ ...blank(), brief: (await readSetting("composer")) ?? "" }, false);
+    setWorking(true);
+    try {
+      if (await flush()) reset({ ...blank(), brief: (await readSetting("composer")) ?? "" }, false);
+    } catch (error) { report(error); }
+    finally { setWorking(false); }
   }
 
   const [config, setConfig] = useState<EngineConfig>(defaultEngine);
@@ -420,7 +448,6 @@ export function AgentPage({
   }
   function reset(next: Draft, dirty = true, key: DraftSlot = newSlot()) {
     setSlot(key);
-    lastFailure.current = false;
     setChanged(dirty);
     setStatus("");
     setIndex(Math.max(0, next.versions.length - 1));
@@ -513,6 +540,7 @@ export function AgentPage({
     setWorking(true);
     try {
       if (!item.versionKey) {
+        if (!await flush() || current !== selection.current) return;
         reset({
           ...blank(),
           name: item.name,
@@ -550,6 +578,7 @@ export function AgentPage({
         }
         return;
       }
+      if (!await flush() || current !== selection.current) return;
       reset({
         ...blank(),
         mode: "tweak",
@@ -610,13 +639,17 @@ export function AgentPage({
     };
   }, []);
   useEffect(() => {
-    if (!loaded || working || !changed) return;
+    if (!loaded || !changed) return;
     if (empty) {
-      pendingSave = pendingSave.then(() => setting("composer", draft.brief)).catch(report);
+      autosave(() => {
+        const task = pendingSave.then(() => setting("composer", draft.brief));
+        pendingSave = task.catch(report);
+        return task;
+      });
     } else {
-      void persist(slot, draft).then(() => { lastFailure.current = false; }, () => { lastFailure.current = true; });
+      autosave(() => persist(slot, draft));
     }
-  }, [draft, loaded, working, changed, slot, empty]);
+  }, [draft, loaded, changed, slot, empty]);
   useEffect(() => {
     let active = true;
     const subscription = listen<GenerationEvent>(
@@ -848,7 +881,7 @@ export function AgentPage({
         at: reference?.times[point] ?? 0,
         checked,
       };
-      await pendingSave;
+      if (!await flush()) return;
       await save(item, preview.files);
       if (remember && active.brief) {
         const turn = draft.turns.find(t => t.result.state === "ready" && t.result.versionId === active.id);
@@ -1054,7 +1087,9 @@ export function AgentPage({
       </div>
       {empty && cards.length > 0 && <DraftDeck cards={cards} chosen={chosen} toggle={toggle} disabled={controlsDisabled}
         preview={entry => entry.versions.length ? <DraftCover version={entry.versions.at(-1)!}/> : null}
-        resume={card => reset({ ...card.draft, attachments: card.draft.attachments?.filter(id => cards.some(c => c.key === id)) }, false, card.key)}
+        resume={async card => {
+          if (await flush()) reset({ ...card.draft, attachments: card.draft.attachments?.filter(id => cards.some(c => c.key === id)) }, false, card.key);
+        }}
         rename={(card, name) => void manage(card, { ...card.draft, name })}
         remove={card => void manage(card, null)} replace={pickFile}/>}
       {taste.invite && !panel && !controlsDisabled && !historyOpen && !annotations.editing && !draft.brief && (
