@@ -159,7 +159,7 @@ export function useCatalog() {
     async (item, files, localOnly = false) => {
       const { revision, shared, dirty, conflict, ...entry } = item;
       const before = ++generation.current;
-      const updated = await invoke<LibrarySnapshot>("save_record", {
+      const updated = await invoke<CatalogItem>("save_record", {
         entry,
         expected: revision ?? null,
         files: files ?? null,
@@ -168,11 +168,21 @@ export function useCatalog() {
         await reload().catch(report);
         throw error;
       });
-      if (generation.current === before) setLibrary(updated);
-      else await reload().catch(report);
+      if (generation.current !== before || !library) {
+        await reload().catch(report);
+      } else {
+        setLibrary(current => {
+          if (!current) return current;
+          const items = current.items.slice();
+          const index = items.findIndex(row => row.id === updated.id);
+          if (index < 0) items.push(updated);
+          else items[index] = updated;
+          return { ...current, items };
+        });
+      }
       void readSync().catch(report);
     },
-    [reload, report, readSync],
+    [reload, report, readSync, library],
   );
   return {
     catalog,
