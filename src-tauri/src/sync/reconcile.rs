@@ -492,6 +492,9 @@ pub(super) async fn run(
         st.view.phase = "running";
         st.emit(window);
     }
+    // Each event contains the whole list. Bound the number of intermediate
+    // snapshots while keeping the live view exact for explicit reads.
+    let stride = scan.jobs.len().div_ceil(32).max(1);
     for (index, job) in scan.jobs.iter().enumerate() {
         {
             let mut st = lib.sync.state()?;
@@ -499,7 +502,9 @@ pub(super) async fn run(
                 return Err(CHANGED.into());
             }
             st.view.items[index].state = "transferring";
-            st.emit(window);
+            if index % stride == 0 {
+                st.emit(window);
+            }
         }
         let choice = resolution
             .as_ref()
@@ -530,7 +535,6 @@ pub(super) async fn run(
                 st.view.items[index].message = e;
             }
         }
-        st.emit(window);
     }
     Ok(())
 }
