@@ -12,7 +12,6 @@ import {
   Square,
   Star,
   Tablet,
-  Undo2,
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
@@ -34,7 +33,6 @@ type DetailTab = "prompt" | "files" | "source";
 interface PreviewWorkbenchProps {
   item: CatalogItem | null;
   displayName: string;
-  hasCustomName: boolean;
   assetsRepository: string | null;
   itemIndex: number;
   canPreview: boolean;
@@ -145,7 +143,6 @@ export function PreviewFrame({
 export function PreviewWorkbench({
   item,
   displayName,
-  hasCustomName,
   assetsRepository,
   itemIndex,
   canPreview,
@@ -279,11 +276,7 @@ export function PreviewWorkbench({
   const commitTitle = () => {
     if (!editingTitle) return;
     const trimmed = draftTitle.trim();
-    if (trimmed === editingTitle.name) {
-      onRename(editingTitle, "");
-    } else if (trimmed !== displayName) {
-      onRename(editingTitle, trimmed);
-    }
+    if (trimmed && trimmed !== displayName) onRename(editingTitle, trimmed);
     setEditingTitle(null);
   };
 
@@ -562,21 +555,6 @@ export function PreviewWorkbench({
                   >
                     <Check size={14} strokeWidth={2} aria-hidden="true" />
                   </button>
-                  {hasCustomName && (
-                    <button
-                      type="button"
-                      className="title-edit-action"
-                      aria-label="恢复默认名称"
-                      title="恢复原名"
-                      onMouseDown={(event) => event.preventDefault()}
-                      onClick={() => {
-                        onRename(editingTitle, "");
-                        setEditingTitle(null);
-                      }}
-                    >
-                      <Undo2 size={13} strokeWidth={1.8} aria-hidden="true" />
-                    </button>
-                  )}
                 </div>
               ) : (
                 <>
