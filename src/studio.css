@@ -768,47 +768,6 @@ select:focus {
 }
 
 /* Empty Stage with Full GlyphBackground */
-.gallery-empty-stage {
-  flex: 1;
-  min-height: 340px;
-  border: 1px solid var(--studio-border);
-  border-radius: var(--radius-md);
-  background: var(--studio-surface);
-  overflow: hidden;
-}
-
-.gallery-empty-canvas {
-  width: 100%;
-  height: 100%;
-}
-
-.gallery-empty-content {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  width: 100%;
-  height: 100%;
-  padding: 32px;
-  text-align: center;
-  pointer-events: none;
-}
-
-.gallery-empty-content button {
-  pointer-events: auto;
-}
-
-.gallery-empty-content h2 {
-  margin: 0;
-  font-size: 18px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
-  color: var(--studio-ink);
-}
-
 /* Asset Grid */
 .asset-grid {
   list-style: none;
