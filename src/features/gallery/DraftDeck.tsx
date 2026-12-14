@@ -2,7 +2,7 @@ import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Ellipsis, FileCode2, FileText, FolderOpen, Pencil, RefreshCw, Trash2, X } from "lucide-react";
 import { Sheet } from "./LibraryTools";
 import type { DraftSlot } from "./catalog";
-import type { Draft } from "./AgentPage";
+import type { Draft } from "./drafts";
 import "./draft-deck.css";
 
 export type Card = { key: DraftSlot; draft: Draft };

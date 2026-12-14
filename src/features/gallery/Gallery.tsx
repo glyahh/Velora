@@ -57,7 +57,7 @@ import { StudioSelect } from "@/components/studio/StudioSelect";
 import { WindowTitlebar } from "@/components/studio/WindowTitlebar";
 import { cn } from "@/lib/utils";
 import { useCatalog, type CatalogItem } from "./catalog";
-import { useNavigation } from "./navigation";
+import { useNavigation, useStudioRoute } from "./navigation";
 import { componentCode, readFiles, decode } from "./packages";
 import { Collect, imageData, Sheet } from "./LibraryTools";
 import { AgentPage, type AgentInput } from "./AgentPage";
@@ -90,7 +90,6 @@ const categories = [
 ] as const;
 
 type Category = (typeof categories)[number];
-type StudioView = "home" | "library" | "agent";
 type ViewMode = "grid" | "split" | "list";
 type SortMode = "recent" | "name" | "rating";
 type TierFilter = "all" | "official" | "candidate";
@@ -106,12 +105,6 @@ const SPRING_BOUNCY = {
   damping: 26,
   mass: 0.7,
 };
-
-function viewFromHash(): StudioView {
-  if (location.hash === "#/agent") return "agent";
-  if (location.hash === "#/library") return "library";
-  return "home";
-}
 
 function belongsToCategory(item: CatalogItem, category: Category) {
   switch (category.id) {
@@ -319,7 +312,7 @@ export function Gallery() {
   const { library, refresh, save } = store;
   const [panel, setPanel] = useState<"sync" | "collect" | "filters" | "search" | null>(null);
   const [trash, setTrash] = useState(false);
-  const [view, setView] = useState(viewFromHash);
+  const { view, navigate, beforeLeave } = useStudioRoute();
   const homeMode = view === "home";
   const [entry, setEntry] = useState<HomeEntry>(() =>
     isTauri() ? "preparing" : "launch",
@@ -343,7 +336,6 @@ export function Gallery() {
   }, [homeMode]);
 
   const agent = view === "agent";
-  const beforeLeave = useRef<(() => Promise<boolean>) | null>(null);
   const [agentInput, setAgentInput] = useState<AgentInput>();
   const [lightbox, setLightbox] = useState(false);
   const [toast, setToast] = useState("");
@@ -402,8 +394,8 @@ export function Gallery() {
     setCategory(next);
     setTechFilter("all");
     setTierFilter("all");
-    setView("library");
-  }, []);
+    void navigate("library");
+  }, [navigate]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -811,24 +803,14 @@ export function Gallery() {
     setLightbox(false);
     setInspectorCollapsed(true);
   }, [closePreview]);
-  useEffect(() => {
-    async function navigate() {
-      if (viewFromHash() !== "agent" && beforeLeave.current && !await beforeLeave.current()) {
-        history.replaceState(null, "", "#/agent");
-        return;
-      }
-      exitPreview();
-      cancelHover();
-      setPanel(null);
-      setContextMenu(null);
-      const next = viewFromHash();
-      if (next !== "agent") setAgentInput(undefined);
-      if (next === "home") setTrash(false);
-      setView(next);
-    }
-    window.addEventListener("hashchange", navigate);
-    return () => window.removeEventListener("hashchange", navigate);
-  }, [exitPreview, cancelHover]);
+  useLayoutEffect(() => {
+    if (view !== "library") exitPreview();
+    cancelHover();
+    setContextMenu(null);
+    if (view !== "library") setPanel(null);
+    if (view !== "agent") setAgentInput(undefined);
+    if (view === "home") setTrash(false);
+  }, [view, exitPreview, cancelHover]);
   useEffect(() => {
     if (!lightbox) return;
     const node = dialog.current;
@@ -842,15 +824,12 @@ export function Gallery() {
     handleSelectCategory(categories[0]);
     setSortMode("recent");
     setSelectedId(id);
-    location.hash = "/library";
-    setAgentInput(undefined);
     setToast("已保存到组件库");
   }
   function edit(item?: CatalogItem) {
     const variant = item?.id === selectedId ? selectedVariant : undefined;
     setAgentInput(item ? { item, variant } : undefined);
-    setView("agent");
-    location.hash = "/agent";
+    void navigate("agent");
   }
   async function readCode(item: CatalogItem, open = false) {
     if (!item.versionKey) {
@@ -927,7 +906,7 @@ export function Gallery() {
         pending={store.hasError}
         onSync={() => setPanel("sync")}
         onAgent={() => {
-          if (agent) location.hash = "/library";
+          if (agent) void navigate("library");
           else edit();
         }}
         onToggleSidebar={() => {
@@ -943,10 +922,7 @@ export function Gallery() {
             handleSelectCategory(categories[0]);
             return;
           }
-          exitPreview();
-          setPanel(null);
-          setTrash(false);
-          setView("home");
+          void navigate("home");
         }}
       />
   );

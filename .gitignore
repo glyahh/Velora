@@ -127,6 +127,7 @@
 !/src-tauri/src/native_agent.rs
 !/src/features/gallery/AgentHorizon.tsx
 !/src/features/gallery/DraftDeck.tsx
+!/src/features/gallery/drafts.ts
 !/src/features/gallery/FocusPreview.tsx
 !/src/features/gallery/draft-deck.css
 !/src/features/gallery/focus-preview.css
