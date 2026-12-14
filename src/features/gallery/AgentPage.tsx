@@ -840,7 +840,6 @@ export function AgentPage({
     setSaving(true);
     try {
       const item = freshItem(name, "组件", reference?.url ?? null);
-      item.id = active.id;
       item.status = checked ? "已验证" : "待核验";
       item.cover = captured?.id === active.id ? captured.image : null;
       item.review = {
@@ -861,8 +860,6 @@ export function AgentPage({
           reportFailure("保存失败", "组件已保存，偏好保存失败"),
         );
       }
-      setChanged(false);
-      await persist(slot, null).catch(() => reportFailure("操作失败", "组件已保存，草稿清理失败"));
       added(item.id);
     } catch (e) {
       report(e);
