@@ -33,4 +33,4 @@ uuid = { version = "=1.29.3", features = ["v4"] }
 [target.'cfg(windows)'.dependencies]
 webview2-com = "=0.38.2"
 windows-core = "=0.61.2"
-windows = {version = "=0.61.3", features = ["Win32_System_Com_StructuredStorage"] }
+windows = {version = "=0.61.3", features = ["Win32_System_Com_StructuredStorage", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }

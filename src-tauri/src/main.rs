@@ -198,6 +198,38 @@ fn save_custom_name(
 
 #[cfg(target_os = "windows")]
 fn apply_windows_transparent_border(window: &WebviewWindow) {
+    use windows::Win32::{
+        Foundation::{HWND, LPARAM, LRESULT, WPARAM},
+        UI::{
+            Shell::{DefSubclassProc, SetWindowSubclass},
+            WindowsAndMessaging::{
+                IsZoomed, SetWindowPos, NCCALCSIZE_PARAMS, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+                SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, WM_NCCALCSIZE,
+            },
+        },
+    };
+
+    // Tao reserves a thin non-client strip for the Windows 11 shadow.
+    // Extend only the restored window's content to the top, keeping resize borders.
+    unsafe extern "system" fn extend_top(
+        hwnd: HWND,
+        msg: u32,
+        wp: WPARAM,
+        lp: LPARAM,
+        _: usize,
+        _: usize,
+    ) -> LRESULT {
+        if msg != WM_NCCALCSIZE || wp.0 == 0 || IsZoomed(hwnd).as_bool() {
+            return DefSubclassProc(hwnd, msg, wp, lp);
+        }
+        // WM_NCCALCSIZE with nonzero wParam supplies a writable NCCALCSIZE_PARAMS.
+        let params = lp.0 as *mut NCCALCSIZE_PARAMS;
+        let top = (*params).rgrc[0].top;
+        let result = DefSubclassProc(hwnd, msg, wp, lp);
+        (*params).rgrc[0].top = top;
+        result
+    }
+
     const DWMWA_WINDOW_CORNER_PREFERENCE: u32 = 33;
     const DWMWA_BORDER_COLOR: u32 = 34;
     const DWMWCP_ROUND: u32 = 2;
@@ -221,6 +253,17 @@ fn apply_windows_transparent_border(window: &WebviewWindow) {
                 (&DWMWCP_ROUND as *const u32).cast(),
                 std::mem::size_of::<u32>() as u32,
             );
+            if SetWindowSubclass(hwnd, Some(extend_top), 1, 0).as_bool() {
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
             let _ = DwmSetWindowAttribute(
                 hwnd.0,
                 DWMWA_BORDER_COLOR,

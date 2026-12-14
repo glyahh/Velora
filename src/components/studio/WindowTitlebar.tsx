@@ -151,13 +151,10 @@ export function WindowTitlebar({
             <h1 aria-label="Agent">{agentTools}</h1>
           </>
         )}
-        <motion.button
+        <button
           hidden={agent}
           type="button"
           className={cn("titlebar-tool-btn", sidebarPinned && "is-active")}
-          whileHover={{ scale: 1.08 }}
-          whileTap={{ scale: 0.9 }}
-          transition={ICON_SPRING}
           onClick={onToggleSidebar}
           aria-controls="library-navigation"
           aria-pressed={sidebarPinned}
@@ -166,20 +163,17 @@ export function WindowTitlebar({
           title={sidebarLabel}
         >
           <PanelLeft size={15} strokeWidth={1.65} aria-hidden="true" />
-        </motion.button>
-        <motion.button
+        </button>
+        <button
           type="button"
           hidden={agent}
           className={cn("titlebar-tool-btn", homeMode && "is-active")}
-          whileHover={{ scale: 1.08 }}
-          whileTap={{ scale: 0.9 }}
-          transition={ICON_SPRING}
           onClick={onToggleHome}
           aria-label={homeMode ? "进入画廊" : "欢迎页"}
           title={homeMode ? "进入画廊" : "欢迎页"}
         >
           <House size={15} strokeWidth={1.65} aria-hidden="true" />
-        </motion.button>
+        </button>
       </div>
 
       <div
