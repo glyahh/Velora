@@ -11,7 +11,8 @@
 .engine, .engine-key, .engine-board-head, .engine-choice, .engine-board-head button,
 .engine-field-bottom, .engine-fields [role="switch"] { display: flex; align-items: center; }
 .engine { gap: 1px; position: relative; min-width: 0; font-size: 13px; font-weight: 480; color: #d0ccc6; }
-.engine svg { width: 17px; height: 17px; flex: none; stroke-width: 1.7; }
+.engine svg, .engine .studio-agent-icon { width: 17px; height: 17px; flex: none; }
+.engine svg { stroke-width: 1.7; }
 .engine-key {
   gap: 7px;
   padding: 0 9px;

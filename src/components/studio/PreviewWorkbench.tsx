@@ -21,6 +21,7 @@ import { GlyphBackground } from "@/components/ui/backgrounds-glyph";
 import type { CatalogItem } from "@/features/gallery/catalog";
 import {
   assetErrorMessage,
+  matchesAsset,
   readVariantSnippet,
   type AssetVariant,
   type PreviewState,
@@ -161,6 +162,7 @@ export function PreviewWorkbench({
   const [fullscreen, setFullscreen] = useState(false);
   const [tab, setTab] = useState<DetailTab>("prompt");
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const promptCopied = copiedKey === "main-prompt";
   const copyRequest = useRef(0);
   const copyTimer = useRef<number>(undefined);
   const [snippetAttempt, setSnippetAttempt] = useState(0);
@@ -172,10 +174,7 @@ export function PreviewWorkbench({
   const [draftTitle, setDraftTitle] = useState("");
   const titleInputRef = useRef<HTMLInputElement>(null);
 
-  const previewMatchesItem = Boolean(
-    item && preview && preview.intent.asset.id === item.id &&
-      preview.intent.asset.versionKey === item.versionKey,
-  );
+  const previewMatchesItem = Boolean(item && preview && matchesAsset(item, preview.intent.asset));
   const showingFullscreen = fullscreen && previewMatchesItem && preview?.kind === "ready";
   const itemId = item?.id;
   const versionKey = canPreview ? item?.versionKey : null;
@@ -591,32 +590,21 @@ export function PreviewWorkbench({
             </div>
 
             <div className="workbench-head-actions">
-              {canPreview &&
-                (previewMatchesItem ? (
-                  <motion.button
-                    type="button"
-                    className="studio-btn-outline"
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.96 }}
-                    transition={SPRING_BOUNCY}
-                    onClick={onClosePreview}
-                  >
-                    <Square size={11} strokeWidth={1.9} aria-hidden="true" />
-                    <span>停止</span>
-                  </motion.button>
-                ) : (
-                  <motion.button
-                    type="button"
-                    className="studio-btn-outline"
-                    whileHover={{ scale: 1.02 }}
-                    whileTap={{ scale: 0.96 }}
-                    transition={SPRING_BOUNCY}
-                    onClick={() => onOpenPreview(item)}
-                  >
-                    <Play size={12} strokeWidth={1.9} aria-hidden="true" />
-                    <span>预览</span>
-                  </motion.button>
-                ))}
+              {canPreview && (
+                <motion.button
+                  type="button"
+                  className="studio-btn-outline"
+                  whileHover={{ scale: 1.02 }}
+                  whileTap={{ scale: 0.96 }}
+                  transition={SPRING_BOUNCY}
+                  onClick={previewMatchesItem ? onClosePreview : () => onOpenPreview(item)}
+                >
+                  {previewMatchesItem
+                    ? <Square size={11} strokeWidth={1.9} aria-hidden="true" />
+                    : <Play size={12} strokeWidth={1.9} aria-hidden="true" />}
+                  <span>{previewMatchesItem ? "停止" : "预览"}</span>
+                </motion.button>
+              )}
               <motion.button
                 type="button"
                 className="studio-btn-primary"
@@ -626,31 +614,19 @@ export function PreviewWorkbench({
                 onClick={() => handleCopy("main-prompt", instruction)}
               >
                 <AnimatePresence mode="wait" initial={false}>
-                  {copiedKey === "main-prompt" ? (
-                    <motion.span
-                      key="copied"
-                      className="btn-inline-content"
-                      initial={{ opacity: 0, scale: 0.85 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.85 }}
-                      transition={SPRING_BOUNCY}
-                    >
-                      <Check size={14} strokeWidth={2} aria-hidden="true" />
-                      <span>已复制</span>
-                    </motion.span>
-                  ) : (
-                    <motion.span
-                      key="copy"
-                      className="btn-inline-content"
-                      initial={{ opacity: 0, scale: 0.85 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.85 }}
-                      transition={SPRING_BOUNCY}
-                    >
-                      <Copy size={13} strokeWidth={1.8} aria-hidden="true" />
-                      <span>复制指令</span>
-                    </motion.span>
-                  )}
+                  <motion.span
+                    key={promptCopied ? "copied" : "copy"}
+                    className="btn-inline-content"
+                    initial={{ opacity: 0, scale: 0.85 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.85 }}
+                    transition={SPRING_BOUNCY}
+                  >
+                    {promptCopied
+                      ? <Check size={14} strokeWidth={2} aria-hidden="true" />
+                      : <Copy size={13} strokeWidth={1.8} aria-hidden="true" />}
+                    <span>{promptCopied ? "已复制" : "复制指令"}</span>
+                  </motion.span>
                 </AnimatePresence>
               </motion.button>
             </div>
@@ -780,44 +756,24 @@ export function PreviewWorkbench({
                   </div>
                 )}
                 {item.review&&<div className="detail-row"><span>对照记录</span><span>{item.review.reference} {item.review.note|| (item.review.checked?"已确认":"待核验")}</span></div>}
-                {item.notionUrl&&<div className="detail-row">
-                  <span>Notion</span>
-                  <button
-                    type="button"
-                    className="detail-copy-link"
-                    onClick={() => handleCopy("notion-url", item.notionUrl)}
-                  >
-                    <span>
-                      {copiedKey === "notion-url" ? "已复制" : "复制"}
-                    </span>
-                    {copiedKey === "notion-url" ? (
-                      <Check size={12} strokeWidth={2} aria-hidden="true" />
-                    ) : (
-                      <Copy size={12} strokeWidth={1.7} aria-hidden="true" />
-                    )}
-                  </button>
-                </div>}
-                {item.originalUrl && (
-                  <div className="detail-row">
-                    <span>出处</span>
-                    <button
-                      type="button"
-                      className="detail-copy-link"
-                      onClick={() =>
-                        handleCopy("original-url", item.originalUrl!)
-                      }
-                    >
-                      <span>
-                        {copiedKey === "original-url" ? "已复制" : "复制"}
-                      </span>
-                      {copiedKey === "original-url" ? (
-                        <Check size={12} strokeWidth={2} aria-hidden="true" />
-                      ) : (
-                        <Copy size={12} strokeWidth={1.7} aria-hidden="true" />
-                      )}
-                    </button>
-                  </div>
-                )}
+                {[
+                  { key: "notion-url", label: "Notion", url: item.notionUrl },
+                  { key: "original-url", label: "出处", url: item.originalUrl },
+                ].map(({ key, label, url }) => {
+                  if (!url) return null;
+                  const copied = copiedKey === key;
+                  return (
+                    <div key={key} className="detail-row">
+                      <span>{label}</span>
+                      <button type="button" className="detail-copy-link" onClick={() => handleCopy(key, url)}>
+                        <span>{copied ? "已复制" : "复制"}</span>
+                        {copied
+                          ? <Check size={12} strokeWidth={2} aria-hidden="true" />
+                          : <Copy size={12} strokeWidth={1.7} aria-hidden="true" />}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

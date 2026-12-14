@@ -2,7 +2,6 @@ import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "re
 import { Maximize } from "lucide-react";
 import "./focus-preview.css";
 
-// This script is added to the temporary preview only, never the saved package.
 export function withPreviewExit(html: string) {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const bridge = doc.createElement("script");
@@ -67,7 +66,6 @@ export function useComposerLayout(form: RefObject<HTMLFormElement | null>, value
     function measure() {
       const style = getComputedStyle(field!);
       context.font = style.font || style.fontSize + " " + style.fontFamily;
-      // Use the same threshold when labels expand on the second row.
       const room = element!.clientWidth * 0.6;
       setExpanded(attached || value.includes("\n") || context.measureText(value).width > room);
     }

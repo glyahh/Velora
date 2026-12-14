@@ -92,7 +92,6 @@
   .studio-agent[data-art] .agent-output { padding-inline: 12px; }
   .studio-agent .agent-output .composer.agent-composer:has(.engine) { padding: 7px; gap: 2px; }
 }
-/* 60% of the outer bar, including the share of its padding and the text insets. */
 @container agent-entry (min-width: 620px) {
   .studio-agent .agent-output .composer.agent-composer[data-expanded=false] textarea {
     min-width: calc(60cqi + 24px);

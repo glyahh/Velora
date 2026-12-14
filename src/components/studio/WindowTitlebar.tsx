@@ -96,9 +96,7 @@ export function WindowTitlebar({
     syncMaximized();
     let unlisten: (() => void) | undefined;
     void appWindow
-      .onResized(() => {
-        syncMaximized();
-      })
+      .onResized(syncMaximized)
       .then((fn) => {
         if (active) unlisten = fn;
         else fn();

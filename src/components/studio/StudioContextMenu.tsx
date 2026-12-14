@@ -14,10 +14,10 @@ interface StudioContextMenuProps {
   menu: ContextMenuState | null;
   onClose: () => void;
   children?: React.ReactNode;
-  onPreview: (itemId: string) => void;
+  onPreview: () => void;
   onStopPreview: () => void;
-  onRename: (itemId: string) => void;
-  onCopy: (itemId: string) => void;
+  onRename: () => void;
+  onCopy: () => void;
 }
 
 export function StudioContextMenu({
@@ -73,7 +73,7 @@ export function StudioContextMenu({
               className="studio-context-item"
               onClick={() => {
                 if (menu.isPreviewing) onStopPreview();
-                else onPreview(menu.itemId);
+                else onPreview();
                 onClose();
               }}
             >
@@ -95,7 +95,7 @@ export function StudioContextMenu({
             role="menuitem"
             className="studio-context-item"
             onClick={() => {
-              onRename(menu.itemId);
+              onRename();
               onClose();
             }}
           >
@@ -107,7 +107,7 @@ export function StudioContextMenu({
             role="menuitem"
             className="studio-context-item"
             onClick={() => {
-              onCopy(menu.itemId);
+              onCopy();
               onClose();
             }}
           >

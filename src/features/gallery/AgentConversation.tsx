@@ -1,5 +1,6 @@
 ﻿import { ArrowUpRight } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
+import type { NativePhase } from "./nativeAgent";
 import { ThoughtChain, ThoughtChainItem, ThoughtChainStep } from "@/components/ui/components-ai-thought-chain";
 
 const activityNames = {
@@ -13,12 +14,6 @@ const activityNames = {
 type ProgressPhase = "read" | "work" | "pack";
 
 export type Activity = { id: string; kind: keyof typeof activityNames; state: "started" | "completed" | "failed" };
-export type GenerationEvent = {
-  id: string;
-  stage: "read.started" | "work.started" | "turn.started" | "item.started" | "item.completed" | "turn.completed" | "output.started" | "answer.preview";
-  answer?: string;
-  item?: { id: string; kind: Activity["kind"]; failed?: boolean } | null;
-};
 export type TurnResult =
   | { state: "answered"; answer: string }
   | { state: "running" | "stopped" | "interrupted" | "failed" }
@@ -41,44 +36,12 @@ export type AgentTurn = {
 export type LiveTurn = {
   id: string;
   activity: Activity[];
-  packing: boolean;
-  phase?: ProgressPhase;
+  phase: ProgressPhase;
   receiving?: boolean;
   answer?: string;
   stopping?: boolean;
-  nativePhase?: "checking" | "repairing";
+  nativePhase?: NativePhase;
 };
-
-export function receiveProgress(run: LiveTurn, event: GenerationEvent): LiveTurn {
-  if (event.id !== run.id || run.packing || run.stopping || run.nativePhase === "checking") return run;
-  switch (event.stage) {
-    case "output.started":
-      return run.receiving ? run : { ...run, phase: "work", receiving: true };
-    case "answer.preview":
-      if (!event.answer || event.answer === run.answer) return run;
-      return { ...run, phase: "work", receiving: true, answer: event.answer };
-    case "read.started":
-      return run.phase || run.activity.length ? run : { ...run, phase: "read" };
-    case "work.started":
-    case "turn.started":
-      return run.phase === "work" ? run : { ...run, phase: "work" };
-    case "turn.completed":
-      return { ...run, phase: "pack", packing: true };
-    case "item.started":
-    case "item.completed": {
-      const item = event.item;
-      if (!item) return run;
-      const previous = run.activity.find((step) => step.id === item.id);
-      const state = item.failed ? "failed" : event.stage === "item.completed" ? "completed" : "started";
-      if (previous && (previous.state !== "started" || previous.state === state)) return run;
-      const step: Activity = { id: item.id, kind: item.kind, state };
-      const activity = previous
-        ? run.activity.map((entry) => entry.id === step.id ? step : entry)
-        : [...run.activity, step];
-      return { ...run, activity, phase: "work" };
-    }
-  }
-}
 
 export function draftMetadata(source: string) {
   const template = document.createElement("template");
@@ -157,8 +120,7 @@ function ActivityList({ steps, running }: { steps: readonly Activity[]; running:
 function activePhase(turn: AgentTurn, live?: LiveTurn): ProgressPhase {
   if (turn.result.state === "ready") return "pack";
   if (turn.result.state !== "running") return turn.phase ?? "work";
-  if (live?.packing) return "pack";
-  return live?.phase ?? (live?.activity.length ? "work" : "read");
+  return live?.phase ?? "read";
 }
 
 export function AgentExchange({ turn, live, versions, activeId, previewState, disabled, select }: {
@@ -177,6 +139,7 @@ export function AgentExchange({ turn, live, versions, activeId, previewState, di
   const selected = ready && activeId === result.versionId;
   const previewFailed = selected && previewState === "failed";
   const previewLoading = selected && previewState === "loading";
+  const previewReady = selected && previewState === "ready";
   const versionIndex = ready ? versions.findIndex((version) => version.id === result.versionId) : -1;
   const phase = activePhase(turn, live);
   const steps = (running ? live?.activity : undefined) ?? turn.activity;
@@ -184,7 +147,9 @@ export function AgentExchange({ turn, live, versions, activeId, previewState, di
     : running || previewLoading ? "active" : "done";
 
   const readTitle = input?.version ? "读取草稿" : "整理需求";
-  const workTitle = result.state === "answered" || live?.answer ? "回答问题" : !input && !turn.phase && !running ? "处理记录" : input?.version ? "调整组件" : "制作组件";
+  const workTitle = result.state === "answered" || live?.answer ? "回答问题"
+    : !input && !turn.phase && !running ? "处理记录"
+    : input?.version ? "调整组件" : "制作组件";
   const packTitle = ready && !previewLoading
     ? `${versionIndex >= 0 ? "草稿 v" : "已生成 v"}${result.number}`
     : "整理草稿";
@@ -192,8 +157,7 @@ export function AgentExchange({ turn, live, versions, activeId, previewState, di
   const showWork = phase !== "read" && (!ready || Boolean(input) || steps.length > 0 || turn.phase === "pack");
   const workRunning = running && phase === "work";
   const packMessage = previewFailed ? "预览失败" : previewLoading ? "载入预览"
-    : ready ? selected && previewState === "ready" ? "已生成预览" : "已生成草稿"
-    : "准备预览";
+    : previewReady ? "已生成预览" : ready ? "已生成草稿" : "准备预览";
 
   return (
     <article className="agent-exchange">
@@ -240,7 +204,7 @@ export function AgentExchange({ turn, live, versions, activeId, previewState, di
                 disabled={disabled}
                 title={`预览草稿 v${result.number}`}
                 aria-label={`预览草稿 v${result.number}`}
-                aria-pressed={selected && previewState === "ready"}
+                aria-pressed={previewReady}
                 onClick={() => select(versionIndex)}
               >
                 <ArrowUpRight size={15} aria-hidden="true" />

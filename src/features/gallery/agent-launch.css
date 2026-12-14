@@ -97,7 +97,6 @@
 .launch-tile i { position: absolute; right: 10px; top: 10px; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--red); }
 .launch-tile i svg { width: 14px; height: 14px; stroke-width: 2.2; }
 
-/* Keep live thumbnails and their management controls accessible on the recent row. */
 .agent-launch[data-view=cards] + .draft-deck { display: none; }
 .agent-launch[data-view=list]:has(+ .draft-deck) .launch-row:nth-child(3) .launch-detail {
   margin-right: 66px;

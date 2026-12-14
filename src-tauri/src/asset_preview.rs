@@ -35,7 +35,7 @@ use crate::{
     preview_manifest::{self, PreviewFile, PreviewManifest},
 };
 
-pub use preview_manifest::VariantSummary;
+pub use preview_manifest::{valid_member, VariantSummary};
 
 const MAX_MANIFEST_BYTES: usize = 256 * 1024;
 const MAX_METADATA_BYTES: usize = 3 * 1024 * 1024;
@@ -265,17 +265,6 @@ impl<'a> AssetSource<'a> {
     }
 }
 
-pub fn valid_member(path: &str) -> bool {
-    path.len() <= 255
-        && path.split('/').all(|part| {
-            !part.is_empty()
-                && !part.starts_with('.')
-                && part
-                    .bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
-        })
-}
-
 impl PreviewServer {
     pub fn mark_guard_ready(&self) {
         self.guard_ready.store(true, Ordering::Release);
@@ -291,11 +280,7 @@ impl PreviewServer {
         {
             return false;
         }
-        let Some((session, file)) = url
-            .path()
-            .strip_prefix('/')
-            .and_then(|path| path.split_once('/'))
-        else {
+        let Some((session, file)) = preview_path(url.path()) else {
             return false;
         };
         self.active.read().is_ok_and(|active| {
@@ -704,15 +689,15 @@ async fn no_store(mut response: Response) -> Response {
     response
 }
 
+fn preview_path(path: &str) -> Option<(&str, &str)> {
+    path.strip_prefix('/')?.split_once('/')
+}
+
 async fn serve(State(active): State<ActivePreview>, uri: Uri) -> Response {
     if uri.query().is_some() {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let Some((session, asset)) = uri
-        .path()
-        .strip_prefix('/')
-        .and_then(|path| path.split_once('/'))
-    else {
+    let Some((session, asset)) = preview_path(uri.path()) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let Ok(active) = active.read() else {

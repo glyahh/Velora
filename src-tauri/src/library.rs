@@ -129,10 +129,12 @@ impl Library {
         })
     }
 
+    fn lock_store(&self) -> Result<std::sync::MutexGuard<'_, Store>> {
+        self.state.lock().map_err(|_| STORAGE.into())
+    }
+
     pub fn setting(&self, key: &str) -> Result<Option<String>> {
-        self.state
-            .lock()
-            .map_err(|_| STORAGE)?
+        self.lock_store()?
             .db
             .query_row("SELECT value FROM settings WHERE key=?1", [key], |r| {
                 r.get(0)
@@ -141,9 +143,7 @@ impl Library {
             .map_err(|_| STORAGE.into())
     }
     pub fn set(&self, key: &str, value: &str) -> Result<()> {
-        self.state
-            .lock()
-            .map_err(|_| STORAGE)?
+        self.lock_store()?
             .db
             .execute(
                 "INSERT OR REPLACE INTO settings VALUES (?1,?2)",
@@ -153,7 +153,7 @@ impl Library {
         Ok(())
     }
     pub fn records(&self) -> Result<Vec<Record>> {
-        let store = self.state.lock().map_err(|_| STORAGE)?;
+        let store = self.lock_store()?;
         let mut query = store.db.prepare(COLUMNS).map_err(|_| STORAGE)?;
         let rows = query.query_map([], query_record).map_err(|_| STORAGE)?;
         rows.collect::<rusqlite::Result<Vec<_>>>()
@@ -168,7 +168,7 @@ impl Library {
         })
     }
     pub fn lookup(&self, id: &str) -> Result<Option<Record>> {
-        let store = self.state.lock().map_err(|_| STORAGE)?;
+        let store = self.lock_store()?;
         store
             .db
             .query_row(&format!("{COLUMNS} WHERE id=?1"), [id], query_record)
@@ -212,7 +212,7 @@ impl Library {
     }
     pub fn grant(&self, id: &str, key: &str) -> Option<AuthorizedAsset> {
         let path = self.pack_path(key).ok()?;
-        let mut store = self.state.lock().ok()?;
+        let mut store = self.lock_store().ok()?;
         if let Some(old) = store.grants.get(id).filter(|g| g.version.commit_sha == key) {
             return Some(old.clone());
         }
@@ -231,7 +231,7 @@ impl Library {
         &self,
         f: impl FnOnce(&Connection) -> rusqlite::Result<T>,
     ) -> Result<T> {
-        let guard = self.state.lock().map_err(|_| STORAGE)?;
+        let guard = self.lock_store()?;
         f(&guard.db).map_err(|_| STORAGE.into())
     }
     pub fn save(
@@ -273,7 +273,7 @@ impl Library {
             }
         }
         let body = serde_json::to_string(&entry).map_err(|_| STORAGE)?;
-        let mut store = self.state.lock().map_err(|_| STORAGE)?;
+        let mut store = self.lock_store()?;
         let tx = store.db.transaction().map_err(|_| STORAGE)?;
         let old = tx
             .query_row(&format!("{COLUMNS} WHERE id=?1"), [id], query_record)
@@ -403,8 +403,8 @@ pub async fn save_setting(
     if !client_setting(&key) || value.len() > 8 * 1024 * 1024 {
         return Err("设置无效".into());
     }
-    if draft_slot(&key) && value.is_empty() {
-        let store = library.state.lock().map_err(|_| STORAGE)?;
+    if value.is_empty() && draft_slot(&key) {
+        let store = library.lock_store()?;
         store
             .db
             .execute("DELETE FROM settings WHERE key=?1", [&key])
@@ -421,7 +421,7 @@ pub async fn read_setting(
 ) -> Result<Option<String>> {
     trusted(&window)?;
     if key == "deck" {
-        let store = library.state.lock().map_err(|_| STORAGE)?;
+        let store = library.lock_store()?;
         let mut query = store
             .db
             .prepare("SELECT key FROM settings WHERE key GLOB 'draft:*' ORDER BY rowid DESC")

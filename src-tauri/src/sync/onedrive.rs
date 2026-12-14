@@ -548,11 +548,15 @@ pub(super) async fn list(target: &Target) -> Result<Vec<String>> {
     }
 }
 
-pub(super) async fn get(target: &Target, key: &str) -> Result<Vec<u8>> {
+fn split_key(key: &str) -> Result<(Option<&str>, &str)> {
     check_key(key)?;
-    let (sub, name) = key
+    Ok(key
         .split_once('/')
-        .map_or((None, key), |(d, f)| (Some(d), f));
+        .map_or((None, key), |(dir, file)| (Some(dir), file)))
+}
+
+pub(super) async fn get(target: &Target, key: &str) -> Result<Vec<u8>> {
+    let (sub, name) = split_key(key)?;
     let graph = Graph::for_target(target).await?;
     let id = graph
         .directory(target, sub, false)
@@ -562,10 +566,7 @@ pub(super) async fn get(target: &Target, key: &str) -> Result<Vec<u8>> {
 }
 
 pub(super) async fn put(target: &Target, key: &str, data: &[u8]) -> Result<()> {
-    check_key(key)?;
-    let (sub, name) = key
-        .split_once('/')
-        .map_or((None, key), |(d, f)| (Some(d), f));
+    let (sub, name) = split_key(key)?;
     let graph = Graph::for_target(target).await?;
     let id = graph.directory(target, sub, true).await?.ok_or(ACCESS)?;
     graph.upload(&id, name, data).await

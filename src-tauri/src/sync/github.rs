@@ -27,8 +27,8 @@ struct Token {
 }
 
 fn saved_token(config: &Value, saved: &[u8]) -> Result<String> {
-    // Device grants and personal tokens used the same vault format before 0.3.2.
-    if config.get("clientId").is_some() {
+    let legacy_device_grant = config.get("clientId").is_some();
+    if legacy_device_grant {
         return Err("请使用 GitHub 个人访问令牌重新连接".into());
     }
     let token: Token = serde_json::from_slice(saved).map_err(|_| KEYCHAIN)?;

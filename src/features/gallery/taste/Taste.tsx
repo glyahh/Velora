@@ -22,7 +22,8 @@ function restore(text: string): Profile {
   const pending = parseSession(record.pending);
   if ((record.completed !== null && (!completed || current(completed))) ||
       (record.pending !== null && (!pending || !current(pending)))) throw Error("审美记录格式无效");
-  const styles = stylePresets.filter(s => Array.isArray(record.styles) && record.styles.includes(s.id)).map(s => s.id);
+  const selected: unknown[] = Array.isArray(record.styles) ? record.styles : [];
+  const styles = stylePresets.filter(s => selected.includes(s.id)).map(s => s.id);
   return { completed, pending, styles };
 }
 

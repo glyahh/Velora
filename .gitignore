@@ -95,11 +95,13 @@
 !/src/features/gallery/launch-art.svg
 !/src/features/gallery/agent-workspace.css
 !/src/features/gallery/agent-engine.css
+!/src/features/gallery/studio-agent.svg
 !/src/features/gallery/agent-annotations.css
 !/src/features/gallery/AgentHistoryLight.tsx
 !/src/features/gallery/AgentHistory.tsx
 !/src/features/gallery/AgentEngine.tsx
 !/src/features/gallery/AgentConversation.tsx
+!/src/features/gallery/generation.ts
 !/src/features/gallery/AgentAnnotations.tsx
 !/src/features/gallery/Gallery.tsx
 !/src/features/gallery/LibraryTools.tsx

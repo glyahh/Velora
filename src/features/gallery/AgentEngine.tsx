@@ -2,9 +2,10 @@ import { reportFailure } from "@/components/studio/FailureNotice";
 import { invoke } from "@tauri-apps/api/core";
 import {
   ArrowLeft, Box, Check, ChevronDown, ChevronRight, Cloud, FileTerminal, Laptop, Plus,
-  RotateCw, Search, Settings2, Spline, Terminal, Trash2, X,
+  RotateCw, Search, Settings2, Terminal, Trash2, X,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import studioAgentIcon from "./studio-agent.svg?url";
 import "./agent-engine.css";
 import type { NativeSettings } from "./nativeAgent";
 
@@ -95,10 +96,11 @@ export function normalizeEngine(input: unknown): EngineConfig {
   }
   const provider = clean(raw.provider);
   const native = data(raw.native);
+  const endpoint = clean(native.endpoint);
   const port = typeof raw.port === "number" && validPort(raw.port) ? raw.port : defaultEngine.port;
   return {
-    native: clean(native.endpoint) ? {
-      endpoint: clean(native.endpoint), scope: clean(native.scope),
+    native: endpoint ? {
+      endpoint, scope: clean(native.scope),
       useKey: native.useKey === true, repair: native.repair === true, preferences: native.preferences === true,
     } : undefined,
     provider: isBuiltin(provider) || customTools.some(tool => tool.id === provider) ? provider : defaultEngine.provider,
@@ -193,7 +195,7 @@ function ToolIcon({ id }: { id: string }) {
   if (id === "gemini" || id === "antigravity") {
     return <svg viewBox="0 0 24 24" fill="#9db9ef" aria-hidden="true"><path d="M12 0Q13 11 24 12Q13 13 12 24Q11 13 0 12Q11 11 12 0"/></svg>;
   }
-  if (id === "native") return <Spline aria-hidden="true" style={{color:"var(--studio-accent)"}}/>;
+  if (id === "native") return <img className="studio-agent-icon" src={studioAgentIcon} alt="" />;
   const icon = { cursor: Box, local: Laptop, opencode: Terminal, cloud: Cloud };
   const Icon = Object.hasOwn(icon, id) ? icon[id as keyof typeof icon] : FileTerminal;
   return <Icon aria-hidden="true"/>;
@@ -234,11 +236,15 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
   const allowed = availableEfforts(tool, model, probe);
   const detected = probe[tool.id]?.models;
   const effort = allowed.find(level => level === config.efforts[tool.id]?.[model]);
-  const modelChoices = [...new Set([
-    ...(["local", "cloud", "native"].includes(tool.id) || tool.custom ? [] : [""]), ...tool.models, ...(detected ?? []), model,
-  ])].filter(value => value || !["local", "cloud"].includes(tool.id) && !tool.custom).filter(value =>
-    [value, modelLabel(tool, value)].some(text => text.toLowerCase().includes(search.trim().toLowerCase())));
   const manualModel = search.trim();
+  const query = manualModel.toLowerCase();
+  const requiresModel = tool.id === "local" || tool.id === "cloud" || !!tool.custom;
+  const defaults = requiresModel || tool.id === "native" ? [] : [""];
+  const modelChoices = [...new Set([...defaults, ...tool.models, ...(detected ?? []), model])]
+    .filter(value => {
+      if (!value && requiresModel) return false;
+      return value.toLowerCase().includes(query) || modelLabel(tool, value).toLowerCase().includes(query);
+    });
   const canUseManual = manualModel && !modelChoices.includes(manualModel);
   const cliTools = tools.filter(item => !["native","local","cloud"].includes(item.id));
   const settingsTools = tools.filter(item => item.id === "local" || item.id === "cloud");
@@ -303,6 +309,8 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
     const name = form.name.trim();
     const command = form.command.trim();
     const chosen = form.model.trim();
+    const endpointInput = form.endpoint?.trim();
+    const secret = form.secret.trim();
     if (subject.custom) {
       if (!name || !command || !chosen) {
         reportFailure("保存失败", "请填写名称、命令或路径和模型");
@@ -327,7 +335,7 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
       }
       next.port = port;
     } else if (id === "native") {
-      if (!form.endpoint?.trim() || !chosen) {
+      if (!endpointInput || !chosen) {
         reportFailure("保存失败", "请填写 API 地址和模型");
         return;
       }
@@ -341,17 +349,17 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
     try {
       if (id === "native") {
         const endpoint = await invoke<string>("configure_native_agent", {
-          endpoint: form.endpoint?.trim(), key: form.secret.trim(), forget: Boolean(form.forget),
+          endpoint: endpointInput, key: secret, forget: Boolean(form.forget),
         });
         const same = config.native?.endpoint === endpoint;
         next.native = {
           endpoint, repair: !!form.repair, preferences: !!form.preferences,
-          useKey: !form.forget && (!!form.secret.trim() || (same && !!config.native?.useKey)),
+          useKey: !form.forget && (!!secret || (same && !!config.native?.useKey)),
           scope: same && config.native?.scope && !form.secret && !form.forget &&
             config.native.preferences === !!form.preferences ? config.native.scope : crypto.randomUUID(),
         };
       }
-      if (id === "cloud" && form.secret.trim()) await invoke("save_model_key", { key: form.secret.trim() });
+      if (id === "cloud" && secret) await invoke("save_model_key", { key: secret });
       apply(next);
       if (id !== "native") void scan(next, false);
     } catch (error) {

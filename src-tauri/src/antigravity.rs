@@ -154,7 +154,6 @@ pub(super) async fn run(req: &Request, window: &tauri::WebviewWindow) -> Result<
         .call(4, "session/prompt", json!({"sessionId":sid,"prompt":parts}))
         .await?;
     drop(client.input);
-    // The terminal RPC owns the result. Reap this one-shot process separately.
     tauri::async_runtime::spawn(async move {
         if tokio::time::timeout(Duration::from_secs(2), child.wait())
             .await

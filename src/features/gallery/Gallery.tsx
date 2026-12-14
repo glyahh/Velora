@@ -68,12 +68,13 @@ import "./studio-library.css";
 import { captureFrame } from "./reference";
 import {
   assetErrorMessage,
+  matchesAsset,
   preparePreview,
   readAssetDetails,
   usePreviewPlayback,
   type AssetRef,
   type AssetVariant,
-  type PreviewIntent,
+  REDUCED_MOTION_QUERY,
   type PreviewState,
 } from "./preview";
 
@@ -90,15 +91,28 @@ const categories = [
   { id: "external", label: "外部资源库", Icon: Folder },
 ] as const;
 
-type Category = (typeof categories)[number];
-type ViewMode = "grid" | "split" | "list";
-type SortMode = "recent" | "name" | "rating";
-type TierFilter = "all" | "official" | "candidate";
+const tierOptions = [
+  { value: "all", label: "全部状态" },
+  { value: "official", label: "正式" },
+  { value: "candidate", label: "候选" },
+] as const;
+const sortOptions = [
+  { value: "recent", label: "最近更新" },
+  { value: "name", label: "名称" },
+  { value: "rating", label: "评分" },
+] as const;
+const viewModes = [
+  { id: "grid", label: "网格", Icon: LayoutGrid },
+  { id: "split", label: "宽卡", Icon: Columns2 },
+  { id: "list", label: "列表", Icon: List },
+] as const;
 
-const HOVER_PREPARE_MS = 200;
-const HOVER_PLAY_MS = 1100;
+type Category = (typeof categories)[number];
+type ViewMode = (typeof viewModes)[number]["id"];
+type SortMode = (typeof sortOptions)[number]["value"];
+type TierFilter = (typeof tierOptions)[number]["value"];
+
 const STARTUP_PREVIEW_COUNT = 2;
-const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
 const SPRING_BOUNCY = {
   type: "spring" as const,
@@ -132,19 +146,9 @@ function compareRecentlyEdited(a: CatalogItem, b: CatalogItem) {
   return b.lastEdited.localeCompare(a.lastEdited);
 }
 
-function matchesAsset(item: CatalogItem, asset: AssetRef) {
-  return item.id === asset.id && item.versionKey === asset.versionKey;
-}
-
 type AssetDetails = {
   asset: AssetRef;
   result: { variants: AssetVariant[] } | { error: string };
-};
-
-type HoverPreview = {
-  intent: PreviewIntent;
-  prepareTimer: number;
-  playTimer: number;
 };
 
 function CardPreview({ preview, title }: { preview: PreviewState; title: string }) {
@@ -269,7 +273,6 @@ function CategorySwitcher({
   );
 }
 
-// Keep the highlight responsive, but animate the icon only after the pointer settles.
 function attachDockHover(node: HTMLElement | null) {
   if (!node) return;
   const dock = node;
@@ -351,7 +354,6 @@ export function Gallery() {
     const timer = setTimeout(() => setToast(""), 2600);
     return () => clearTimeout(timer);
   }, [toast]);
-  const { preview, reserve, play, stop: closePreview, stopIfCurrent } = usePreviewPlayback();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [assetDetails, setAssetDetails] = useState<AssetDetails | null>(null);
   const [variantChoice, setVariantChoice] = useState<{ asset: AssetRef; id: string } | null>(null);
@@ -362,7 +364,6 @@ export function Gallery() {
   const renamingCardId = renamingCard?.id;
   const [cardDraftName, setCardDraftName] = useState("");
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
-  const hovered = useRef<HoverPreview | null>(null);
 
   const [searchQuery, setSearchQuery] = useState("");
   const [techFilter, setTechFilter] = useState("all");
@@ -377,7 +378,6 @@ export function Gallery() {
   const [inspectorCollapsed, setInspectorCollapsed] = useState(true);
   const [inspectorWidth, setInspectorWidth] = useState(392);
 
-  const cardMediaRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const cardRenameInputRef = useRef<HTMLInputElement>(null);
 
@@ -466,16 +466,13 @@ export function Gallery() {
     }
   }, [activeItems, agent, trash]);
 
-  const categoryCounts = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const cat of categories) {
-      map.set(cat.id, activeItems.filter((item) => belongsToCategory(item, cat)).length);
-    }
-    return map;
-  }, [activeItems]);
-  const categoryRows = categories.map((entry) => ({
+  const categoryCounts = useMemo(() => categories.map(entry => ({
     entry,
-    count: categoryCounts.get(entry.id) ?? 0,
+    count: activeItems.filter(item => belongsToCategory(item, entry)).length,
+  })), [activeItems]);
+  const categoryRows = categoryCounts.map(({ entry, count }) => ({
+    entry,
+    count,
     active: !trash && entry.id === category.id,
   }));
 
@@ -523,21 +520,14 @@ export function Gallery() {
       });
   }, [categoryItems, searchQuery, techFilter, tierFilter, sortMode]);
 
-  useEffect(() => {
-    if (filteredItems.length === 0) {
-      setSelectedId(null);
-      return;
-    }
-    if (!selectedId || !filteredItems.some((item) => item.id === selectedId)) {
-      setSelectedId(filteredItems[0]!.id);
-    }
-  }, [filteredItems, selectedId]);
-
   const selectedIndex = useMemo(
     () => filteredItems.findIndex((item) => item.id === selectedId),
     [filteredItems, selectedId],
   );
-  const selectedItem = selectedIndex >= 0 ? filteredItems[selectedIndex]! : null;
+  const selectedItem = selectedIndex >= 0 ? filteredItems[selectedIndex] : null;
+  useEffect(() => {
+    if (!selectedId || selectedIndex < 0) setSelectedId(filteredItems[0]?.id ?? null);
+  }, [filteredItems, selectedId, selectedIndex]);
 
   const selectedVersionKey = !agent && !trash ? selectedItem?.versionKey : null;
   const selectedAssetId = selectedItem?.id;
@@ -551,8 +541,9 @@ export function Gallery() {
       },
       (error: unknown) => {
         if (active) {
-          reportFailure("读取失败", assetErrorMessage(error));
-          setAssetDetails({ asset, result: { error: assetErrorMessage(error) } });
+          const message = assetErrorMessage(error);
+          reportFailure("读取失败", message);
+          setAssetDetails({ asset, result: { error: message } });
         }
       },
     );
@@ -573,42 +564,14 @@ export function Gallery() {
       ? variants.find((variant) => variant.id === variantChoice.id)
       : undefined;
 
-  const visiblePreview =
-    preview &&
-    preview.intent.slot !== "hover" &&
-    !agent &&
-    !trash &&
-    !homeMode &&
-    selectedItem &&
-    matchesAsset(selectedItem, preview.intent.asset) &&
-    (preview.intent.slot === "card" ? viewMode !== "list" : !inspectorCollapsed)
-      ? preview
-      : null;
-  const cardPreview = visiblePreview?.intent.slot === "card" ? visiblePreview : null;
-  const workbenchPreview = visiblePreview?.intent.slot === "workbench" ? visiblePreview : null;
-  const hoverPreview =
-    preview?.intent.slot === "hover" &&
-    preview.kind === "ready" &&
-    !agent &&
-    !trash &&
-    !homeMode &&
-    viewMode !== "list"
-      ? preview
-      : null;
-
-  const cancelHover = useCallback(() => {
-    const current = hovered.current;
-    if (!current) return;
-    hovered.current = null;
-    window.clearTimeout(current.prepareTimer);
-    window.clearTimeout(current.playTimer);
-    stopIfCurrent(current.intent);
-  }, [stopIfCurrent]);
-
-  useLayoutEffect(() => {
-    const asset = hovered.current?.intent.asset;
-    if (asset && !filteredItems.some((item) => matchesAsset(item, asset))) cancelHover();
-  }, [cancelHover, filteredItems]);
+  const libraryVisible = view === "library" && !trash;
+  const cardsVisible = libraryVisible && viewMode !== "list";
+  const {
+    cardPreview, workbenchPreview, manualPreview, play, stop: closePreview,
+    startHover, cancelHover, leaveCard, cardMediaRef,
+  } = usePreviewPlayback({
+    filteredItems, selected: selectedItem, cardsVisible, workbenchVisible: libraryVisible && !inspectorCollapsed,
+  });
 
   useLayoutEffect(() => {
     cancelHover();
@@ -630,70 +593,24 @@ export function Gallery() {
     trash,
   ]);
 
-  useEffect(() => {
-    const preference = window.matchMedia(REDUCED_MOTION_QUERY);
-    preference.addEventListener("change", cancelHover);
-    window.addEventListener("blur", cancelHover);
-    return () => {
-      preference.removeEventListener("change", cancelHover);
-      window.removeEventListener("blur", cancelHover);
-      cancelHover();
-    };
-  }, [cancelHover]);
-
-  useEffect(() => {
-    if (preview && preview.intent.slot !== "hover" && !visiblePreview)
-      stopIfCurrent(preview.intent);
-  }, [preview, visiblePreview, stopIfCurrent]);
-
-  useEffect(() => {
-    const playing = cardPreview ?? hoverPreview;
-    const card = cardMediaRef.current?.closest("article");
-    if (!playing || !card) return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry || entry.isIntersecting) return;
-        if (playing.intent.slot === "hover" && hovered.current?.intent === playing.intent) {
-          cancelHover();
-        } else {
-          stopIfCurrent(playing.intent);
-        }
-      },
-      { root: card.closest(".gallery-scroll") },
-    );
-    observer.observe(card);
-    return () => observer.disconnect();
-  }, [cancelHover, cardPreview, hoverPreview, stopIfCurrent]);
-
   const startCardHover = (event: ReactPointerEvent<HTMLLIElement>, item: CatalogItem) => {
     if (
-      trash ||
-      agent ||
+      !cardsVisible ||
       (panel && panel !== "search") ||
       lightbox ||
       event.pointerType !== "mouse" ||
       event.buttons !== 0 ||
-      viewMode === "list" ||
       contextMenu ||
       renamingCardId ||
-      visiblePreview ||
+      manualPreview ||
       !item.versionKey ||
       !canPreviewItem(item) ||
       window.matchMedia(REDUCED_MOTION_QUERY).matches
     )
       return;
 
-    cancelHover();
-    const asset = { id: item.id, versionKey: item.versionKey };
-    const variantId = item.id === selectedId ? (selectedVariant?.id ?? null) : null;
-    const intent: PreviewIntent = { asset, slot: "hover", variantId };
-    hovered.current = {
-      intent,
-      prepareTimer: window.setTimeout(() => reserve(intent), HOVER_PREPARE_MS),
-      playTimer: window.setTimeout(() => {
-        if (hovered.current?.intent === intent) play(intent);
-      }, HOVER_PLAY_MS),
-    };
+    const variantId = item.id === selectedId ? selectedVariant?.id : undefined;
+    startHover({ id: item.id, versionKey: item.versionKey }, variantId);
   };
 
   const showPreview = (
@@ -714,7 +631,7 @@ export function Gallery() {
       asset: { id: selectedItem.id, versionKey: selectedItem.versionKey },
       id: variant.id,
     });
-    showPreview(selectedItem, cardPreview ? "card" : "workbench", variant.id);
+    showPreview(selectedItem, manualPreview?.intent.slot === "card" ? "card" : "workbench", variant.id);
   };
 
   const handleEnterFromHome = (categoryId: string, initialQuery?: string) => {
@@ -724,7 +641,7 @@ export function Gallery() {
 
   const handleSelectCard = (item: CatalogItem) => {
     cancelHover();
-    if (selectedId !== item.id && visiblePreview) {
+    if (selectedId !== item.id && manualPreview) {
       closePreview();
     }
     setSelectedId(item.id);
@@ -741,7 +658,7 @@ export function Gallery() {
       y: event.clientY,
       itemId: item.id,
       canPreview: canPreviewItem(item),
-      isPreviewing: Boolean(visiblePreview && matchesAsset(item, visiblePreview.intent.asset)),
+      isPreviewing: Boolean(manualPreview && matchesAsset(item, manualPreview.intent.asset)),
     });
   };
 
@@ -771,13 +688,7 @@ export function Gallery() {
   };
 
   const homeCategories = useMemo(
-    () =>
-      categories.map((entry) => ({
-        id: entry.id,
-        label: entry.label,
-        count: categoryCounts.get(entry.id) ?? 0,
-        Icon: entry.Icon,
-      })),
+    () => categoryCounts.map(({ entry, count }) => ({ ...entry, count })),
     [categoryCounts],
   );
 
@@ -789,40 +700,47 @@ export function Gallery() {
   const hasFilters =
     searchQuery.trim().length > 0 || techFilter !== "all" || tierFilter !== "all";
 
-  const tierOptions = [
-    { value: "all", label: "全部状态" },
-    { value: "official", label: "正式" },
-    { value: "candidate", label: "候选" },
-  ];
+  function renderEmptyState() {
+    if (!library && store.hasError) {
+      return <button type="button" className="studio-btn-outline" onClick={refresh}>重试读取</button>;
+    }
+    if (!library && isTauri()) return <span role="status">加载中…</span>;
+    if (hasFilters) {
+      return <button type="button" className="studio-btn-outline" onClick={clearFilters}>清除筛选</button>;
+    }
+    if (trash) return <span role="img" aria-label="废纸篓为空"><StackedCards /></span>;
+    if (category.id === "favorites") {
+      return (
+        <button type="button" className="studio-btn-outline" onClick={() => handleSelectCategory(categories[0])}>
+          返回全部素材
+        </button>
+      );
+    }
+    return (
+      <button type="button" aria-label="打开素材收集面板" className="collect-art" onClick={() => setPanel("collect")}>
+        <StackedCards />
+      </button>
+    );
+  }
 
   const techOptions = [
     { value: "all", label: "全部技术栈" },
     ...availableTech.map((tech) => ({ value: tech, label: tech })),
   ];
 
-  const sortOptions = [
-    { value: "recent", label: "最近更新" },
-    { value: "name", label: "名称" },
-    { value: "rating", label: "评分" },
-  ];
-
-  const viewModes: { id: ViewMode; label: string; Icon: typeof LayoutGrid }[] = [
-    { id: "grid", label: "网格", Icon: LayoutGrid },
-    { id: "split", label: "宽卡", Icon: Columns2 },
-    { id: "list", label: "列表", Icon: List },
-  ];
-
-  const menuItem = filteredItems.find((x) => x.id === contextMenu?.itemId);
+  const menuItem = contextMenu && filteredItems.find(item => item.id === contextMenu.itemId);
   const exitPreview = useCallback(() => {
     closePreview();
     setLightbox(false);
     setInspectorCollapsed(true);
   }, [closePreview]);
   useLayoutEffect(() => {
-    if (view !== "library") exitPreview();
+    if (view !== "library") {
+      exitPreview();
+      setPanel(null);
+    }
     cancelHover();
     setContextMenu(null);
-    if (view !== "library") setPanel(null);
     if (view !== "agent") setAgentInput(undefined);
     if (view === "home") setTrash(false);
   }, [view, exitPreview, cancelHover]);
@@ -848,14 +766,12 @@ export function Gallery() {
   }
   async function readCode(item: CatalogItem, open = false) {
     if (!item.versionKey) {
-      if (item.originalUrl || item.notionUrl) await copyText(item.originalUrl || item.notionUrl);
-      else throw new Error("此参考没有链接");
+      const url = item.originalUrl || item.notionUrl;
+      if (!url) throw new Error("此参考没有链接");
+      await copyText(url);
     } else {
       const chosen = item.id === selectedId ? selectedVariant : undefined;
-      const options = chosen
-        ? []
-        : await readAssetDetails({ id: item.id, versionKey: item.versionKey });
-      if (!chosen && options.length) {
+      if (!chosen && (await readAssetDetails({ id: item.id, versionKey: item.versionKey })).length) {
         handleSelectCard(item);
         setLightbox(true);
         showPreview(item);
@@ -948,7 +864,7 @@ export function Gallery() {
       {agent ? (
         <AgentPage
           titlebar={titlebar}
-          items={(library?.items ?? []).filter((i) => !i.trashed)}
+          items={library?.items ?? []}
           beforeLeave={beforeLeave}
           input={agentInput}
           save={save}
@@ -1158,7 +1074,7 @@ export function Gallery() {
                               value={tierFilter}
                               options={tierOptions}
                               ariaLabel="状态筛选"
-                              onChange={(next) => setTierFilter(next as TierFilter)}
+                              onChange={setTierFilter}
                             />
                           )}
 
@@ -1188,7 +1104,7 @@ export function Gallery() {
                           ariaLabel="排序"
                           variant="plain"
                           align="right"
-                          onChange={(next) => setSortMode(next as SortMode)}
+                          onChange={setSortMode}
                         />
                       </div>
                     </div>
@@ -1196,30 +1112,7 @@ export function Gallery() {
                 </div>
                 <div className="gallery-scroll">
                   {filteredItems.length === 0 ? (
-                    <section className="paper-empty">
-                      {!library && store.hasError ? (
-                        <button type="button" className="studio-btn-outline" onClick={refresh}>重试读取</button>
-                      ) : isTauri() && !library ? (
-                        <span role="status">加载中…</span>
-                      ) : hasFilters ? (
-                        <button type="button" className="studio-btn-outline" onClick={clearFilters}>清除筛选</button>
-                      ) : trash ? (
-                        <span role="img" aria-label="废纸篓为空"><StackedCards /></span>
-                      ) : category.id === "favorites" ? (
-                        <button type="button" className="studio-btn-outline" onClick={() => handleSelectCategory(categories[0])}>
-                          返回全部素材
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          aria-label="打开素材收集面板"
-                          className="collect-art"
-                          onClick={() => setPanel("collect")}
-                        >
-                          <StackedCards />
-                        </button>
-                      )}
-                    </section>
+                    <section className="paper-empty">{renderEmptyState()}</section>
                   ) : (
                     <motion.ul
                       key={`${category.id}-${viewMode}`}
@@ -1232,12 +1125,7 @@ export function Gallery() {
                         const selected = item.id === selectedId;
                         const displayName = item.name;
                         const isRenaming = renamingCardId === item.id;
-                        const playing =
-                          selected && cardPreview
-                            ? cardPreview
-                            : hoverPreview && matchesAsset(item, hoverPreview.intent.asset)
-                              ? hoverPreview
-                              : null;
+                        const playing = cardPreview && matchesAsset(item, cardPreview.intent.asset) ? cardPreview : null;
                         const manualPlaying = playing?.intent.slot === "card" ? playing : null;
                         const isHoverPlaying = playing?.intent.slot === "hover";
                         const subtitle = (
@@ -1249,13 +1137,7 @@ export function Gallery() {
                           <li
                             key={item.id}
                             onPointerEnter={(event) => startCardHover(event, item)}
-                            onPointerLeave={() => {
-                              if (
-                                hovered.current &&
-                                matchesAsset(item, hovered.current.intent.asset)
-                              )
-                                cancelHover();
-                            }}
+                            onPointerLeave={() => leaveCard(item)}
                           >
                             <motion.article
                               className={cn(
@@ -1554,27 +1436,14 @@ export function Gallery() {
       <StudioContextMenu
         menu={contextMenu}
         onClose={() => setContextMenu(null)}
-        onPreview={(id) => {
-          const target = filteredItems.find((entry) => entry.id === id);
-          if (target) showPreview(target);
-        }}
+        onPreview={() => { if (menuItem) showPreview(menuItem); }}
         onStopPreview={closePreview}
-        onRename={(id) => {
-          const target = filteredItems.find((entry) => entry.id === id);
-          if (target) beginCardRename(target);
-        }}
-        onCopy={(id) => {
-          const target = filteredItems.find((entry) => entry.id === id);
-          if (target) {
-            void copyText(
-              buildAgentInstruction(
-                target,
-                target.name,
-                assetsRepository,
-                target.id === selectedItem?.id ? selectedVariant : undefined,
-              ),
-            ).catch(() => undefined);
-          }
+        onRename={() => { if (menuItem) beginCardRename(menuItem); }}
+        onCopy={() => {
+          if (!menuItem) return;
+          const variant = menuItem.id === selectedItem?.id ? selectedVariant : undefined;
+          void copyText(buildAgentInstruction(menuItem, menuItem.name, assetsRepository, variant))
+            .catch(() => undefined);
         }}
       >
         {menuItem?.revision && !trash && (
@@ -1656,7 +1525,6 @@ export function Gallery() {
  * @website: https://kokonutui.com
  * @github: https://github.com/kokonut-labs/kokonutui
  */
-
 
 function StackedCards() {
   return (
