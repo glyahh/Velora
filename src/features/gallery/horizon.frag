@@ -31,16 +31,42 @@ float disk(float r,float angle,float t) {
   return (.07+pow(n,3.7)*9.)*ease((r-1.24)/.28)*ease((8.5-r)/4.)*
     pow(1.73/r,1.45)*(1.+.36*sin(29.*r+.65*sin(2.*angle+t)));
 }
+float ramp(float a,float b) { return smoothstep(a,b,time); }
+float pulse(float a, float w) { return exp(-sq((time-a)/w)); }
+float rays(vec2 p,float count,float speed,float stretch) {
+  vec2 q=vec2((atan(p.y,p.x)/6.2831853+.5)*count,log(length(p)+.01)*3.-speed);
+  float id=floor(q.x);
+  q.y+=hash(vec2(id,4.))*100.;
+  float seed=hash(floor(q));
+  vec2 delta=fract(q)-.5;
+  delta.x+=.6*(seed-.5);
+  return exp(-sq(delta.x*14.)-sq(delta.y*stretch))*smoothstep(.43,1.,seed);
+}
+vec3 redHot(float a) {
+  return vec3(1.35,.19,.035)*(1.-exp(-a)) + vec3(.26,.92,.84)*(1.-exp(-.115*a*a));
+}
+vec3 stars(vec2 point){
+  vec3 result=vec3(0);
+  for(int i=0;i<3;i++){
+    vec2 g=point*(6.+float(i)*7.);
+    float seed=hash(floor(g));
+    vec2 d=fract(g)-.15-.68*vec2(hash(floor(g)+5.),hash(floor(g)-3.));
+    float lum=smoothstep(.88,1.,seed)*exp(-dot(d,d)*(320.-float(i)*78.));
+    result+=mix(vec3(.48,.73,1.),vec3(1.,.69,.47),hash(floor(g)*3.))*lum;
+  }
+  return result;
+}
 void main() {
   vec2 uv=vec2(gl_FragCoord.x/size.x,1.-gl_FragCoord.y/size.y);
-  float t=time+1.795*travel;
-  float dt=(time+.45*(1.-exp(-travel*5.38)))*.73;
+  float t=time+1.37*ramp(.20,1.53)+1.795*travel;
+  float dt=(t-1.795*travel+.45*(1.-exp(-travel*5.38)))*.73;
   float rush=ease(travel/.73), wind=ease(travel/.55);
-  float roll=.105+.043*cos(.96*time)-.095*proximity;
-  float tilt=.109+.025*sin(time*1.5)+proximity*.052;
-  vec2 point=(uv-vec2(.5,mix(center,.475,ease(travel/.58))))*size;
-  point=mat2(cos(roll),-sin(roll),sin(roll),cos(roll))*point;
-  point/=radius*(87.+5.*sin(.8*time)+10.*proximity)*exp(2.08*rush);
+  float roll=.105+.043*cos(.96*time)-.095*proximity+1.62*(1.-ramp(.28,1.46));
+  float tilt=.109+.025*sin(time*1.5)+proximity*.052+.865*(1.-ramp(.52,1.42));
+  float zoom=(.34+.66*ramp(.41,1.43)+.48*pulse(1.03,.20))*exp(2.08*rush);
+  float axis=mix(.5,mix(center,.475,ease(travel/.58)),ramp(.42,1.42));
+  vec2 screen=(uv-vec2(.5,axis))*size/(radius*(87.+5.*sin(.8*time)+10.*proximity));
+  vec2 point=mat2(cos(roll),-sin(roll),sin(roll),cos(roll))*screen/zoom;
   float x=point.x,y=point.y;
   float n=haze(x*.74-t*.37+4.,y*2.85+5.+t*.075);
   float smoke=haze(x*1.18+11.-t*.4,y*7.6+.65*n);
@@ -74,5 +100,36 @@ void main() {
   film*=1.-.29*(sq(uv.x-.51)+sq(uv.y-.48));
   float glow=1.-exp(-v*2.24);
   vec3 light=vec3(glow*249.,222.*(1.-exp(-v*v*.13)),29.*glow+167.*(1.-exp(-v*v*.068)));
-  outputColor=vec4((mix(film,vec3(10,10,15),body)+grain+light)/255.,1.);
+  if(time>=1.64) {
+    outputColor=vec4((mix(film,vec3(10,10,15),body)+grain+light)/255.,1.);
+    return;
+  }
+  float burst=pulse(1.00,.145);
+  float opening=ramp(.16,.53);
+  float dist=length(screen)+.0001;
+  float angle=atan(screen.y,screen.x);
+  float outer=smoothstep(zoom-.009,zoom+.005,dist);
+  float ignite=ramp(.42,.92);
+  float lightUp=ramp(.94,1.64);
+  vec3 atmosphere=vec3(.016,.022,.043)+vec3(.08,.085,.17)*exp(-dist*.36);
+  vec3 night=atmosphere+stars(screen*(1.+.14/(dist*dist+.06)))*(.85-.5*burst);
+  vec3 special=vec3(0);
+  {
+    float flight=ramp(.18,1.28);
+    float bend=.7/(dist+.4)-flight*1.42;
+    vec2 warped=mat2(cos(bend),sin(bend),-sin(bend),cos(bend))*screen;
+    float trail=rays(warped,330.,flight*7.,3.7)+.57*rays(warped,810.,flight*9.,6.);
+    float lane=pow(noise(vec2((angle-bend)*45.,2.)),3.);
+    float wave=exp(-sq((dist-1.-flight*3.)*.84));
+    special=mix(vec3(.36,.64,1.1),vec3(1.5,.42,.13),.5+.5*sin(angle*2.-flight*5.))*
+       (trail*(1.3+3.*wave)+lane*(.25+wave*.7))*smoothstep(.8,2.,r);
+    special*=1.-ramp(.91,1.39);
+  }
+  vec3 background=mix(night,(film+grain)/255.,lightUp);
+  float black=mix(1.-outer,body,ignite);
+  vec3 base=mix(background,vec3(10.,10.,15.)/255.,black);
+  vec3 radiance=mix(redHot(v*1.45),light/255.,lightUp)*ignite;
+  vec3 color=base+radiance+special+redHot(ring*1.2)*(1.-ignite)*opening;
+  color+=vec3(.41,.12,.056)*exp(-abs(dist-zoom)*2.8)*burst;
+  outputColor=vec4(color,1.);
 }

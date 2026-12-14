@@ -60,6 +60,7 @@ import { useCatalog, type CatalogItem } from "./catalog";
 import { useNavigation, useStudioRoute } from "./navigation";
 import { componentCode, readFiles, decode } from "./packages";
 import { Collect, imageData, Sheet } from "./LibraryTools";
+import { warmHorizon } from "./AgentHorizon";
 import { AgentPage, type AgentInput } from "./AgentPage";
 import { zipSync } from "fflate";
 import { invoke } from "@tauri-apps/api/core";
@@ -336,6 +337,7 @@ export function Gallery() {
   }, [homeMode]);
 
   const agent = view === "agent";
+  useEffect(warmHorizon, []);
   const [agentInput, setAgentInput] = useState<AgentInput>();
   const [lightbox, setLightbox] = useState(false);
   const [toast, setToast] = useState("");
@@ -399,7 +401,15 @@ export function Gallery() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !document.querySelector("dialog[open]")) setPanel(null);
+      if (event.key === "Escape" && !event.isComposing && !document.querySelector("dialog[open]")) {
+        setPanel(null);
+        if (agent && !event.defaultPrevented && !event.repeat &&
+          (event.target === document.body || event.target instanceof HTMLTextAreaElement) &&
+          document.querySelector('.studio-agent[data-horizon="idle"]') &&
+          !document.querySelector('.engine-board, .draft-actions, [role="menu"]')) {
+          void navigate("library", true);
+        }
+      }
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         if (agent || document.querySelector("dialog[open]")) return;
@@ -410,7 +420,7 @@ export function Gallery() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [homeMode, agent, handleSelectCategory]);
+  }, [homeMode, agent, handleSelectCategory, navigate]);
 
   const handleRenameAsset = (original: CatalogItem, nextName: string) => {
     if (!library?.items.some(row => row.id === original.id && row.revision === original.revision)) {
@@ -834,7 +844,7 @@ export function Gallery() {
   function edit(item?: CatalogItem) {
     const variant = item?.id === selectedId ? selectedVariant : undefined;
     setAgentInput(item ? { item, variant } : undefined);
-    void navigate("agent");
+    void navigate("agent", !item);
   }
   async function readCode(item: CatalogItem, open = false) {
     if (!item.versionKey) {
@@ -911,7 +921,7 @@ export function Gallery() {
         pending={store.hasError}
         onSync={() => setPanel("sync")}
         onAgent={() => {
-          if (agent) void navigate("library");
+          if (agent) void navigate("library", true);
           else edit();
         }}
         onToggleSidebar={() => {

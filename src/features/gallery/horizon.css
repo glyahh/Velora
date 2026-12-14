@@ -38,7 +38,7 @@
   border-radius: 29px;
 }
 .studio-agent[data-horizon="idle"] .agent-submit { width: 36px; height: 36px; }
-.studio-agent[data-horizon="idle"] .engine-board {
+.studio-agent[data-horizon="idle"] :is(.engine-board, .collect-menu) {
   max-height: min(480px, calc(var(--entry-y) - 174px));
 }
 .studio-agent[data-horizon="idle"] .taste-invite {
@@ -48,7 +48,7 @@
   padding: 0;
   background: #f7f6f22b;
 }
-.studio-agent[data-horizon="idle"] .draft-deck ~ .taste-invite {
+.studio-agent[data-horizon="idle"] :is(.draft-deck, .agent-launch) ~ .taste-invite {
   top: 56px;
   background: #f7f6f2cc;
 }
@@ -75,3 +75,31 @@
 @media (prefers-reduced-motion: reduce) {
   .agent-horizon canvas { display: none; }
 }
+
+:root[data-agent-transition]::view-transition { pointer-events: none; }
+:root[data-agent-transition]::view-transition-group(root) { animation-duration: 1ms; }
+:root[data-agent-transition]::view-transition-old(root),
+:root[data-agent-transition]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+:root[data-agent-transition="close"]::view-transition-old(root) { z-index: 1; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .studio-agent[data-arriving] .studio-titlebar :is(h1, button) {
+    animation: jump-ink 530ms 1020ms both;
+  }
+  .studio-agent[data-arriving] .studio-titlebar-left { animation: jump-reveal 230ms 550ms backwards; }
+  .studio-agent[data-arriving] :is(.agent-composer, .taste-invite, .draft-deck, .agent-history-handle, .agent-launch) {
+    animation: jump-reveal 380ms 1060ms backwards;
+  }
+  .studio-agent[data-arriving] :is(.agent-composer, .draft-deck, .taste-invite):focus-within { opacity: 1 !important; }
+  .studio-agent[data-arriving] .agent-horizon > div:has(canvas:not([data-ready],[data-fallback])) {
+    background: var(--studio-ink) url("./jump.webp") center / cover no-repeat;
+    transform-origin: center;
+    animation: jump-warm 1s ease-out both;
+  }
+}
+@keyframes jump-warm { to { transform: scale(1.22) rotate(-4deg); } }
+@keyframes jump-reveal { from { opacity: 0; } to { opacity: 1; } }
+@keyframes jump-ink { from { color: var(--studio-bg); } to { color: var(--studio-ink); } }

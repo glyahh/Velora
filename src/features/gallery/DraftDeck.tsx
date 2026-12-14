@@ -44,7 +44,8 @@ export function Attachments({ chosen, toggle, disabled }: Selection) {
   </div>;
 }
 
-export function DraftDeck({ cards, chosen, toggle, disabled, preview, resume, rename, remove, replace }: Selection & {
+export function DraftDeck({ cards, chosen, toggle, disabled, preview, resume, rename, remove, replace, resumeOnClick }: Selection & {
+  resumeOnClick: boolean;
   cards: Card[];
   preview: (draft: Draft) => ReactNode;
   resume: (card: Card) => void;
@@ -69,7 +70,7 @@ export function DraftDeck({ cards, chosen, toggle, disabled, preview, resume, re
         const name = cardName(draft);
         const n = visible.length === 3 ? [-1,1,0][i] : i-(visible.length-1)/2;
         const selected = chosen.findIndex(c => c.key === key);
-        const usable = !!(draft.versions.length || draft.reference?.source || draft.reference?.frames.length);
+        const usable = (!resumeOnClick || draft.upload) && !!(draft.versions.length || draft.reference?.source || draft.reference?.frames.length);
         return <div className="draft-piece" key={key} data-menu={menu === key}
           style={{ "--side": n, "--distance": Math.abs(n) } as CSSProperties}>
           <button className="draft-tile" type="button" disabled={disabled}

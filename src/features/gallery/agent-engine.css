@@ -37,7 +37,7 @@
 .engine-levels { display: inline-flex; height: 14px; align-items: flex-end; gap: 2px; flex: none; }
 .engine-levels i { width: 2.5px; background: currentColor; border-radius: 1px; }
 .engine-key[data-key="effort"] { margin-right: 6px; }
-.engine-board {
+.engine-board, .collect-menu {
   position: absolute;
   z-index: 20;
   bottom: calc(100% + 17px);
@@ -158,7 +158,7 @@
   .engine .engine-key :is(.engine-tool-name,.engine-angle),
   .engine .engine-key[data-key="effort"] > span:not(.engine-levels) { display: none; }
   .engine .engine-board { width: min(290px, 95%); bottom: calc(100% + 6px); left: 0; right: auto; max-height: min(455px, max(160px, calc(100dvh - 292px))); }
-  .engine-board .engine-choice { height: 34px; min-height: 34px; }
+  :is(.engine-board, .collect-menu) .engine-choice { height: 34px; min-height: 34px; }
   .engine-fields { gap: 8px; }
 }
 @container agent-entry (max-width: 290px) {
@@ -169,6 +169,6 @@
   .engine .engine-board { width: min(295px, calc(100vw - 48px)); max-height: max(160px, calc(100dvh - 310px)); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .engine-board, .engine-turn { animation: none; }
+  .engine-board, .collect-menu, .engine-turn { animation: none; }
   .engine-key, .engine-choice, .engine-fields [role="switch"] i::before { transition: none; }
 }

@@ -90,6 +90,9 @@
 
 !/src/features/gallery/
 !/src/features/gallery/AgentPage.tsx
+!/src/features/gallery/AgentLaunch.tsx
+!/src/features/gallery/agent-launch.css
+!/src/features/gallery/launch-art.svg
 !/src/features/gallery/agent-workspace.css
 !/src/features/gallery/agent-engine.css
 !/src/features/gallery/agent-annotations.css
@@ -134,6 +137,7 @@
 !/src/features/gallery/horizon.css
 !/src/features/gallery/horizon.frag
 !/src/features/gallery/horizon.webp
+!/src/features/gallery/jump.webp
 !/src/features/gallery/nativeAgent.ts
 !/src/features/gallery/taste/
 !/src/features/gallery/taste/Taste.tsx

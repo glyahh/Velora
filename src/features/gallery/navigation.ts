@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 export function useNavigation(blocked: boolean) {
@@ -96,13 +97,70 @@ function viewFromHash(): StudioView {
   return "home";
 }
 
+let currentTransition: ViewTransition | undefined;
+
+// Capture the outgoing page once. The live Agent canvas remains interactive
+// while strips spread outwards from the actual titlebar button.
+function transitionAgent(open: boolean, change: () => void) {
+  const root = document.documentElement;
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  if (!document.startViewTransition || motion.matches || document.hidden) return change();
+  const button = () => document.querySelector(".studio-agent-link:not([hidden])")?.getBoundingClientRect();
+  let anchor = button();
+  root.dataset.agentTransition = open ? "open" : "close";
+  const transition = document.startViewTransition(() => {
+    flushSync(change);
+    if (!open) anchor = button();
+  });
+  currentTransition = transition;
+  const skip = () => transition.skipTransition();
+  motion.addEventListener("change", skip);
+  window.addEventListener("resize", skip);
+  // A skipped transition still performs the route change.
+  void transition.ready.then(() => {
+    if (!anchor || motion.matches) return skip();
+    const { left, width, top, bottom } = anchor;
+    const columns = innerWidth < 680 ? 6 : 10;
+    const origin = (left + width / 2) / innerWidth;
+    const ease = (x: number) => 1 - (1 - Math.min(1, Math.max(0, x))) ** 2.85;
+    const frames = Array.from({ length: 43 }, (_, i) => {
+      const time = .69 * (open ? i / 42 : (1 - i / 42) ** 1.25);
+      const spread = ease(time / .305);
+      const x = (j: number) => (left + width * j / columns) * (1 - spread) + innerWidth * j / columns * spread;
+      const y = top * (1 - ease(time / .24));
+      const points = [`${x(0)}px ${y}px`];
+      for (let j = 0; j < columns; j++) {
+        const offset = Math.abs((j + .5) / columns - origin);
+        const edge = bottom + (innerHeight - bottom) * ease((time - .043 - .29 * offset) / .38);
+        points.push(`${x(j)}px ${edge}px`, `${x(j + 1)}px ${edge}px`);
+      }
+      points.push(`${x(columns)}px ${y}px`);
+      return { clipPath: `polygon(${points.join(",")})` };
+    });
+    root.animate(frames, {
+      duration: open ? 690 : 610, fill: "both",
+      pseudoElement: open ? "::view-transition-new(root)" : "::view-transition-old(root)",
+    });
+  }, (error: unknown) => {
+    if (!(error instanceof DOMException && error.name === "AbortError")) console.warn(error);
+  });
+  void transition.finished.finally(() => {
+    motion.removeEventListener("change", skip);
+    window.removeEventListener("resize", skip);
+    if (currentTransition === transition) {
+      currentTransition = undefined;
+      delete root.dataset.agentTransition;
+    }
+  });
+}
+
 export function useStudioRoute() {
   // A normal launch starts at welcome. Explicit library links reopen directly.
   const [view, display] = useState<StudioView>(() =>
     history.state?.fromWelcome && viewFromHash() === "library" ? "home" : viewFromHash(),
   );
   const beforeLeave = useRef<(() => Promise<boolean>) | null>(null);
-  const navigate = useCallback(async (next: StudioView) => {
+  const navigate = useCallback(async (next: StudioView, animateAgent = false) => {
     if (next !== "agent" && beforeLeave.current && !await beforeLeave.current()) {
       history.replaceState(null, "", "#/agent");
       return;
@@ -112,7 +170,8 @@ export function useStudioRoute() {
       const fromWelcome = next === "library" && viewFromHash() === "home";
       history.pushState({ fromWelcome }, "", url);
     }
-    display(next);
+    if (animateAgent) transitionAgent(next === "agent", () => display(next));
+    else display(next);
   }, []);
   useEffect(() => {
     if (history.state?.fromWelcome && viewFromHash() === "library") {

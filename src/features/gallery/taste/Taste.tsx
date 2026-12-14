@@ -6,7 +6,14 @@ import { axes, Sample } from "./samples";
 import { answer, count, current, newSession, parseSession, result, type Session } from "./session";
 import "./taste.css";
 
-type Profile = { completed: Session | null; pending: Session | null };
+export const stylePresets = [
+  { id: "swiss", name: "瑞士排版", art: 4, instruction: "用清晰的网格、左对齐和字号对比建立层次，强调色只标记重点。" },
+  { id: "minimal", name: "极简留白", art: 5, instruction: "精简装饰，增加呼吸空间，让内容和主要操作一眼可见。" },
+  { id: "glass", name: "柔光玻璃", art: 6, instruction: "用半透明材质、柔和高光和背景模糊区分层次，保持文字清晰。" },
+  { id: "pixel", name: "像素艺术", art: 7, instruction: "用统一的像素网格、有限色板和清晰阶梯边缘表现图形与动效。" },
+] as const;
+export type StyleId = typeof stylePresets[number]["id"];
+type Profile = { completed: Session | null; pending: Session | null; styles?: StyleId[] };
 const empty: Profile = { completed: null, pending: null };
 
 function restore(text: string): Profile {
@@ -15,7 +22,8 @@ function restore(text: string): Profile {
   const pending = parseSession(record.pending);
   if ((record.completed !== null && (!completed || current(completed))) ||
       (record.pending !== null && (!pending || !current(pending)))) throw Error("审美记录格式无效");
-  return { completed, pending };
+  const styles = stylePresets.filter(s => Array.isArray(record.styles) && record.styles.includes(s.id)).map(s => s.id);
+  return { completed, pending, styles };
 }
 
 function preferences(session: Session) {
@@ -43,14 +51,18 @@ export function useTaste() {
   }, []);
 
   async function save(next: Profile) {
-    if (lock.current) return;
+    if (lock.current) return false;
     lock.current = true;
     setSaving(true);
     try {
-      await setting("taste", JSON.stringify(next));
-      setProfile(next);
+      const styles = next.styles ?? profile?.styles;
+      const saved = { ...next, styles: styles?.length ? styles : undefined };
+      await setting("taste", JSON.stringify(saved));
+      setProfile(saved);
+      return true;
     } catch (error) {
       reportFailure("保存失败", String(error));
+      return false;
     } finally {
       lock.current = false;
       setSaving(false);
@@ -59,7 +71,9 @@ export function useTaste() {
 
   const summary = profile?.completed && preferences(profile.completed).join("、");
   return {
-    profile, saving, save, invite, dismiss: () => setInvite(false),
+    profile, saving, save, invite,
+    styles: stylePresets.filter(s => profile?.styles?.includes(s.id)),
+    dismiss: () => setInvite(false),
     hint: summary ? "审美倾向（当前要求和手动偏好优先）：" + summary : "",
   };
 }
