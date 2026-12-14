@@ -1,11 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use std::{
-    collections::HashMap,
-    fs,
-    path::PathBuf,
-    sync::{Arc, RwLock},
-};
+use std::sync::Arc;
 
 use tauri::{webview::Color, Manager, State, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
@@ -23,8 +18,6 @@ mod windows_preview;
 struct Studio {
     catalog: catalog::CatalogState,
     previews: Arc<asset_preview::PreviewServer>,
-    names_file: RwLock<Option<PathBuf>>,
-    custom_names: RwLock<HashMap<String, String>>,
 }
 
 fn is_gallery(window: &WebviewWindow) -> bool {
@@ -140,60 +133,6 @@ async fn load_cover(
 ) -> Result<String, asset_preview::PreviewError> {
     let grant = preview_grant(&window, &studio, &id, &version_key)?;
     studio.previews.load_cover(grant).await
-}
-
-#[tauri::command]
-fn load_custom_names(
-    window: WebviewWindow,
-    studio: State<'_, Studio>,
-) -> Result<HashMap<String, String>, String> {
-    if !is_gallery(&window) {
-        return Err("untrustedWindow".into());
-    }
-    studio
-        .custom_names
-        .read()
-        .map(|names| names.clone())
-        .map_err(|_| "unavailable".into())
-}
-
-#[tauri::command]
-fn save_custom_name(
-    window: WebviewWindow,
-    studio: State<'_, Studio>,
-    id: String,
-    name: String,
-) -> Result<HashMap<String, String>, String> {
-    if !is_gallery(&window) {
-        return Err("untrustedWindow".into());
-    }
-    if id.trim().is_empty() || id.len() > 128 {
-        return Err("invalidId".into());
-    }
-    let cleaned = name.trim();
-    if cleaned.chars().count() > 120 {
-        return Err("nameTooLong".into());
-    }
-    let snapshot = {
-        let mut names = studio
-            .custom_names
-            .write()
-            .map_err(|_| "unavailable".to_string())?;
-        if cleaned.is_empty() {
-            names.remove(&id);
-        } else {
-            names.insert(id, cleaned.to_owned());
-        }
-        names.clone()
-    };
-    if let Ok(path_guard) = studio.names_file.read() {
-        if let Some(path) = path_guard.as_ref() {
-            let serialized = serde_json::to_string_pretty(&snapshot)
-                .map_err(|_| "serializeFailed".to_string())?;
-            fs::write(path, serialized).map_err(|_| "writeFailed".to_string())?;
-        }
-    }
-    Ok(snapshot)
 }
 
 #[cfg(target_os = "windows")]
@@ -318,9 +257,7 @@ fn main() -> tauri::Result<()> {
             read_asset_details,
             read_variant_snippet,
             close_preview,
-            load_cover,
-            load_custom_names,
-            save_custom_name
+            load_cover
         ])
         .plugin(tauri_plugin_single_instance::init(|app, _, _| {
             if let Some(window) = app.get_webview_window("main") {
@@ -339,20 +276,6 @@ fn main() -> tauri::Result<()> {
             let executable = std::env::current_exe()?;
             let install_directory = executable.parent().ok_or("missing application directory")?;
             let webview_data = install_directory.join("WebView2");
-            let names_path = install_directory.join("studio-names.json");
-            {
-                let studio = app.state::<Studio>();
-                if let Ok(mut target) = studio.names_file.write() {
-                    *target = Some(names_path.clone());
-                }
-                if let Ok(raw) = fs::read_to_string(&names_path) {
-                    if let Ok(parsed) = serde_json::from_str::<HashMap<String, String>>(&raw) {
-                        if let Ok(mut names) = studio.custom_names.write() {
-                            *names = parsed;
-                        }
-                    }
-                }
-            }
 
             let window =
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))

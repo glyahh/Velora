@@ -67,10 +67,8 @@ import "./studio-library.css";
 import { captureFrame } from "./reference";
 import {
   assetErrorMessage,
-  loadCustomNames,
   preparePreview,
   readAssetDetails,
-  saveCustomName,
   usePreviewPlayback,
   type AssetRef,
   type AssetVariant,
@@ -318,7 +316,7 @@ function attachDockHover(node: HTMLElement | null) {
 export function Gallery() {
   const [category, setCategory] = useState<Category>(categories[0]);
   const store = useCatalog();
-  const { catalog, library, refresh, save } = store;
+  const { library, refresh, save } = store;
   const [panel, setPanel] = useState<"sync" | "collect" | "filters" | "search" | null>(null);
   const [trash, setTrash] = useState(false);
   const [view, setView] = useState(viewFromHash);
@@ -365,8 +363,7 @@ export function Gallery() {
   const [variantChoice, setVariantChoice] = useState<{ asset: AssetRef; id: string } | null>(null);
   const [detailsAttempt, setDetailsAttempt] = useState(0);
 
-  const [customNames, setCustomNames] = useState<Record<string, string>>({});
-  const assetsRepository = library?.repository ?? catalog.snapshot?.assetsRepository ?? null;
+  const assetsRepository = library?.repository ?? null;
   const [renamingCard, setRenamingCard] = useState<CatalogItem | null>(null);
   const renamingCardId = renamingCard?.id;
   const [cardDraftName, setCardDraftName] = useState("");
@@ -389,16 +386,6 @@ export function Gallery() {
   const cardMediaRef = useRef<HTMLDivElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const cardRenameInputRef = useRef<HTMLInputElement>(null);
-
-  useEffect(() => {
-    let active = true;
-    void loadCustomNames().then((names) => {
-      if (active) setCustomNames(names);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   useEffect(() => {
     if (!renamingCardId) return;
@@ -433,64 +420,40 @@ export function Gallery() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [homeMode, agent, handleSelectCategory]);
 
-  const getDisplayName = (item: CatalogItem) =>
-    item.revision ? item.name : (customNames[item.id] ?? item.name);
-
   const handleRenameAsset = (original: CatalogItem, nextName: string) => {
-    const { id } = original;
-    const trimmed = nextName.trim();
-    const local = library?.items.find((row) => row.id === id);
-    if (original.revision !== local?.revision) {
+    if (!library?.items.some(row => row.id === original.id && row.revision === original.revision)) {
       reportFailure("素材已更新", "请核对后再重命名");
       return;
     }
-    if (local) {
-      if (trimmed && trimmed !== local.name)
-        void save({ ...local, name: trimmed }).catch((e) => reportFailure("操作失败", e));
-      return;
+    const name = nextName.trim();
+    if (name && name !== original.name) {
+      void save({ ...original, name }).catch(handleError);
     }
-    setCustomNames((prev) => {
-      const next = { ...prev };
-      if (!trimmed) delete next[id];
-      else next[id] = trimmed;
-      return next;
-    });
-    void saveCustomName(id, trimmed)
-      .then(setCustomNames)
-      .catch(() => undefined);
   };
 
   const beginCardRename = (item: CatalogItem) => {
-    setCardDraftName(getDisplayName(item));
+    setCardDraftName(item.name);
     setRenamingCard(item);
   };
 
   const commitCardRename = () => {
     const item = renamingCard;
     if (!item) return;
-    const trimmed = cardDraftName.trim();
-    if (trimmed === item.name) {
-      handleRenameAsset(item, "");
-    } else if (trimmed !== getDisplayName(item)) {
-      handleRenameAsset(item, trimmed);
-    }
+    handleRenameAsset(item, cardDraftName);
     setRenamingCard(null);
   };
 
-  const assetsAuthorized = !!library || catalog.snapshot?.authorized === true;
-  const activeItems = useMemo(() => {
-    const items = library?.items ?? (catalog.snapshot?.items ?? []).map((x) =>
-      catalog.snapshot?.authorized ? x : { ...x, versionKey: null },
-    );
-    return items.filter((item) => item.status !== "淘汰" && !!item.trashed === trash);
-  }, [library?.items, catalog.snapshot, trash]);
+  const activeItems = useMemo(
+    () => (library?.items ?? []).filter(item => item.status !== "淘汰" && !!item.trashed === trash),
+    [library?.items, trash],
+  );
   const handleError = (e: unknown) => reportFailure("操作失败", e);
   const toggleItem = (item: CatalogItem, changes: Partial<CatalogItem>) => {
     void save({ ...item, ...changes }).catch(handleError);
   };
 
   useEffect(() => {
-    if (trash || agent || !assetsAuthorized || window.matchMedia(REDUCED_MOTION_QUERY).matches)
+    if (trash || agent || window.matchMedia(REDUCED_MOTION_QUERY).matches)
       return;
     const firstCards = activeItems
       .filter(canPreviewItem)
@@ -499,7 +462,7 @@ export function Gallery() {
     for (const { id, versionKey } of firstCards) {
       if (versionKey) void preparePreview({ id, versionKey });
     }
-  }, [activeItems, assetsAuthorized, agent, trash]);
+  }, [activeItems, agent, trash]);
 
   const categoryCounts = useMemo(() => {
     const map = new Map<string, number>();
@@ -539,9 +502,7 @@ export function Gallery() {
           return false;
         }
         if (!keyword) return true;
-        const displayName = getDisplayName(item).toLowerCase();
         return (
-          displayName.includes(keyword) ||
           item.name.toLowerCase().includes(keyword) ||
           item.kind.toLowerCase().includes(keyword) ||
           item.technology.some((t) => t.toLowerCase().includes(keyword)) ||
@@ -550,9 +511,7 @@ export function Gallery() {
       })
       .sort((a, b) => {
         if (sortMode === "name") {
-          const nameA = customNames[a.id] ?? a.name;
-          const nameB = customNames[b.id] ?? b.name;
-          return nameA.localeCompare(nameB, "zh-CN");
+          return a.name.localeCompare(b.name, "zh-CN");
         }
         if (sortMode === "rating") {
           const scoreDiff = (b.rating ?? -1) - (a.rating ?? -1);
@@ -560,7 +519,7 @@ export function Gallery() {
         }
         return compareRecentlyEdited(a, b);
       });
-  }, [categoryItems, searchQuery, techFilter, tierFilter, sortMode, customNames]);
+  }, [categoryItems, searchQuery, techFilter, tierFilter, sortMode]);
 
   useEffect(() => {
     if (filteredItems.length === 0) {
@@ -578,7 +537,7 @@ export function Gallery() {
   );
   const selectedItem = selectedIndex >= 0 ? filteredItems[selectedIndex]! : null;
 
-  const selectedVersionKey = !agent && !trash && assetsAuthorized ? selectedItem?.versionKey : null;
+  const selectedVersionKey = !agent && !trash ? selectedItem?.versionKey : null;
   const selectedAssetId = selectedItem?.id;
   useEffect(() => {
     if (homeMode || !selectedAssetId || !selectedVersionKey) return;
@@ -602,7 +561,6 @@ export function Gallery() {
 
   const details =
     selectedItem &&
-    assetsAuthorized &&
     assetDetails &&
     matchesAsset(selectedItem, assetDetails.asset)
       ? assetDetails.result
@@ -620,7 +578,6 @@ export function Gallery() {
     !trash &&
     !homeMode &&
     selectedItem &&
-    assetsAuthorized &&
     matchesAsset(selectedItem, preview.intent.asset) &&
     (preview.intent.slot === "card" ? viewMode !== "list" : !inspectorCollapsed)
       ? preview
@@ -633,7 +590,6 @@ export function Gallery() {
     !agent &&
     !trash &&
     !homeMode &&
-    assetsAuthorized &&
     viewMode !== "list"
       ? preview
       : null;
@@ -655,7 +611,6 @@ export function Gallery() {
   useLayoutEffect(() => {
     cancelHover();
   }, [
-    assetsAuthorized,
     cancelHover,
     category,
     contextMenu,
@@ -716,7 +671,6 @@ export function Gallery() {
       lightbox ||
       event.pointerType !== "mouse" ||
       event.buttons !== 0 ||
-      !assetsAuthorized ||
       viewMode === "list" ||
       contextMenu ||
       renamingCardId ||
@@ -731,22 +685,11 @@ export function Gallery() {
     const asset = { id: item.id, versionKey: item.versionKey };
     const variantId = item.id === selectedId ? (selectedVariant?.id ?? null) : null;
     const intent: PreviewIntent = { asset, slot: "hover", variantId };
-    let preparation: ReturnType<typeof preparePreview> | undefined;
     hovered.current = {
       intent,
-      prepareTimer: window.setTimeout(() => {
-        if (item.revision) reserve(intent);
-        else preparation = preparePreview(asset);
-      }, HOVER_PREPARE_MS),
-      playTimer: window.setTimeout(async () => {
-        if (item.revision) {
-          if (hovered.current?.intent === intent) play(intent);
-          return;
-        }
-        let status = await preparation;
-        if (hovered.current?.intent !== intent) return;
-        if (status === "busy") status = await preparePreview(asset);
-        if (status === "ready" && hovered.current?.intent === intent) play(intent);
+      prepareTimer: window.setTimeout(() => reserve(intent), HOVER_PREPARE_MS),
+      playTimer: window.setTimeout(() => {
+        if (hovered.current?.intent === intent) play(intent);
       }, HOVER_PLAY_MS),
     };
   };
@@ -756,7 +699,7 @@ export function Gallery() {
     slot: "card" | "workbench" = "workbench",
     variantId = item.id === selectedItem?.id ? (selectedVariant?.id ?? null) : null,
   ) => {
-    if (trash || !assetsAuthorized || !item.versionKey) return;
+    if (trash || !item.versionKey) return;
     setSelectedId(item.id);
     if (slot === "workbench" && inspectorCollapsed) setInspectorCollapsed(false);
     play({ asset: { id: item.id, versionKey: item.versionKey }, slot, variantId });
@@ -795,7 +738,7 @@ export function Gallery() {
       x: event.clientX,
       y: event.clientY,
       itemId: item.id,
-      canPreview: assetsAuthorized && canPreviewItem(item),
+      canPreview: canPreviewItem(item),
       isPreviewing: Boolean(visiblePreview && matchesAsset(item, visiblePreview.intent.asset)),
     });
   };
@@ -950,11 +893,10 @@ export function Gallery() {
   const workbench = (
     <PreviewWorkbench
       item={selectedItem}
-      displayName={selectedItem ? getDisplayName(selectedItem) : ""}
-      hasCustomName={!!selectedItem && !selectedItem.revision && !!customNames[selectedItem.id]}
+      displayName={selectedItem ? selectedItem.name : ""}
       assetsRepository={assetsRepository}
       itemIndex={Math.max(0, selectedIndex)}
-      canPreview={!trash && assetsAuthorized && !!selectedItem && canPreviewItem(selectedItem)}
+      canPreview={!trash && !!selectedItem && canPreviewItem(selectedItem)}
       preview={workbenchPreview}
       variants={variants}
       selectedVariant={selectedVariant}
@@ -988,8 +930,6 @@ export function Gallery() {
           if (agent) location.hash = "/library";
           else edit();
         }}
-        canRefresh={catalog.kind !== "local" && !library}
-        refreshing={catalog.kind === "loading"}
         onToggleSidebar={() => {
           if (homeMode) handleSelectCategory(categories[0]);
           nav.setPinned(homeMode || !nav.pin);
@@ -1008,7 +948,6 @@ export function Gallery() {
           setTrash(false);
           setView("home");
         }}
-        onRefresh={refresh}
       />
   );
   return (
@@ -1018,7 +957,7 @@ export function Gallery() {
       {agent ? (
         <AgentPage
           titlebar={titlebar}
-          items={(library?.items ?? activeItems).filter((i) => !i.trashed)}
+          items={(library?.items ?? []).filter((i) => !i.trashed)}
           beforeLeave={beforeLeave}
           input={agentInput}
           save={save}
@@ -1091,9 +1030,9 @@ export function Gallery() {
                   ))}
                 </nav>
 
-                {catalog.kind === "local" && !library && (
+                {!isTauri() && (
                   <div className="studio-sidebar-footer">
-                    <div className="studio-cloud-status" role="status" data-state={catalog.kind}>
+                    <div className="studio-cloud-status" role="status" data-state="local">
                       <CloudOff size={14} aria-hidden="true" />
                       <span>未连接云端</span>
                     </div>
@@ -1271,7 +1210,9 @@ export function Gallery() {
                 <div className="gallery-scroll">
                   {filteredItems.length === 0 ? (
                     <section className="paper-empty">
-                      {catalog.kind === "loading" && !catalog.snapshot && !library ? (
+                      {!library && store.hasError ? (
+                        <button type="button" className="studio-btn-outline" onClick={refresh}>重试读取</button>
+                      ) : isTauri() && !library ? (
                         <span role="status">加载中…</span>
                       ) : (
                         <button
@@ -1307,7 +1248,7 @@ export function Gallery() {
                     >
                       {filteredItems.map((item, idx) => {
                         const selected = item.id === selectedId;
-                        const displayName = getDisplayName(item);
+                        const displayName = item.name;
                         const isRenaming = renamingCardId === item.id;
                         const playing =
                           selected && cardPreview
@@ -1365,7 +1306,7 @@ export function Gallery() {
                                       item={item}
                                       displayName={displayName}
                                       index={idx}
-                                      canLoad={assetsAuthorized}
+                                      canLoad={!!library}
                                     />
                                   )}
                                   {playing && <CardPreview preview={playing} title={displayName} />}
@@ -1440,7 +1381,6 @@ export function Gallery() {
                                     ) : (
                                       <>
                                         {viewMode !== "list" &&
-                                          assetsAuthorized &&
                                           canPreviewItem(item) && (
                                             <button
                                               aria-label={manualPlaying ? "停止" : "试用"}
@@ -1516,7 +1456,7 @@ export function Gallery() {
                   onCancel={exitPreview}
                 >
                   <div className="detail-actions">
-                    <strong>{selectedItem && getDisplayName(selectedItem)}</strong>
+                    <strong>{selectedItem && selectedItem.name}</strong>
                     {selectedItem?.revision && (
                       <button
                         title="微调组件"
@@ -1647,7 +1587,7 @@ export function Gallery() {
             void copyText(
               buildAgentInstruction(
                 target,
-                getDisplayName(target),
+                target.name,
                 assetsRepository,
                 target.id === selectedItem?.id ? selectedVariant : undefined,
               ),

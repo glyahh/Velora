@@ -30,8 +30,6 @@ fn main() {
         "read_variant_snippet",
         "close_preview",
         "load_cover",
-        "load_custom_names",
-        "save_custom_name",
     ]);
     let attributes = tauri_build::Attributes::new().app_manifest(manifest);
     tauri_build::try_build(attributes).expect("failed to build the Tauri application");

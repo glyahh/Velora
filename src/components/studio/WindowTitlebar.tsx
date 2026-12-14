@@ -33,12 +33,9 @@ interface WindowTitlebarProps {
   syncPhase: SyncView["phase"];
   inspectorCollapsed: boolean;
   homeMode: boolean;
-  canRefresh: boolean;
-  refreshing: boolean;
   onToggleSidebar: () => void;
   onToggleInspector: () => void;
   onToggleHome: () => void;
-  onRefresh: () => void;
 }
 
 const ICON_SPRING = {
@@ -63,12 +60,9 @@ export function WindowTitlebar({
   syncPhase,
   inspectorCollapsed,
   homeMode,
-  canRefresh,
-  refreshing,
   onToggleSidebar,
   onToggleInspector,
   onToggleHome,
-  onRefresh,
 }: WindowTitlebarProps) {
   const syncing = syncPhase === "checking" || syncPhase === "running";
   const SyncIcon = {
@@ -202,26 +196,6 @@ export function WindowTitlebar({
         <button hidden={agent} className="studio-agent-link" onClick={onAgent}>
           <WandSparkles size={15} />Agent
         </button>
-        {canRefresh && !agent && (
-          <motion.button
-            type="button"
-            className="titlebar-tool-btn"
-            whileHover={{ scale: 1.08 }}
-            whileTap={{ scale: 0.9 }}
-            transition={ICON_SPRING}
-            onClick={onRefresh}
-            disabled={refreshing}
-            aria-label="刷新"
-            title="刷新"
-          >
-            <RefreshCw
-              size={14}
-              strokeWidth={1.65}
-              aria-hidden="true"
-              className={cn(refreshing && "animate-spin")}
-            />
-          </motion.button>
-        )}
         <motion.button
           type="button"
           className="titlebar-tool-btn"

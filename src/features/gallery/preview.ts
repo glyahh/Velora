@@ -42,7 +42,6 @@ const messages = new Map<unknown, string>([
 
 const coverCache = new Map<string, string>();
 const coverInFlight = new Map<string, Promise<string | null>>();
-const LOCAL_NAMES_KEY = "pds.customNames.v1";
 
 export function assetErrorMessage(error: unknown) {
   return messages.get(error) ?? "无法加载素材";
@@ -203,37 +202,4 @@ export function loadCover(id: string, versionKey: string): Promise<string | null
 
   coverInFlight.set(versionKey, request);
   return request;
-}
-
-export async function loadCustomNames(): Promise<Record<string, string>> {
-  if (isTauri()) {
-    try {
-      return await invoke<Record<string, string>>("load_custom_names");
-    } catch {
-      return {};
-    }
-  }
-  try {
-    const raw = window.localStorage.getItem(LOCAL_NAMES_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, string>) : {};
-  } catch {
-    return {};
-  }
-}
-
-export async function saveCustomName(id: string, name: string): Promise<Record<string, string>> {
-  if (isTauri()) {
-    return invoke<Record<string, string>>("save_custom_name", { id, name });
-  }
-  const current = await loadCustomNames();
-  const next = { ...current };
-  const cleaned = name.trim();
-  if (!cleaned) delete next[id];
-  else next[id] = cleaned;
-  try {
-    window.localStorage.setItem(LOCAL_NAMES_KEY, JSON.stringify(next));
-  } catch {
-    // ignore storage errors in browser mode
-  }
-  return next;
 }
