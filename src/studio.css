@@ -209,8 +209,11 @@ select:focus {
 
 .win-controls {
   display: flex;
+  align-self: flex-start;
   align-items: stretch;
-  height: 100%;
+  /* Anchor the hit area at the top and center each glyph within it. */
+  --caption-height: 38px;
+  height: var(--caption-height);
   margin-left: 6px;
 }
 
@@ -220,6 +223,7 @@ select:focus {
   justify-content: center;
   width: 46px;
   height: 100%;
+  padding-block: 0;
   color: var(--studio-ink);
   transition:
     background-color 110ms ease,
