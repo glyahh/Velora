@@ -6,7 +6,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
+        Arc, Mutex, MutexGuard,
     },
     time::Instant,
 };
@@ -264,14 +264,17 @@ impl CatalogState {
         self.read_with(CatalogScope::current)
     }
 
+    fn lock_memory(&self) -> Result<MutexGuard<'_, CatalogMemory>, CatalogError> {
+        self.memory
+            .lock()
+            .map_err(|_| CatalogError::IncompleteResponse)
+    }
+
     fn read_with(
         &self,
         current_scope: impl FnOnce() -> Option<CatalogScope>,
     ) -> Result<Option<CatalogSnapshot>, CatalogError> {
-        let mut memory = self
-            .memory
-            .lock()
-            .map_err(|_| CatalogError::IncompleteResponse)?;
+        let mut memory = self.lock_memory()?;
         memory.use_scope(current_scope());
         if !memory.checked_cache {
             memory.checked_cache = true;
@@ -297,7 +300,7 @@ impl CatalogState {
         id: &str,
         version_key: Option<&str>,
     ) -> Option<AuthorizedAsset> {
-        let mut memory = self.memory.lock().ok()?;
+        let mut memory = self.lock_memory().ok()?;
         memory.use_scope(current_scope());
         let grant = memory.grants.get(id)?;
         version_key
@@ -322,10 +325,7 @@ impl CatalogState {
     {
         loop {
             let (generation, mut result) = {
-                let mut memory = self
-                    .memory
-                    .lock()
-                    .map_err(|_| CatalogError::IncompleteResponse)?;
+                let mut memory = self.lock_memory()?;
                 memory.use_scope(current_scope());
                 let Some(scope) = memory.scope.clone() else {
                     self.diagnose(Instant::now(), "Configuration", "MissingConfig");
@@ -362,10 +362,7 @@ impl CatalogState {
                 .wait_for(Option::is_some)
                 .await
                 .map_err(|_| CatalogError::IncompleteResponse)?;
-            let mut memory = self
-                .memory
-                .lock()
-                .map_err(|_| CatalogError::IncompleteResponse)?;
+            let mut memory = self.lock_memory()?;
             memory.use_scope(current_scope());
             if memory.generation == generation {
                 return reply
@@ -385,10 +382,7 @@ impl CatalogState {
         started: Instant,
         reply: notion::SyncResult,
     ) -> RefreshResult {
-        let mut memory = self
-            .memory
-            .lock()
-            .map_err(|_| CatalogError::IncompleteResponse)?;
+        let mut memory = self.lock_memory()?;
         memory.flight = None;
         memory.use_scope(current_scope());
         if memory.generation != generation {

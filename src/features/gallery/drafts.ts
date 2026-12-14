@@ -50,12 +50,11 @@ function unwrapDraft(text: string | null): Draft {
   return { ...blank(), ...obj, versions, turns };
 }
 
-// Serialize writes across Agent unmounts. Keep a rejected task visible to its caller.
-let pendingSave = Promise.resolve();
+let saveQueue = Promise.resolve();
 function enqueue(write: () => Promise<void>) {
-  const task = pendingSave.then(write);
-  pendingSave = task.catch(error => reportFailure("保存失败", error));
-  return task;
+  const result = saveQueue.then(write);
+  saveQueue = result.catch(error => reportFailure("保存失败", error));
+  return result;
 }
 
 export function savePreference(key: "agent" | "composer", value: string) {
@@ -63,7 +62,7 @@ export function savePreference(key: "agent" | "composer", value: string) {
 }
 
 export async function readDeck() {
-  await pendingSave;
+  await saveQueue;
   const [keys, brief] = await Promise.all([readSetting("deck"), readSetting("composer")]);
   const ids: DraftSlot[] = JSON.parse(keys || "[]");
   const results = await Promise.allSettled((["draft", ...ids] as DraftSlot[]).map(async key => {
@@ -108,13 +107,12 @@ export function useDraftStorage(
       if (unsaved.current === write) unsaved.current = null;
       return !unsaved.current;
     } catch {
-      // Each queued write reports its own error. Keep the edit available for retry.
       return false;
     }
   }
   async function flush() {
     clearTimeout(timer.current);
-    await pendingSave;
+    await saveQueue;
     if (await writeLatest()) return true;
     reportFailure("保存失败", "草稿尚未保存，暂未离开");
     return false;

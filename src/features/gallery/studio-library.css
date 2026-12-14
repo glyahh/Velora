@@ -168,7 +168,6 @@
   align-items: center;
   gap: 15px;
 }
-/* Keep the grid stationary when the category switcher gives way to the peek sidebar. */
 .side-overlay ~ .studio-gallery .library-mast {
   padding-top: 28px;
   min-height: 63px;
@@ -683,7 +682,6 @@
   overflow-y: auto;
   overflow-wrap: anywhere;
 }
-.library-muted,
 .tool-row span {
   font-size: 12px;
   color: var(--muted);

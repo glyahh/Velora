@@ -58,8 +58,6 @@ attribute vec2 aPosition;
 void main() { gl_Position = vec4(aPosition, 0.0, 1.0); }
 `;
 
-// Original procedural-light implementation informed by the observed reference.
-// No Framer runtime, copied Framer module, texture, video or 3D library is used.
 const FRAGMENT = `
 precision highp float;
 uniform vec2 uSize;
@@ -85,8 +83,6 @@ void main() {
   mat2 yaw = turn(.36*sin(uTime*.19));
   mat2 roll = turn(uTime*.115);
 
-  // Project sixteen independently moving shafts from a tilted aperture.
-  // Each shaft widens away from the origin and changes focus over time.
   for (int i=0; i<16; i++) {
     float id = float(i);
     float seed = hash(id+3.0);
@@ -181,7 +177,6 @@ export function AgencyPrismLight({
       gl.uniform3fv(uniforms.uLime, rgb(c.color, "#b85648"));
       gl.uniform3fv(uniforms.uLight, rgb(c.lightColor, "#fff7ea"));
       gl.drawArrays(gl.TRIANGLES, 0, 3);
-      // Read-only diagnostics also make reduced-motion/mobile playback verifiable.
       element.dataset.frame = String(++drawnFrames);
       element.dataset.time = elapsed.toFixed(3);
     };
@@ -209,8 +204,6 @@ export function AgencyPrismLight({
     const resize = () => {
       const { width, height } = element.getBoundingClientRect();
       if (width <= 0 || height <= 0) return;
-      // Keep the same shader on phones, with a smaller backing buffer instead
-      // of disabling animation because a device has a high pixel ratio.
       const settings = quality === "low" ? { dpr: 1, pixels: 700000 }
         : quality === "high" ? { dpr: 2, pixels: 2000000 }
           : mobile.matches ? { dpr: 1.25, pixels: 700000 } : { dpr: 1.5, pixels: 1200000 };

@@ -3,7 +3,6 @@
 :root {
   color-scheme: light;
 
-  /* Swiss Style × Creative Studio Design Tokens */
   --studio-bg: #f7f6f2;
   --studio-sidebar-bg: #f1efe9;
   --studio-surface: #ffffff;
@@ -143,7 +142,6 @@ select:focus {
   background: rgba(23, 22, 21, 0.26);
 }
 
-/* Application Shell */
 .studio-shell {
   display: grid;
   grid-template-rows: 36px minmax(0, 1fr);
@@ -153,7 +151,6 @@ select:focus {
   overflow: hidden;
 }
 
-/* Transparent Seamless Windows Native Titlebar */
 .studio-titlebar {
   display: flex;
   align-items: center;
@@ -211,7 +208,6 @@ select:focus {
   display: flex;
   align-self: flex-start;
   align-items: stretch;
-  /* Anchor the hit area at the top and center each glyph within it. */
   --caption-height: 38px;
   height: var(--caption-height);
   margin-left: 6px;
@@ -248,7 +244,6 @@ select:focus {
   color: #ffffff;
 }
 
-/* Primary Buttons */
 .studio-btn-primary,
 .studio-btn-outline,
 .studio-btn-ghost {
@@ -305,7 +300,6 @@ select:focus {
   background: var(--studio-surface-subtle);
 }
 
-/* Three-Pane Creative Studio Layout */
 .studio-workspace {
   display: grid;
   height: 100%;
@@ -313,7 +307,6 @@ select:focus {
   overflow: hidden;
 }
 
-/* Left Sidebar */
 .studio-sidebar {
   display: flex;
   flex-direction: column;
@@ -332,29 +325,6 @@ select:focus {
   border-right: 0;
   opacity: 0;
   pointer-events: none;
-}
-
-.studio-brand {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 8px;
-  width: 100%;
-  padding: 0 6px 22px;
-  text-align: left;
-}
-
-.studio-brand-title {
-  font-size: 21px;
-  font-weight: 700;
-  line-height: 1.08;
-  letter-spacing: -0.035em;
-  color: var(--studio-ink);
-  transition: color var(--dur-fast) var(--ease-swiss);
-}
-
-.studio-brand:hover .studio-brand-title {
-  color: var(--studio-accent);
 }
 
 .studio-nav {
@@ -458,13 +428,6 @@ select:focus {
   flex: none;
 }
 
-.studio-last-sync {
-  margin: 0 8px 4px;
-  font-size: 11px;
-  color: var(--studio-ink-secondary);
-}
-
-/* Center Editorial Gallery */
 .studio-gallery {
   display: flex;
   flex-direction: column;
@@ -573,30 +536,6 @@ select:focus {
   box-shadow: 0 1px 2px rgba(23, 22, 21, 0.08);
 }
 
-.gallery-heading-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 4px 28px 12px;
-}
-
-.gallery-heading-main {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-  min-width: 0;
-}
-
-.gallery-heading-row h1 {
-  margin: 0;
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: -0.03em;
-  line-height: 1.15;
-  color: var(--studio-ink);
-}
-
 .gallery-filters {
   display: flex;
   align-items: center;
@@ -613,7 +552,6 @@ select:focus {
   gap: 8px;
 }
 
-/* Custom Native-Style Dropdown (Replaces Web <select>) */
 .studio-dropdown {
   position: relative;
   display: inline-flex;
@@ -725,7 +663,6 @@ select:focus {
   color: var(--studio-accent);
 }
 
-/* Native Context Menu */
 .studio-context-menu {
   position: fixed;
   z-index: 60;
@@ -757,7 +694,6 @@ select:focus {
   background: var(--studio-surface-subtle);
 }
 
-/* Gallery Scrollable Area */
 .gallery-scroll {
   flex: 1;
   min-height: 0;
@@ -767,7 +703,6 @@ select:focus {
   flex-direction: column;
 }
 
-/* Asset Grid */
 .asset-grid {
   list-style: none;
   margin: 0;
@@ -848,23 +783,6 @@ select:focus {
   inset: 0;
   background: var(--studio-surface-subtle);
   pointer-events: none;
-}
-
-.asset-card-try {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 6px;
-  border: 1px solid var(--studio-border);
-  border-radius: var(--radius-xs);
-  color: var(--studio-ink-secondary);
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.asset-card-try:hover {
-  color: var(--studio-accent);
-  border-color: var(--studio-accent);
 }
 
 .asset-real-cover {
@@ -959,38 +877,6 @@ select:focus {
   flex: none;
 }
 
-.asset-card-icon-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  border-radius: var(--radius-xs);
-  color: var(--studio-ink-muted);
-  opacity: 0;
-  transition:
-    opacity var(--dur-fast) var(--ease-swiss),
-    background-color var(--dur-fast) var(--ease-swiss),
-    color var(--dur-fast) var(--ease-swiss);
-}
-
-.asset-card:hover .asset-card-icon-btn,
-.asset-card.is-selected .asset-card-icon-btn,
-.asset-card-icon-btn:focus-visible {
-  opacity: 1;
-}
-
-.asset-card-icon-btn:hover {
-  background: var(--studio-surface-subtle);
-  color: var(--studio-ink);
-}
-
-.asset-fav-star {
-  color: var(--studio-accent);
-  fill: var(--studio-accent);
-}
-
-/* Swiss Editorial Specimen Covers (Fallback when no cover.webp) */
 .specimen-cover {
   position: relative;
   width: 100%;
@@ -1284,7 +1170,6 @@ select:focus {
   letter-spacing: -0.05em;
 }
 
-/* Resizer Handle */
 .studio-resizer {
   position: relative;
   width: 1px;
@@ -1303,7 +1188,6 @@ select:focus {
   background: var(--studio-accent);
 }
 
-/* Right Preview Workbench */
 .workbench {
   display: flex;
   flex-direction: column;
@@ -1517,7 +1401,6 @@ select:focus {
   border-inline: 1px solid var(--studio-border);
 }
 
-/* Workbench Body */
 .workbench-body {
   display: flex;
   flex-direction: column;
@@ -1815,7 +1698,6 @@ select:focus {
   color: var(--studio-accent-hover);
 }
 
-/* Fullscreen Preview Modal */
 .workbench-stage.fullscreen-overlay {
   position: fixed;
   inset: 36px 0 0 0;
@@ -1858,7 +1740,6 @@ select:focus {
   display: flex;
 }
 
-/* Full-Viewport Welcome Page (GlyphBackground × Swiss Grid) */
 .studio-home {
   position: relative;
   width: 100%;

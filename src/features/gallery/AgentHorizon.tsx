@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from "react";
 import fragment from "./horizon.frag?raw";
 import "./horizon.css";
 
+export const horizonIntroMs = 1720;
 export const entranceMs = 1795;
 
 async function createRenderer(canvas: HTMLCanvasElement) {
@@ -54,7 +55,6 @@ async function createRenderer(canvas: HTMLCanvasElement) {
   };
 }
 
-// Keep one context per window. Nothing is painted while the canvas is detached.
 let horizon: { canvas: HTMLCanvasElement; ready: ReturnType<typeof createRenderer> } | undefined;
 function prepare() {
   if (!horizon) {
@@ -91,18 +91,18 @@ export function AgentHorizon({ entering, arriving }: { entering: boolean; arrivi
       : prepare();
     host.append(surface);
     let renderer: Awaited<ReturnType<typeof createRenderer>>;
-    let frame = 0, last = 0, time = 1.72, hover = 0, target = 0;
+    let frame = 0, last = 0, time = horizonIntroMs / 1000, hover = 0, target = 0;
     let alive = true;
     function paint(now: number) {
       if (!renderer || document.hidden || motion.matches) return;
       const progress = departure.current ? Math.max(0, now - departure.current) / entranceMs : 0;
       if (progress > .7) return;
       const dt = now - last;
-      if (start.current !== null && (progress || now - start.current >= 1720)) {
-        start.current = null;
-        time = 1.72;
+      if (start.current !== null) {
+        const elapsed = Math.max(0, now - start.current);
+        if (progress || elapsed >= horizonIntroMs) start.current = null;
+        time = (start.current === null ? horizonIntroMs : elapsed) / 1000;
       }
-      if (start.current !== null) time = Math.max(0, (now - start.current) / 1000);
       if (start.current !== null || progress || dt >= 1000 / 24 || !last) {
         if (!progress && start.current === null) {
           time += Math.min(.08, dt / 1000);
@@ -116,14 +116,12 @@ export function AgentHorizon({ entering, arriving }: { entering: boolean; arrivi
       frame = requestAnimationFrame(paint);
     }
     function initialize() {
-      if (motion.matches || document.hidden) return;
-      if (!renderer) return;
+      if (!renderer || document.hidden || motion.matches) return;
       const { clientWidth, clientHeight } = surface;
-      if (clientWidth && clientHeight) {
-        renderer.resize(clientWidth, clientHeight);
-        last = 0;
-        paint(performance.now());
-      }
+      if (!clientWidth || !clientHeight) return;
+      renderer.resize(clientWidth, clientHeight);
+      last = 0;
+      paint(performance.now());
     }
     function update() {
       cancelAnimationFrame(frame);

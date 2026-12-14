@@ -4,7 +4,6 @@ import { createRoot } from "react-dom/client";
 import { Gallery } from "./features/gallery/Gallery";
 import "./studio.css";
 
-// Suppress browser chrome affordances so the desktop window feels native.
 window.addEventListener("contextmenu", (event) => {
   const target = event.target as HTMLElement | null;
   if (target?.closest("input, textarea, [data-allow-context='true']")) return;

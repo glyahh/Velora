@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { AgentTurn } from "./AgentConversation";
 import { packHtml } from "./packages";
+import { openDraftPreview, releasePreview } from "./preview";
 
 export type NativeSettings = {
   endpoint: string;
@@ -27,16 +28,16 @@ class CandidateError extends Error {}
 export function recentContext(turns: AgentTurn[], scope: string, version?: number) {
   if (!scope) return "";
   const context: string[] = [];
-  // Walk the selected version's ancestry. A fork must never inherit its sibling's edits.
+  let ancestorVersion = version;
   for (let i = turns.length - 1; i >= 0 && context.length < 3; i--) {
     const turn = turns[i];
     if (turn.input?.nativeScope !== scope) continue;
     const result = turn.result;
     let reply: string;
-    if (result.state === "answered" && turn.input.version === version) reply = result.answer;
-    else if (result.state === "ready" && result.number === version) {
+    if (result.state === "answered" && turn.input.version === ancestorVersion) reply = result.answer;
+    else if (result.state === "ready" && result.number === ancestorVersion) {
       reply = result.summary;
-      version = turn.input.version;
+      ancestorVersion = turn.input.version;
     } else continue;
     const notes = turn.input.annotations?.map(note => note.text) ?? [];
     const request = [turn.brief, ...notes].join(" ").slice(0, 350);
@@ -45,7 +46,6 @@ export function recentContext(turns: AgentTurn[], scope: string, version?: numbe
   return context.join("\n");
 }
 
-// Runs in the offline preview sandbox. Only a fixed result code crosses back.
 function inspectCandidate(token: string) {
   let fault = false;
   const fail = () => { fault = true; };
@@ -119,11 +119,11 @@ async function validate(html: string, signal: AbortSignal) {
   const files = await packHtml("<!doctype html>" + doc.documentElement.outerHTML)
     .catch(() => { throw new CandidateError(issues.offline); });
   signal.throwIfAborted();
-  const ticket = await invoke<{session: string; url: string}>("preview_draft", { files });
+  const ticket = await openDraftPreview(files);
   try {
     for (const width of [1120, 375]) await inspectSize(ticket.url, token, width, signal);
   } finally {
-    await invoke("close_preview", { session: ticket.session }).catch(() => undefined);
+    await releasePreview(ticket);
   }
 }
 

@@ -135,7 +135,6 @@ export function result(session: Session): SessionResult {
   let decisive = 0;
   if (count(session) < CALIBRATION_COUNT) return { preferences, predicted, correct, decisive };
 
-  // The calibration prefix is fixed at the start of the holdout phase.
   const votes = Array<number>(AXIS_COUNT).fill(0);
   for (let index = 0; index < CALIBRATION_COUNT; index++) {
     const trial = session.trials[index];
@@ -143,7 +142,6 @@ export function result(session: Session): SessionResult {
     if (positive !== undefined) votes[trial.axis] += positive ? 1 : -1;
   }
 
-  // Two agreeing choices and no opposing choice are required across three scenes.
   const predictions = new Map<number, boolean>();
   for (const [axis, vote] of votes.entries()) {
     if (Math.abs(vote) < 2) continue;

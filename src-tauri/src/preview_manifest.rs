@@ -65,7 +65,10 @@ pub fn decode(body: &[u8]) -> Result<PreviewManifest, serde_json::Error> {
     let mut bytes = 0usize;
     for file in &manifest.files {
         if !file.has_valid_integrity()
-            || !path_is_local(&file.path)
+            || !file
+                .path
+                .strip_prefix("preview/")
+                .is_some_and(valid_preview_path)
             || !seen.insert(file.path.as_str())
         {
             return Err(serde::de::Error::custom("invalid preview resource"));
@@ -76,7 +79,8 @@ pub fn decode(body: &[u8]) -> Result<PreviewManifest, serde_json::Error> {
             .ok_or_else(|| serde::de::Error::custom("preview exceeds memory budget"))?;
     }
     if let Some(cover) = &manifest.cover {
-        if !cover_path_is_local(cover) {
+        let relative = cover.strip_prefix("preview/").unwrap_or(cover);
+        if !valid_preview_path(relative) {
             return Err(serde::de::Error::custom("invalid preview cover"));
         }
     }
@@ -111,25 +115,17 @@ fn variant_id_is_valid(id: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
 }
 
-fn cover_path_is_local(path: &str) -> bool {
-    let relative = path.strip_prefix("preview/").unwrap_or(path);
-    relative.len() <= 240
-        && !relative.is_empty()
-        && relative.split('/').all(|segment| {
-            !segment.is_empty()
-                && !segment.starts_with('.')
-                && segment
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
-        })
+fn valid_preview_path(relative: &str) -> bool {
+    valid_path(relative, 240)
 }
 
-fn path_is_local(path: &str) -> bool {
-    let Some(relative) = path.strip_prefix("preview/") else {
-        return false;
-    };
-    relative.len() <= 240
-        && relative.split('/').all(|segment| {
+pub fn valid_member(path: &str) -> bool {
+    valid_path(path, 255)
+}
+
+fn valid_path(path: &str, max_bytes: usize) -> bool {
+    path.len() <= max_bytes
+        && path.split('/').all(|segment| {
             !segment.is_empty()
                 && !segment.starts_with('.')
                 && segment

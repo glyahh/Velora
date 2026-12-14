@@ -3,28 +3,23 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
-export interface SelectOption {
-  value: string;
-  label: string;
-}
-
-interface StudioSelectProps {
-  value: string;
-  options: SelectOption[];
+interface StudioSelectProps<T extends string> {
+  value: T;
+  options: readonly { value: T; label: string }[];
   ariaLabel: string;
   variant?: "bordered" | "plain";
   align?: "left" | "right";
-  onChange: (value: string) => void;
+  onChange: (value: T) => void;
 }
 
-export function StudioSelect({
+export function StudioSelect<T extends string>({
   value,
   options,
   ariaLabel,
   variant = "bordered",
   align = "left",
   onChange,
-}: StudioSelectProps) {
+}: StudioSelectProps<T>) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
 

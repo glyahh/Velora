@@ -1,8 +1,8 @@
 import { reportFailure } from "@/components/studio/FailureNotice";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { invoke, isTauri } from "@tauri-apps/api/core";
+import { invoke } from "@tauri-apps/api/core";
 import { blank, newSlot, readDeck, savePreference, useDraftStorage, type Draft, type Version } from "./drafts";
-import { listen } from "@tauri-apps/api/event";
+import { useGeneration } from "./generation";
 import {
   Archive,
   ArrowUp,
@@ -23,17 +23,16 @@ import {
   X,
 } from "lucide-react";
 import { copyText } from "@/components/studio/PreviewWorkbench";
-import { type CatalogItem, type SaveItem, readSetting, setting } from "./catalog";
-import { type AssetVariant, readAssetDetails } from "./preview";
+import { type CatalogItem, type DraftSlot, type SaveItem, readSetting, setting } from "./catalog";
+import { type AssetVariant, type PreviewTicket, openDraftPreview, readAssetDetails, releasePreview } from "./preview";
 import { componentCode, freshItem, packHtml, type Files } from "./packages";
 import { TasteInvite, TastePanel, useTaste } from "./taste/Taste";
 import { AgentLaunch } from "./AgentLaunch";
-import { AgentHorizon, entranceMs } from "./AgentHorizon";
-import { DraftDeck, Attachments, cardName, collectReferences, type Card } from "./DraftDeck";
-import type { DraftSlot } from "./catalog";
+import { AgentHorizon, entranceMs, horizonIntroMs } from "./AgentHorizon";
+import { DraftDeck, Attachments, canReference, cardName, collectReferences, type Card } from "./DraftDeck";
 import { useComposerLayout, useFocusPreview, withPreviewExit } from "./FocusPreview";
 import { Sheet } from "./LibraryTools";
-import { AgentExchange, draftMetadata, receiveProgress, type AgentTurn, type GenerationEvent, type LiveTurn, type TurnResult } from "./AgentConversation";
+import { AgentExchange, draftMetadata, type AgentTurn, type LiveTurn, type TurnResult } from "./AgentConversation";
 import "./agent-workspace.css";
 import { AgentEngine, defaultEngine, normalizeEngine, engineChoice, type EngineConfig, type EngineCatalog } from "./AgentEngine";
 import { useAnnotations, annotationPrompt, captureArtwork } from "./AgentAnnotations";
@@ -46,10 +45,9 @@ export interface AgentInput {
   item: CatalogItem;
   variant?: AssetVariant;
 }
-type Ticket = { url: string; session: string };
 type DraftPreview =
   | { version: Version; state: "failed" }
-  | { version: Version; state: "loading" | "ready"; ticket: Ticket; files: Files };
+  | { version: Version; state: "loading" | "ready"; ticket: PreviewTicket; files: Files };
 type Panel =
   | "tools"
   | "tone"
@@ -151,9 +149,7 @@ function useDraftPreview(current: Version | undefined, quiet = false) {
     if (!current) return;
     const controller = new AbortController();
     const { signal } = controller;
-    let active: Ticket | undefined;
-    const release = (ticket: Ticket) =>
-      invoke("close_preview", { session: ticket.session }).catch(() => undefined);
+    let active: PreviewTicket | undefined;
     pendingPreview = pendingPreview.then(async () => {
       if (signal.aborted) return;
       try {
@@ -161,9 +157,9 @@ function useDraftPreview(current: Version | undefined, quiet = false) {
         if (signal.aborted) return;
         const display = quiet ? files : await packHtml(withPreviewExit(current.html));
         if (signal.aborted) return;
-        const ticket = await invoke<Ticket>("preview_draft", { files: display });
+        const ticket = await openDraftPreview(display);
         if (signal.aborted) {
-          await release(ticket);
+          await releasePreview(ticket);
           return;
         }
         active = ticket;
@@ -177,7 +173,7 @@ function useDraftPreview(current: Version | undefined, quiet = false) {
     });
     return () => {
       controller.abort();
-      if (active) void release(active);
+      if (active) void releasePreview(active);
     };
   }, [current, attempt, quiet]);
   const preview = result?.version === current ? result : undefined;
@@ -222,7 +218,7 @@ export function AgentPage({
   useEffect(() => {
     if (!arriving) return;
     if (!empty) { setArriving(false); return; }
-    const timer = window.setTimeout(() => setArriving(false), 1720);
+    const timer = window.setTimeout(() => setArriving(false), horizonIntroMs);
     return () => clearTimeout(timer);
   }, [arriving, empty]);
   const replacement = useRef<Card | undefined>(undefined);
@@ -236,12 +232,12 @@ export function AgentPage({
     setWorking(true);
     try {
       await persist(card.key, next);
-      if (!next && picks.includes(card.key)) toggle(card.key);
     } catch {
-      // The write queue reports the original failure.
+      return;
     } finally {
       setWorking(false);
     }
+    if (!next && picks.includes(card.key)) toggle(card.key);
   }
   function pickFile(target?: Card) {
     replacement.current = target;
@@ -293,7 +289,7 @@ export function AgentPage({
   const [panel, setPanel] = useState<Panel>();
   const [index, setIndex] = useState(0);
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [live, setLive] = useState<LiveTurn>();
+  const { live, begin, stop } = useGeneration();
   const [point, setPoint] = useState(0);
   const [captured, setCaptured] = useState<{ id: string; image: string }>();
   const [status, setStatus] = useState("");
@@ -346,8 +342,6 @@ export function AgentPage({
   const conversationOffset = useRef(0);
   const composing = useRef(false);
   const historyHandle = useRef<HTMLButtonElement>(null);
-  const job = useRef<LiveTurn | undefined>(undefined);
-  const candidate = useRef<AbortController | undefined>(undefined);
   const selection = useRef(0);
   const active = draft.versions[index];
   const { preview, loaded: previewLoaded, retry: retryPreview } = useDraftPreview(active);
@@ -459,7 +453,10 @@ export function AgentPage({
   }, [annotations, historyOpen, panel, focused]);
   const [filter, setFilter] = useState("");
   const editable = items.filter(item => item.revision && item.versionKey && !item.trashed);
-  const matches = editable.filter(item => [item.name, ...item.tags].join(" ").toLowerCase().includes(filter.trim().toLowerCase()));
+  const keyword = filter.trim().toLowerCase();
+  const matches = keyword
+    ? editable.filter(item => [item.name, ...item.tags].join(" ").toLowerCase().includes(keyword))
+    : editable;
   function openGallery(mode: "import" | "choose") {
     setFilter("");
     setSelected(undefined);
@@ -549,32 +546,6 @@ export function AgentPage({
     return () => {
       alive = false;
       selection.current++;
-      candidate.current?.abort();
-      if (job.current) {
-        const { id } = job.current;
-        job.current = undefined;
-        void invoke("cancel_generation", { id }).catch(() => undefined);
-      }
-    };
-  }, []);
-  useEffect(() => {
-    if (!isTauri()) return;
-    let active = true;
-    const subscription = listen<GenerationEvent>(
-      "studio-generation",
-      ({ payload }) => {
-        const run = job.current;
-        if (active && run && payload.id === run.id) {
-          const next = receiveProgress(run, payload);
-          if (next === run) return;
-          job.current = next;
-          setLive(next);
-        }
-      },
-    );
-    return () => {
-      active = false;
-      void subscription.then((fn) => fn()).catch(() => undefined);
     };
   }, []);
   useEffect(() => {
@@ -624,14 +595,13 @@ export function AgentPage({
     setWorking(true);
     try {
       const ref = await load;
-      if (selection.current === token) {
-        setPoint(0);
-        setReview("");
-        annotations.reset();
-        setShowRef(true);
-        setPanel(undefined);
-        patch({ reference: ref, name: draft.name || ref.label });
-      }
+      if (selection.current !== token) return;
+      setPoint(0);
+      setReview("");
+      annotations.reset();
+      setShowRef(true);
+      setPanel(undefined);
+      patch({ reference: ref, name: draft.name || ref.label });
     } catch (e) {
       report(e);
     } finally {
@@ -650,18 +620,7 @@ export function AgentPage({
       report(e);
     }
   }
-  function stop() {
-    const run = job.current;
-    if (!run || run.stopping) return;
-    job.current = { ...run, stopping: true, answer: undefined };
-    candidate.current?.abort();
-    setLive(job.current);
-    void invoke("cancel_generation", { id: run.id }).catch(error => {
-      if (job.current?.id === run.id) report(error);
-    });
-  }
   async function generate() {
-    if (job.current || working || !ready) return;
     if (picks.length !== chosen.length) return report("引用已失效，请重新选择");
     let refs;
     try {
@@ -671,17 +630,16 @@ export function AgentPage({
     const { label, ...engine } = engineChoice(config, catalog);
     const native = engine.provider === "native" ? config.native : undefined;
     if (engine.provider === "native" && !native) return report("请先设置 Studio Agent");
-    setPanel(undefined);
     const id = crypto.randomUUID();
-    const run: LiveTurn = { id, activity: [], packing: false, phase: "read" };
+    const job = begin(id, !!native);
+    if (!job) return;
+    setPanel(undefined);
     if (empty && composer.current && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       setLaunch({ id, rect: composer.current.getBoundingClientRect() });
     }
     if (empty) savePreference("composer", "");
-    job.current = run;
     followConversation.current = true;
     setHistoryOpen(false);
-    setLive(run);
     setStatus("");
     annotations.reset();
     const turn: AgentTurn = {
@@ -700,13 +658,6 @@ export function AgentPage({
     };
     setChanged(true);
     setDraft((previous) => ({ ...previous, turns: [...previous.turns, turn] }));
-    const controller = new AbortController();
-    if (native) candidate.current = controller;
-    const timeout = native ? setTimeout(() => {
-      if (job.current?.id !== id) return;
-      controller.abort(new Error("本轮已超时，原稿已保留"));
-      void invoke("cancel_generation", { id }).catch(report);
-    }, 300000) : undefined;
     try {
       const request = {
         id,
@@ -731,19 +682,15 @@ export function AgentPage({
         ].filter(Boolean).join("\n"),
       };
       const output = native
-        ? await runNative(request, native, recentContext(draft.turns, native.scope, active?.number), controller.signal, nativePhase => {
-            const current = job.current;
-            if (!current || current.id !== id || current.stopping) return;
-            job.current = { ...current, phase: "work", nativePhase, answer: undefined, receiving: false };
-            setLive(job.current);
-          })
+        ? await runNative(request, native, recentContext(draft.turns, native.scope, active?.number), job.signal, job.onPhase)
         : await invoke<Generation>("generate_component", { request });
-      if (job.current?.id !== id) return;
-      if (job.current.stopping) throw new Error("已取消生成");
-      if (typeof output === "string") append(output, turn.brief, "", job.current);
-      else if ("html" in output) append(output.html, turn.brief, "", job.current, output.summary);
+      const run = job.current();
+      if (!run) return;
+      if (run.stopping) throw new Error("已取消生成");
+      if (typeof output === "string") append(output, turn.brief, "", run);
+      else if ("html" in output) append(output.html, turn.brief, "", run, output.summary);
       else {
-        const { activity } = job.current;
+        const { activity } = run;
         setDraft(previous => {
           const remaining = { ...previous.annotations };
           if (active && !native) delete remaining[active.id];
@@ -754,26 +701,21 @@ export function AgentPage({
         });
       }
     } catch (e) {
-      if (job.current?.id === id) {
-        const { activity, phase } = job.current;
-        const stopped = job.current.stopping || (!controller.signal.aborted && String(e) === "已取消生成");
-        const result: TurnResult = { state: stopped ? "stopped" : "failed" };
-        setDraft((previous) => ({ ...previous, turns: previous.turns.map((entry) =>
-          entry.id === id ? { ...entry, activity, phase, result } : entry) }));
-        if (!stopped) report(controller.signal.reason ?? e);
-      }
+      const run = job.current();
+      if (!run) return;
+      const { activity, phase } = run;
+      const stopped = run.stopping || (!job.signal.aborted && String(e) === "已取消生成");
+      const result: TurnResult = { state: stopped ? "stopped" : "failed" };
+      setDraft((previous) => ({ ...previous, turns: previous.turns.map((entry) =>
+        entry.id === id ? { ...entry, activity, phase, result } : entry) }));
+      if (!stopped) report(job.signal.reason ?? e);
     } finally {
-      clearTimeout(timeout);
-      if (candidate.current === controller) candidate.current = undefined;
-      if (job.current?.id === id) {
-        job.current = undefined;
-        setLaunch(undefined);
-        setLive(undefined);
-      }
+      if (job.current()) setLaunch(undefined);
+      job.finish();
     }
   }
   function submit() {
-    if (job.current || working || saving || !loaded || panel || composing.current || annotations.editing) return;
+    if (controlsDisabled || panel || composing.current || annotations.editing) return;
     if (!draft.brief.trim() && !notes.length) {
       reportFailure("请输入制作要求");
       return;
@@ -997,7 +939,7 @@ export function AgentPage({
           onClick={() => setHistoryOpen(!historyOpen)}
         ><i aria-hidden="true" /></button>
       </div>
-      {empty && loaded && <AgentLaunch cards={cards} items={items} chosen={chosen} taste={taste}
+      {empty && loaded && <AgentLaunch cards={cards} editable={editable} chosen={chosen} taste={taste}
         disabled={controlsDisabled} typing={!!draft.brief} edit={item => void choose(item)}
         importFile={() => pickFile()} importCode={() => setPanel("snippet")} importGallery={() => openGallery("import")}
         suggest={(brief, key) => {
@@ -1005,13 +947,16 @@ export function AgentPage({
           composer.current?.querySelector("textarea")?.focus();
         }}
         deck={resumeOnClick => cards.length > 0 && <DraftDeck cards={cards} chosen={chosen}
-        resumeOnClick={resumeOnClick} toggle={toggle} disabled={controlsDisabled}
-        preview={entry => entry.versions.length ? <DraftCover version={entry.versions.at(-1)!}/> : null}
-        resume={async card => {
-          if (await flush()) reset({ ...card.draft, attachments: card.draft.attachments?.filter(id => cards.some(c => c.key === id)) }, false, card.key);
-        }}
-        rename={(card, name) => void manage(card, { ...card.draft, name })}
-        remove={card => void manage(card, null)} replace={pickFile}/>}/>}
+          resumeOnClick={resumeOnClick} toggle={toggle} disabled={controlsDisabled}
+          preview={entry => entry.versions.length ? <DraftCover version={entry.versions.at(-1)!}/> : null}
+          resume={async card => {
+            if (!await flush()) return;
+            const attachments = card.draft.attachments?.filter(id => cards.some(c => c.key === id));
+            reset({ ...card.draft, attachments }, false, card.key);
+          }}
+          rename={(card, name) => void manage(card, { ...card.draft, name })}
+          remove={card => void manage(card, null)} replace={pickFile}/>}
+      />}
       {taste.invite && !panel && !controlsDisabled && !historyOpen && !annotations.editing && !draft.brief && (
         <TasteInvite dismiss={taste.dismiss} open={() => { taste.dismiss(); setPanel("taste"); }} />
       )}
@@ -1095,7 +1040,7 @@ export function AgentPage({
           )}
           {panel === "library" && (
             <div className="settings-body">
-              {cards.filter(c => c.key !== slot && (c.draft.versions.length || c.draft.reference?.source || c.draft.reference?.frames.length)).map(card =>
+              {cards.filter(c => c.key !== slot && canReference(c)).map(card =>
                 <button key={card.key} className="studio-btn-outline" aria-pressed={picks.includes(card.key)}
                   onClick={() => toggle(card.key)}>{picks.includes(card.key) && "✓ "}{cardName(card.draft)}</button>)}
               <button className="studio-btn-primary" onClick={() => setPanel(undefined)}>完成</button>

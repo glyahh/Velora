@@ -99,14 +99,12 @@ function viewFromHash(): StudioView {
 
 let currentTransition: ViewTransition | undefined;
 
-// Capture the outgoing page once. The live Agent canvas remains interactive
-// while strips spread outwards from the actual titlebar button.
 function transitionAgent(open: boolean, change: () => void) {
   const root = document.documentElement;
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   if (!document.startViewTransition || motion.matches || document.hidden) return change();
   const button = () => document.querySelector(".studio-agent-link:not([hidden])")?.getBoundingClientRect();
-  let anchor = button();
+  let anchor = open ? button() : undefined;
   root.dataset.agentTransition = open ? "open" : "close";
   const transition = document.startViewTransition(() => {
     flushSync(change);
@@ -116,15 +114,15 @@ function transitionAgent(open: boolean, change: () => void) {
   const skip = () => transition.skipTransition();
   motion.addEventListener("change", skip);
   window.addEventListener("resize", skip);
-  // A skipped transition still performs the route change.
   void transition.ready.then(() => {
     if (!anchor || motion.matches) return skip();
     const { left, width, top, bottom } = anchor;
     const columns = innerWidth < 680 ? 6 : 10;
     const origin = (left + width / 2) / innerWidth;
     const ease = (x: number) => 1 - (1 - Math.min(1, Math.max(0, x))) ** 2.85;
-    const frames = Array.from({ length: 43 }, (_, i) => {
-      const time = .69 * (open ? i / 42 : (1 - i / 42) ** 1.25);
+    const steps = 42;
+    const frames = Array.from({ length: steps + 1 }, (_, i) => {
+      const time = .69 * (open ? i / steps : (1 - i / steps) ** 1.25);
       const spread = ease(time / .305);
       const x = (j: number) => (left + width * j / columns) * (1 - spread) + innerWidth * j / columns * spread;
       const y = top * (1 - ease(time / .24));
@@ -155,7 +153,6 @@ function transitionAgent(open: boolean, change: () => void) {
 }
 
 export function useStudioRoute() {
-  // A normal launch starts at welcome. Explicit library links reopen directly.
   const [view, display] = useState<StudioView>(() =>
     history.state?.fromWelcome && viewFromHash() === "library" ? "home" : viewFromHash(),
   );

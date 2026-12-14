@@ -8,6 +8,10 @@ import "./draft-deck.css";
 export type Card = { key: DraftSlot; draft: Draft };
 export const cardName = (d: Draft) => d.name.trim() || d.reference?.label || d.turns[0]?.brief.slice(0, 30) || "未命名草稿";
 
+export function canReference({ draft }: Card) {
+  return !!(draft.versions.length || draft.reference?.source || draft.reference?.frames.length);
+}
+
 export function collectReferences(cards: Card[]) {
   const images: string[] = [];
   const sources: string[] = [];
@@ -70,7 +74,7 @@ export function DraftDeck({ cards, chosen, toggle, disabled, preview, resume, re
         const name = cardName(draft);
         const n = visible.length === 3 ? [-1,1,0][i] : i-(visible.length-1)/2;
         const selected = chosen.findIndex(c => c.key === key);
-        const usable = (!resumeOnClick || draft.upload) && !!(draft.versions.length || draft.reference?.source || draft.reference?.frames.length);
+        const usable = (!resumeOnClick || draft.upload) && canReference(card);
         return <div className="draft-piece" key={key} data-menu={menu === key}
           style={{ "--side": n, "--distance": Math.abs(n) } as CSSProperties}>
           <button className="draft-tile" type="button" disabled={disabled}

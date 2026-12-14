@@ -195,7 +195,6 @@ fn draft_result(source: &str, output: &str) -> Result<Generation> {
         DraftResult::Edit { edits, summary }
             if !source.is_empty() && (1..=64).contains(&edits.len()) =>
         {
-            // Resolve every edit against the same source before changing a single byte.
             let mut spans = Vec::with_capacity(edits.len());
             for change in edits {
                 let start = source.find(&change.old).ok_or(invalid)?;
@@ -545,14 +544,13 @@ pub async fn generate_component(
             }
             _ => agent_cli::run(&request, &window).await,
         }?;
-        if request.provider.supports_edits()
-            && (!request.source.is_empty() || request.provider == Provider::Native)
-        {
-            draft_result(&request.source, &output)
-        } else if request.provider.supports_edits() {
+        if !request.provider.supports_edits() {
+            return Ok(Generation::Page(output));
+        }
+        if request.source.is_empty() && request.provider != Provider::Native {
             model_output(&output).map(Generation::Page)
         } else {
-            Ok(Generation::Page(output))
+            draft_result(&request.source, &output)
         }
     };
     let result = tokio::select! {
@@ -619,9 +617,7 @@ pub async fn load_reference(window: WebviewWindow, url: String) -> Result<Value>
         .headers()
         .get("content-type")
         .and_then(|h| h.to_str().ok())
-        .unwrap_or_default()
-        .split(';')
-        .next()
+        .and_then(|value| value.split(';').next())
         .unwrap_or_default()
         .to_owned();
     if !matches!(

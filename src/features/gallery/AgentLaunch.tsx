@@ -1,15 +1,15 @@
 import { ArrowLeft, ArrowUpRight, Check, History, Lightbulb, Palette, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { CatalogItem, DraftSlot } from "./catalog";
-import { cardName, type Card } from "./DraftDeck";
+import { canReference, cardName, type Card } from "./DraftDeck";
 import { stylePresets, type StyleId, type useTaste } from "./taste/Taste";
 import artwork from "./launch-art.svg?url";
 import "./agent-launch.css";
 
-type Choice = { title: string; art: number; hint?: string; run: () => void };
+type Choice = { title: string; art: number; hint?: string; pressed?: boolean; run: () => void };
 type Props = {
   cards: Card[];
-  items: CatalogItem[];
+  editable: CatalogItem[];
   chosen: Card[];
   taste: ReturnType<typeof useTaste>;
   disabled: boolean;
@@ -22,34 +22,22 @@ type Props = {
   deck: (resume: boolean) => ReactNode;
 };
 
-const rows = [
-  { name: "审美偏好", icon: Palette },
-  { name: "猜你想做", icon: Sparkles },
-  { name: "继续创作", icon: History },
-  { name: "给我灵感", icon: Lightbulb },
-];
-
-function suggestions({ cards, items, chosen, suggest, edit }: Props): Choice[] {
+function suggestions({ cards, editable, chosen, suggest, edit }: Props): Choice[] {
   const prompt = (title: string, art: number, hint: string, reference?: Card) =>
     ({ title, art, hint, run: () => suggest(hint, reference?.key) });
   const options: Choice[] = [];
-  const recent = cards.find(({draft}) => draft.reference?.source || draft.reference?.frames.length || draft.versions.length);
-  const editable = items.filter(item => item.revision && item.versionKey);
-  const favorite = editable.find(item => item.favorite);
+  const ref = chosen[0] ?? cards.find(canReference);
   if (chosen.length > 1) {
     options.push(prompt("融合参考", 0, "融合所选参考的排版和动效，设计一个新组件"));
-  } else if (chosen.length || recent) {
-    const ref = chosen[0] ?? recent;
-    if (ref) {
-      const image = !ref.draft.versions.length && ref.draft.reference?.frames.length;
-      options.push(prompt(image ? "参考图转网页" : "参考再设计", 9,
-        image ? "按参考图制作可交互的响应式网页" : "保留参考的视觉风格，重新设计它的交互细节", ref));
-    }
+  } else if (ref) {
+    const image = !ref.draft.versions.length && ref.draft.reference?.frames.length;
+    options.push(prompt(image ? "参考图转网页" : "参考再设计", 9,
+      image ? "按参考图制作可交互的响应式网页" : "保留参考的视觉风格，重新设计它的交互细节", ref));
   }
-  const asset = favorite ?? editable.reduce<CatalogItem | undefined>((last, next) =>
-    !last || next.lastEdited > last.lastEdited ? next : last, undefined);
-  if (asset && !chosen.length) {
-    options.push({ title: favorite ? "微调收藏" : "微调近期作品", art: 11,
+  if (!chosen.length && editable.length) {
+    const asset = editable.find(item => item.favorite) ?? editable.reduce((last, next) =>
+      next.lastEdited > last.lastEdited ? next : last);
+    options.push({ title: asset.favorite ? "微调收藏" : "微调近期作品", art: 11,
       hint: "微调「" + asset.name + "」", run: () => edit(asset) });
   }
   if (!options.length) options.push(prompt("收藏动效", 8, "给收藏按钮加上悬停动效"));
@@ -76,18 +64,23 @@ export function AgentLaunch(props: Props) {
     { title: "字体城市", art: 14, run: () => suggest("用字体排出一座城市，让字形随滚动改变天际线") },
     { title: "星轨跟随", art: 15, run: () => suggest("设计跟随鼠标的星轨，指针停下时逐渐消散") },
   ];
-  const subtitles = [styles || "选择喜欢的风格", recommendations[0].hint,
-    cards.length ? cardName(cards[0].draft) : "导入已有作品", "做一张会呼吸的日落海报"];
-  const recent = group === 2 && cards.length > 0;
-  const options: readonly Choice[] = group === 0 ? stylePresets.map(style => ({
+  const preferences: Choice[] = stylePresets.map(style => ({
     title: style.name, art: style.art, hint: style.instruction,
+    pressed: selection.includes(style.id),
     run: () => setSelection(previous => previous.includes(style.id)
       ? previous.filter(id => id !== style.id) : [...previous, style.id]),
-  })) : group === 1 ? recommendations : group === 2 ? starters : ideas;
+  }));
+  const rows = [
+    { name: "审美偏好", icon: Palette, detail: styles || "选择喜欢的风格", options: preferences },
+    { name: "猜你想做", icon: Sparkles, detail: recommendations[0].hint, options: recommendations },
+    { name: "继续创作", icon: History, detail: cards.length ? cardName(cards[0].draft) : "导入已有作品", options: starters },
+    { name: "给我灵感", icon: Lightbulb, detail: "做一张会呼吸的日落海报", options: ideas },
+  ];
+  const recent = group === 2 && cards.length > 0;
   const focusRow = useRef<number | undefined>(undefined);
   const open = (index: number) => {
     focusRow.current = index;
-    setSelection(taste.styles.map(style => style.id));
+    if (index === 0) setSelection(taste.styles.map(style => style.id));
     setGroup(index);
   };
   const back = () => {
@@ -111,7 +104,7 @@ export function AgentLaunch(props: Props) {
       setClosing(false);
     }, 340);
     return () => clearTimeout(timer);
-  }, [closing, group]);
+  }, [closing]);
   useEffect(() => {
     if (group < 0) return;
     const escape = (event: KeyboardEvent) => {
@@ -129,28 +122,27 @@ export function AgentLaunch(props: Props) {
       aria-label="创作入口" ref={root} inert={typing || disabled || closing}
       style={{ "--row": group } as CSSProperties}>
       {group < 0 ? <div className="launch-rows">
-        {rows.map(({name,icon: Icon}, index) =>
+        {rows.map(({ name, icon: Icon, detail }, index) =>
           <button type="button" className="launch-row" key={name} aria-label={name}
             disabled={index === 0 && !taste.profile} onClick={() => open(index)}>
             <Icon/><span className={index === 0 && styles ? "has-style" : undefined}>{name}</span>
-            <span className="launch-detail">{subtitles[index]}</span><ArrowUpRight/>
+            <span className="launch-detail">{detail}</span><ArrowUpRight/>
           </button>)}
       </div> : <div className="launch-deck">
         <button className="launch-back" type="button" title="返回" aria-label="返回清单" onClick={back}><ArrowLeft/></button>
         {!recent && <div className="launch-items" data-styles={group === 0}>
-          {options.map((option,i) => {
+          {rows[group].options.map((option, i, options) => {
             const side = i - (options.length - 1) / 2;
-            const pressed = group === 0 ? selection.includes(stylePresets[i].id) : undefined;
             return <div className="launch-slot" key={i} style={{ "--side":side, "--arc":side*side,
               "--delay":Math.abs(side)*28+i*10+"ms" } as CSSProperties}>
-              <button type="button" className="launch-tile" aria-pressed={pressed} title={option.hint}
+              <button type="button" className="launch-tile" aria-pressed={option.pressed} title={option.hint}
                 onClick={() => { option.run(); if (group !== 0) setGroup(-1); }}>
                 <svg className="launch-art" aria-hidden="true" preserveAspectRatio="xMidYMid slice"
                   viewBox={`${option.art % 4 * 120} ${Math.floor(option.art / 4) * 60} 120 60`}>
                   <image href={artwork} width="480" height="240" />
                 </svg>
                 <span>{option.title}{group !== 0 && <ArrowUpRight/>}</span>
-                {pressed && <i><Check/></i>}
+                {option.pressed && <i><Check/></i>}
               </button>
             </div>;
           })}

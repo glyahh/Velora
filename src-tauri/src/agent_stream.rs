@@ -4,8 +4,6 @@ use std::time::{Duration, Instant};
 use tauri::{Emitter, WebviewWindow};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader};
 
-// Only expose the answer field. HTML, edits, tool arguments and internal events
-// stay in the adapter until it has a successful terminal result.
 fn answer_prefix(raw: &str) -> Option<String> {
     let raw = raw.trim_start();
     let raw = raw
@@ -23,7 +21,6 @@ fn answer_prefix(raw: &str) -> Option<String> {
     if let Ok(answer) = serde_json::from_str::<Value>(raw) {
         return answer.get("answer")?.as_str().map(str::to_owned);
     }
-    // Incomplete escape sequences wait for the next chunk.
     serde_json::from_str(&format!("\"{open}\"")).ok()
 }
 

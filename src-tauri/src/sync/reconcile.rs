@@ -221,8 +221,7 @@ impl Scan {
             let pos = position(lib, &scope, &id)?;
             let heads: Vec<_> = heads.remove(&id).unwrap_or_default().into_iter().collect();
             if let Some(r) = local.as_ref().filter(|r| r.entry.trashed) {
-                // A trash flag is global to this machine. Only an explicit intent belongs to this target.
-                let requested = pos.action.as_deref() == Some("trash")
+                let trash_requested_for_target = pos.action.as_deref() == Some("trash")
                     && (pos.head.is_some() || pos.attempt.is_some());
                 let remote_restored = pos.action.is_none()
                     && pos
@@ -230,7 +229,7 @@ impl Scan {
                         .as_ref()
                         .is_some_and(|k| history.get(k).is_some_and(|prev| prev.entry.trashed))
                     && heads.first() != pos.head.as_ref();
-                if !requested && !remote_restored {
+                if !trash_requested_for_target && !remote_restored {
                     continue;
                 }
                 if remote_restored
@@ -492,8 +491,6 @@ pub(super) async fn run(
         st.view.phase = "running";
         st.emit(window);
     }
-    // Each event contains the whole list. Bound the number of intermediate
-    // snapshots while keeping the live view exact for explicit reads.
     let stride = scan.jobs.len().div_ceil(32).max(1);
     for (index, job) in scan.jobs.iter().enumerate() {
         {

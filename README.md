@@ -1,8 +1,8 @@
 <p align="center"><img src="media/hero.png" width="100%" alt="Personal Design Studio"></p>
 
-<p align="center"><a href="https://github.com/glyahh/personal-design-studio/releases/download/v0.3.19/Personal-Design-Studio-0.3.19-Windows-x64-setup.exe"><img src="media/download.png" alt="下载 Windows 版 0.3.19" width="246" height="46" align="middle"></a></p>
+<p align="center"><a href="https://github.com/glyahh/personal-design-studio/releases/download/v0.3.20/Personal-Design-Studio-0.3.20-Windows-x64-setup.exe"><img src="media/download.png" alt="下载 Windows 版 0.3.20" width="246" height="46" align="middle"></a></p>
 
-<p align="center"><a href="https://github.com/glyahh/personal-design-studio/releases/tag/v0.3.19">更新说明</a>　·　<a href="https://github.com/glyahh/personal-design-studio/releases">历史版本</a></p>
+<p align="center"><a href="https://github.com/glyahh/personal-design-studio/releases/tag/v0.3.20">更新说明</a>　·　<a href="https://github.com/glyahh/personal-design-studio/releases">历史版本</a></p>
 
 ## 画廊
 
@@ -73,10 +73,10 @@
 
 **校验安装包**
 
-把[安装包](https://github.com/glyahh/personal-design-studio/releases/download/v0.3.19/Personal-Design-Studio-0.3.19-Windows-x64-setup.exe)和[校验文件](https://github.com/glyahh/personal-design-studio/releases/download/v0.3.19/Personal-Design-Studio-0.3.19-Windows-x64-setup.exe.sha256)下载到同一目录，在该目录打开 PowerShell 并运行下列命令。返回 `True` 表示文件与发布版本一致。
+把[安装包](https://github.com/glyahh/personal-design-studio/releases/download/v0.3.20/Personal-Design-Studio-0.3.20-Windows-x64-setup.exe)和[校验文件](https://github.com/glyahh/personal-design-studio/releases/download/v0.3.20/Personal-Design-Studio-0.3.20-Windows-x64-setup.exe.sha256)下载到同一目录，在该目录打开 PowerShell 并运行下列命令。返回 `True` 表示文件与发布版本一致。
 
 ```powershell
-$file = 'Personal-Design-Studio-0.3.19-Windows-x64-setup.exe'
+$file = 'Personal-Design-Studio-0.3.20-Windows-x64-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected
 ```
