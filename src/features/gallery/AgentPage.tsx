@@ -603,23 +603,35 @@ export function AgentPage({
   useEffect(() => {
     let alive = true;
     void pendingSave
-      .then(() =>
-        Promise.all([readSetting("agent"), readSetting("draft"), readSetting("examples"), readSetting("deck"), readSetting("composer")]),
-      )
-      .then(async ([prefs, text, saved, keys, brief]) => {
+      .then(async () => {
+        const [prefs, saved, keys, brief] = await Promise.all([
+          readSetting("agent"), readSetting("examples"), readSetting("deck"), readSetting("composer"),
+        ]);
         const ids: DraftSlot[] = JSON.parse(keys || "[]");
-        const loadedCards = await Promise.all(ids.map(async key => {
-          if (!/^draft:[0-9a-f-]{36}$/.test(key)) throw Error("草稿编号无效");
-          return { key, draft: unwrapDraft(await readSetting(key)) };
+        const results = await Promise.allSettled((["draft", ...ids] as DraftSlot[]).map(async key => {
+          if (key !== "draft" && !/^draft:[0-9a-f-]{36}$/.test(key)) throw Error("草稿编号无效");
+          const draft = unwrapDraft(await readSetting(key));
+          return { key, draft };
         }));
         if (!alive) return;
         if (prefs) setConfig(normalizeEngine(JSON.parse(prefs)));
         if (saved) setExamples(JSON.parse(saved));
-        const restored = unwrapDraft(text);
-        const hasLegacy = restored.versions.length || restored.turns.length || restored.reference;
-        if (hasLegacy) loadedCards.push({ key: "draft", draft: restored });
+        const loadedCards: Card[] = [];
+        let available = false;
+        let initialBrief = brief ?? "";
+        for (const result of results) {
+          if (result.status === "rejected") {
+            reportFailure("读取失败", result.reason);
+            continue;
+          }
+          const { key, draft } = result.value;
+          if (key === "draft" && !draft.versions.length && !draft.turns.length && !draft.reference) {
+            available = true;
+            initialBrief = brief ?? draft.brief;
+          } else loadedCards.push(result.value);
+        }
         setCards(loadedCards.sort((a,b) => (b.draft.modified ?? 0) - (a.draft.modified ?? 0)));
-        reset({ ...blank(), brief: brief ?? (hasLegacy ? "" : restored.brief) }, false, hasLegacy ? newSlot() : "draft");
+        reset({ ...blank(), brief: initialBrief }, false, available ? "draft" : newSlot());
         setReady(true);
         if (input) void choose(input.item, input.variant);
       })
