@@ -9,7 +9,6 @@ import {
   Ellipsis,
   Plus,
   Trash2,
-  SlidersHorizontal,
   WandSparkles,
   Image,
   RotateCcw,
@@ -56,7 +55,6 @@ import { StudioContextMenu, type ContextMenuState } from "@/components/studio/St
 import { StudioHome, type HomeEntry } from "@/components/studio/StudioHome";
 import { StudioSelect } from "@/components/studio/StudioSelect";
 import { WindowTitlebar } from "@/components/studio/WindowTitlebar";
-import { GlyphBackground } from "@/components/ui/backgrounds-glyph";
 import { cn } from "@/lib/utils";
 import { useCatalog, type CatalogItem } from "./catalog";
 import { useNavigation } from "./navigation";
@@ -277,6 +275,44 @@ function CategorySwitcher({
       </nav>
     </div>
   );
+}
+
+// Keep the highlight responsive, but animate the icon only after the pointer settles.
+function attachDockHover(node: HTMLElement | null) {
+  if (!node) return;
+  const dock = node;
+  let current: HTMLButtonElement | null = null;
+  let timer: number | undefined;
+  let x = 0, y = 0;
+  function clear() {
+    window.clearTimeout(timer);
+    current?.removeAttribute("data-resting");
+    current = null;
+  }
+  function move(event: PointerEvent) {
+    if (event.pointerType === "touch") return;
+    const button = event.target instanceof Element ? event.target.closest("button") : null;
+    if (!button) return clear();
+    if (current === button) {
+      if (button.hasAttribute("data-resting") || Math.hypot(event.clientX - x, event.clientY - y) <= 2) return;
+    } else {
+      dock.style.setProperty("--glow-x", (button.offsetLeft + button.offsetWidth / 2) + "px");
+    }
+    clear();
+    current = button;
+    x = event.clientX;
+    y = event.clientY;
+    timer = window.setTimeout(() => button.setAttribute("data-resting", ""), 280);
+  }
+  dock.addEventListener("pointermove", move);
+  dock.addEventListener("pointerleave", clear);
+  dock.addEventListener("pointercancel", clear);
+  return () => {
+    clear();
+    dock.removeEventListener("pointermove", move);
+    dock.removeEventListener("pointerleave", clear);
+    dock.removeEventListener("pointercancel", clear);
+  };
 }
 
 export function Gallery() {
@@ -1062,14 +1098,13 @@ export function Gallery() {
                 <div className="library-mast">
                   <div className="library-heading">
                     <h1>{trash ? "废纸篓" : category.id === "all" ? "组件库" : category.label}</h1>
-                    <span>{String(filteredItems.length).padStart(2, "0")}</span>
                   </div>
                   {!nav.open && (
                     <CategorySwitcher rows={categoryRows} onSelect={handleSelectCategory} />
                   )}
                 </div>
                 <div className="library-bottom">
-                  <nav className="library-dock" aria-label="组件库工具">
+                  <nav ref={attachDockHover} className="library-dock" aria-label="组件库工具">
                     <button
                       aria-label="搜索"
                       title="搜索 Ctrl K"
@@ -1096,7 +1131,9 @@ export function Gallery() {
                       aria-pressed={panel === "filters"}
                       onClick={() => setPanel(panel === "filters" ? null : "filters")}
                     >
-                      <SlidersHorizontal />
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                        <path className="dock-sliders" d="M3 5H10 M14 5H21 M14 3V7 M3 12H8 M12 12H21 M8 10V14 M3 19H12 M16 19H21 M16 17V21" />
+                      </svg>
                     </button>
                     <button
                       aria-label="废纸篓"
@@ -1107,7 +1144,10 @@ export function Gallery() {
                         setTrash(!trash);
                       }}
                     >
-                      <Trash2 />
+                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                        <path d="M10 11v6 M14 11v6 M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+                        <path className="dock-lid" d="M3 6h18 M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                      </svg>
                     </button>
                     <button
                       aria-label="收集素材"
@@ -1223,37 +1263,32 @@ export function Gallery() {
                 </div>
                 <div className="gallery-scroll">
                   {filteredItems.length === 0 ? (
-                    <section className="gallery-empty-stage" aria-labelledby="empty-title">
-                      <GlyphBackground
-                        className="gallery-empty-canvas"
-                        glowColor="#4a4741"
-                        shapeColor="#b85648"
-                        fontSize={11}
-                        rest={0.028}
-                        haze={0.2}
-                        hoverInk={0.44}
-                      >
-                        <div className="gallery-empty-content">
-                          <h2 id="empty-title">
-                            {catalog.kind === "loading" && !catalog.snapshot && !library
-                              ? "加载中…"
-                              : "暂无素材"}
-                          </h2>
-                          {hasFilters && (
-                            <button
-                              type="button"
-                              className="studio-btn-outline"
-                              onClick={() => {
-                                setSearchQuery("");
-                                setTechFilter("all");
-                                setTierFilter("all");
-                              }}
-                            >
-                              清除筛选
-                            </button>
-                          )}
-                        </div>
-                      </GlyphBackground>
+                    <section className="paper-empty">
+                      {catalog.kind === "loading" && !catalog.snapshot && !library ? (
+                        <span role="status">加载中…</span>
+                      ) : (
+                        <button
+                          type="button"
+                          aria-label="打开素材收集面板"
+                          className="collect-art"
+                          onClick={() => setPanel("collect")}
+                        >
+                          <StackedCards />
+                        </button>
+                      )}
+                      {hasFilters && (
+                        <button
+                          type="button"
+                          className="studio-btn-outline"
+                          onClick={() => {
+                            setSearchQuery("");
+                            setTechFilter("all");
+                            setTierFilter("all");
+                          }}
+                        >
+                          清除筛选
+                        </button>
+                      )}
                     </section>
                   ) : (
                     <motion.ul
@@ -1680,5 +1715,39 @@ export function Gallery() {
         )}
       </StudioContextMenu>
     </div>
+  );
+}
+
+/**
+ * @author: @kokonutui
+ * @description: Stacked Empty State
+ * @version: 1.0.0
+ * @date: 2026-11-28
+ * @license: MIT
+ * @website: https://kokonutui.com
+ * @github: https://github.com/kokonut-labs/kokonutui
+ */
+
+
+function StackedCards() {
+  return (
+    <span aria-hidden="true" className="paper-stack">
+      <span className="paper-type" />
+      <span className="paper-grid" />
+      <span className="paper-print">
+        <svg viewBox="0 0 150 104" fill="none">
+          <circle cx="94" cy="36" r="11" fill="var(--studio-accent)" />
+          {Array.from({ length: 9 }, (_, i) => (
+            <path
+              key={i}
+              d={`M0 ${52 + 4*i} Q28 ${29 + 4*i} 67 ${55 + 3*i} T150 ${44 + 5*i}`}
+              stroke="#928778"
+              opacity={0.86 - i * 0.055}
+              strokeWidth="1.2"
+            />
+          ))}
+        </svg>
+      </span>
+    </span>
   );
 }

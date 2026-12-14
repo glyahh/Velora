@@ -104,7 +104,7 @@ export function Collect({
   }
   return (
     <Sheet title="收集素材" close={close}>
-      <form
+      <form className="collect-form"
         onSubmit={(e) => {
           e.preventDefault();
           void submit(e.currentTarget);
@@ -123,7 +123,7 @@ export function Collect({
               }}
             >
               <Icon size={16} />
-              {mode === key && label}
+              {label}
             </button>
           ))}
         </div>
