@@ -1,6 +1,7 @@
 import { reportFailure } from "@/components/studio/FailureNotice";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { invoke } from "@tauri-apps/api/core";
+import { invoke, isTauri } from "@tauri-apps/api/core";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { listen } from "@tauri-apps/api/event";
 import {
   Archive,
@@ -255,30 +256,40 @@ export function AgentPage({
   const replacement = useRef<Card | undefined>(undefined);
   const picks = draft.attachments ?? [];
   const chosen = picks.flatMap(key => cards.filter(card => card.key === key));
+  const typing = useRef(false);
+  const timer = useRef<number | undefined>(undefined);
   const unsaved = useRef<(() => Promise<void>) | null>(null);
-  function autosave(write: () => Promise<void>) {
-    unsaved.current = write;
-    void write().then(() => {
-      if (unsaved.current === write) unsaved.current = null;
-    }, report);
-  }
 
-  async function flush() {
-    await pendingSave;
-    const retry = unsaved.current;
-    if (!retry) return true;
+  async function writeLatest() {
+    clearTimeout(timer.current);
+    const write = unsaved.current;
+    if (!write) return true;
     try {
-      await retry();
-      if (unsaved.current === retry) unsaved.current = null;
+      await write();
+      if (unsaved.current === write) unsaved.current = null;
       return !unsaved.current;
-    } catch (error) {
-      reportFailure("保存失败", error);
+    } catch {
+      // Each queued write reports its own error. Keep the edit available for retry.
       return false;
     }
   }
+  async function flush() {
+    clearTimeout(timer.current);
+    await pendingSave;
+    if (await writeLatest()) return true;
+    reportFailure("保存失败", "草稿尚未保存，暂未离开");
+    return false;
+  }
   useLayoutEffect(() => {
     beforeLeave.current = flush;
-    return () => { beforeLeave.current = null; };
+    const closing = isTauri() ? getCurrentWindow().onCloseRequested(async event => {
+      if (!await flush()) event.preventDefault();
+    }) : undefined;
+    return () => {
+      beforeLeave.current = null;
+      clearTimeout(timer.current);
+      void closing?.then(stop => stop()).catch(report);
+    };
   }, [beforeLeave]);
   const [ready, setReady] = useState(false);
   function toggle(key: DraftSlot) {
@@ -650,17 +661,17 @@ export function AgentPage({
       }
     };
   }, []);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!loaded || !changed) return;
-    if (empty) {
-      autosave(() => {
-        const task = pendingSave.then(() => setting("composer", draft.brief));
-        pendingSave = task.catch(report);
-        return task;
-      });
-    } else {
-      autosave(() => persist(slot, draft));
-    }
+    unsaved.current = empty ? () => {
+      const task = pendingSave.then(() => setting("composer", draft.brief));
+      pendingSave = task.catch(report);
+      return task;
+    } : () => persist(slot, draft);
+    clearTimeout(timer.current);
+    if (typing.current) timer.current = window.setTimeout(writeLatest, 250);
+    else void writeLatest();
+    typing.current = false;
   }, [draft, loaded, changed, slot, empty]);
   useEffect(() => {
     let active = true;
@@ -781,6 +792,7 @@ export function AgentPage({
     if (empty && composer.current && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       setLaunch({ id, rect: composer.current.getBoundingClientRect() });
     }
+    clearTimeout(timer.current);
     if (empty) pendingSave = pendingSave.then(() => setting("composer", "")).catch(report);
     job.current = run;
     followConversation.current = true;
@@ -1040,7 +1052,7 @@ export function AgentPage({
               placeholder="发送消息"
               disabled={controlsDisabled}
               value={busy ? "" : draft.brief}
-              onChange={(event) => patch({ brief: event.target.value })}
+              onChange={(event) => { typing.current = true; patch({ brief: event.target.value }); }}
               onCompositionStart={() => { composing.current = true; }}
               onCompositionEnd={() => { composing.current = false; }}
               onKeyDown={(event) => {
