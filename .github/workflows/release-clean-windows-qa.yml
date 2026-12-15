@@ -91,7 +91,7 @@ jobs:
             Write-Host "Native window title: $($win.Current.Name)"
             for ($i=0; $i -lt 16; $i++) {
               $nodes = @(Els $win)
-              $entryButton = $nodes | Where-Object {$_.Current.Name -in @('进入','Enter')} | Select-Object -First 1
+              $entryButton = $nodes | Where-Object {$_.Current.Name -in @((-join (0x8fdb,0x5165 | ForEach-Object {[char]$_})),'Enter')} | Select-Object -First 1
               if ($entryButton) {break}
               Start-Sleep -Milliseconds 500
             }
@@ -105,10 +105,10 @@ jobs:
             Write-Host 'Gallery after invoking native Enter button:'
             Dump $nodes
             Snap 'velora-gallery' $win $handle
-            if ($nodes | Where-Object {$_.Current.Name -in @('进入','Enter')}) {throw 'Gallery entry remained visible'}
-            $search = $nodes | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::Edit -and $_.Current.Name -match '搜索|Search'}
-            if (!$search) {throw 'Gallery search field could not be verified by accessibility'}
-            Write-Host 'PASS: native home, gallery navigation and search control.'
+            if ($nodes | Where-Object {$_.Current.Name -in @((-join (0x8fdb,0x5165 | ForEach-Object {[char]$_})),'Enter')}) {throw 'Gallery entry remained visible'}
+            $search = $nodes | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::Button -and $_.Current.Name -eq (-join (0x6536,0x96c6,0x7d20,0x6750 | ForEach-Object {[char]$_}))}
+            if (!$search) {throw 'Gallery collect button could not be verified by accessibility'}
+            Write-Host 'PASS: native home, gallery navigation and collect button.'
           } finally { if (!$p.HasExited) { Stop-Process -Id $p.Id } }
       - uses: actions/upload-artifact@v6
         if: always()
