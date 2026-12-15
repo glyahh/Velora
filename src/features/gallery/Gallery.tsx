@@ -397,6 +397,13 @@ export function Gallery() {
   const sidebarCollapsed = !nav.open;
   const reduced = useReducedMotion();
 
+  const scrollArea = useRef<HTMLDivElement>(null);
+  // New results start at the first row. Opening details or updating a record
+  // leaves the query and scroll position untouched.
+  useLayoutEffect(() => {
+    if (view === "library") scrollArea.current?.scrollTo(0, 0);
+  }, [view, category.id, trash, searchQuery, techFilter, tierFilter, sortMode]);
+
   const searchInputRef = useRef<HTMLInputElement>(null);
   const cardRenameInputRef = useRef<HTMLInputElement>(null);
 
@@ -1157,7 +1164,7 @@ export function Gallery() {
                   </div>
                 )}
               </div>
-              <div className="gallery-scroll">
+              <div className="gallery-scroll" ref={scrollArea}>
                 {visibleItems.length === 0 ? (
                   <section className="paper-empty">{renderEmptyState()}</section>
                 ) : (
