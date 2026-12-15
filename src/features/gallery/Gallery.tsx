@@ -392,7 +392,7 @@ export function Gallery() {
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
 
   const nav = useNavigation(
-    homeMode || agent || lightbox || Boolean(panel || contextMenu || sourceView),
+    homeMode || agent || lightbox || Boolean(passage || panel || contextMenu || sourceView),
   );
   const sidebarCollapsed = !nav.open;
   const reduced = useReducedMotion();
@@ -405,6 +405,10 @@ export function Gallery() {
   }, [view, category.id, trash, searchQuery, techFilter, tierFilter, sortMode]);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
+  useLayoutEffect(() => {
+    if (!passage && panel === "search") searchInputRef.current?.focus({ preventScroll: true });
+  }, [panel, passage]);
+
   const cardRenameInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -428,7 +432,12 @@ export function Gallery() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Enter" && event.target === document.body && homeMode && !passage && !event.isComposing && !event.repeat && !document.querySelector("dialog[open]")) {
+      if (passage) {
+        if (event.key === "Tab" || event.key === "Enter" ||
+          ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k")) event.preventDefault();
+        return;
+      }
+      if (event.key === "Enter" && event.target === document.body && homeMode && !event.isComposing && !event.repeat && !document.querySelector("dialog[open]")) {
         handleSelectCategory(categories[0]);
         return;
       }
@@ -908,7 +917,7 @@ export function Gallery() {
       />
   );
   return (
-    <div className="studio-shell studio-library" data-passage={passage??undefined}>
+    <div className="studio-shell studio-library" inert={passage !== null} data-passage={passage??undefined}>
       <StudioNotice />
       {!agent && titlebar()}
       {agent ? (
@@ -1070,7 +1079,6 @@ export function Gallery() {
                         <Search size={16} aria-hidden="true" />
                         <input
                           ref={searchInputRef}
-                          autoFocus
                           type="search"
                           value={searchQuery}
                           onChange={event => setSearchQuery(event.target.value)}
