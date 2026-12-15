@@ -66,19 +66,36 @@ async function videoFrames(file: File) {
     video.src = url;
     await loaded;
     if (!Number.isFinite(video.duration)) throw new Error("请提供有确定长度的片段");
-    const times: number[] = [],
-      frames: string[] = [];
-    for (let i = 0; i < 8; i++) {
-      const time = (Math.max(0, video.duration - 0.03) * i) / 7;
+    // Keep both endpoints and the largest visual change from each interval.
+    const small = document.createElement("canvas");
+    small.width = 32;
+    small.height = 18;
+    const ctx = small.getContext("2d", {willReadFrequently:true});
+    if (!ctx) throw Error("无法读取画面");
+    const samples = Math.min(20, Math.max(2, Math.ceil(video.duration * 24)));
+    const candidates: {time:number; image:string; difference:number}[] = [];
+    let previous: Uint8ClampedArray | undefined;
+    for (let i = 0; i < samples; i++) {
+      const time = Math.max(0, video.duration - 0.03) * i / (samples - 1);
+      if (i && time === 0) break;
       if (i) {
         const done = wait("seeked");
         video.currentTime = time;
         await done;
       }
-      times.push(Math.round(video.currentTime * 1000));
-      frames.push(renderImage(video, video.videoWidth, video.videoHeight));
+      ctx.drawImage(video,0,0,32,18);
+      const data = ctx.getImageData(0,0,32,18).data;
+      let difference = 0;
+      if (previous) for (let j=0;j<data.length;j++) difference += Math.abs(data[j] - previous[j]);
+      previous = data;
+      const slot = samples <= 8 ? i : i === 0 ? 0 : i === samples - 1 ? 7 : 1 + Math.floor((i - 1) * 6 / (samples - 2));
+      if (!candidates[slot] || difference > candidates[slot].difference) {
+        candidates[slot] = {time:Math.round(video.currentTime * 1000),
+          image:renderImage(video,video.videoWidth,video.videoHeight),difference};
+      }
     }
-    return { times, frames };
+    const selected = candidates.filter(Boolean);
+    return { times:selected.map(frame => frame.time), frames:selected.map(frame => frame.image) };
   } finally {
     video.removeAttribute("src");
     video.load();
