@@ -3,11 +3,11 @@
 
 <p align="center"><img src="media/cover.png" width="100%" alt="Velora"></p>
 
-<p align="center"><a href="https://github.com/glyahh/personal-design-studio/releases/download/v0.3.20/Personal-Design-Studio-0.3.20-Windows-x64-setup.exe"><img src="media/windows-ja.svg" width="264" alt="Windows 版を入手 0.3.20"></a></p>
+<p align="center"><a href="https://github.com/glyahh/personal-design-studio/releases/download/v1.0.0/Velora-1.0.0-Windows-x64-setup.exe"><img src="media/windows-ja.svg" width="264" alt="Windows 版を入手 1.0.0"></a></p>
 
-<p align="center"><sub>ダウンロード版は Personal Design Studio 0.3.20 です。 <a href="CHANGELOG.md">Velora は現在ソースコードのみ公開しています。</a></sub></p>
+<p align="center"><sub>Windows 用のデザイン素材集。気になる UI を集め、オフラインで動きを試し、Agent と一緒に細部を仕上げられます。</sub></p>
 
-<p align="center"><sub><a href="https://github.com/glyahh/personal-design-studio/releases/tag/v0.3.20">更新内容</a>　 · 　<a href="https://github.com/glyahh/personal-design-studio/releases">過去のバージョン</a></sub></p>
+<p align="center"><sub><a href="https://github.com/glyahh/personal-design-studio/releases/tag/v1.0.0">更新内容</a>　 · 　<a href="https://github.com/glyahh/personal-design-studio/releases">過去のバージョン</a></sub></p>
 
 <p align="center"><a href="#gallery"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ja-tab0-gold.svg"><img src="media/ja-tab0.svg" width="31%" alt="ギャラリー"></picture></a> <a href="#sync"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ja-tab1-gold.svg"><img src="media/ja-tab1.svg" width="31%" alt="クラウド同期"></picture></a> <a href="#agent"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ja-tab2-gold.svg"><img src="media/ja-tab2.svg" width="31%" alt="Agent"></picture></a></p>
 
@@ -15,7 +15,7 @@
 <details open>
 <summary><strong>Ⅰ　ギャラリー</strong></summary>
 
-<p>プロジェクトごとに散らばったアニメーションやコンポーネント、ページを一つのギャラリーに。名前やタグで探して、オフラインでもプレビューできます。</p>
+<p>名前、タグ、技術名、ドメインを組み合わせて検索できます。複数の素材をまとめて分類したり、お気に入りに追加したりできます。</p>
 
 <p align="center"><img width="100%" src="media/gallery.png" alt="青いベルベットに並ぶ五つの絵画"></p>
 
@@ -32,6 +32,8 @@
 <p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="media/sky-chart.png"><img src="media/sky-chart.gif" width="100%" alt="山と海の間を行き交う金色の星"></picture></p>
 
 <p>初期設定では素材をこの端末だけに保存します。同期先には OneDrive、Notion、GitHub のプライベートリポジトリ、任意のフォルダーを選べます。</p>
+
+<p>カバーを変更しても元画像は端末に残ります。同期の対象はカバーです。元画像の移行にはバックアップを使ってください。</p>
 
 </details>
 
@@ -52,14 +54,14 @@
 <hr>
 
 <a name="install"></a>
-<details open>
+<details>
 <summary><strong>Ⅳ　インストールと更新</strong></summary>
 
 <img align="right" src="media/key.svg" width="16%" alt="">
 
 <p><strong>Windows 10 / 11 x64</strong><br>Microsoft Edge WebView2 Runtime が必要です。</p>
 
-<p><a href="https://github.com/glyahh/personal-design-studio/releases/download/v0.3.20/Personal-Design-Studio-0.3.20-Windows-x64-setup.exe">インストーラー</a>　 · 　<a href="https://github.com/glyahh/personal-design-studio/releases/download/v0.3.20/Personal-Design-Studio-0.3.20-Windows-x64-setup.exe.sha256">チェックサム</a></p>
+<p><a href="https://github.com/glyahh/personal-design-studio/releases/download/v1.0.0/Velora-1.0.0-Windows-x64-setup.exe">インストーラー</a>　 · 　<a href="https://github.com/glyahh/personal-design-studio/releases/download/v1.0.0/Velora-1.0.0-Windows-x64-setup.exe.sha256">チェックサム</a></p>
 
 <p><strong>初回インストール</strong>　インストーラーを実行し、インストール先を選びます。</p>
 
@@ -69,14 +71,16 @@
 
 <p><strong>ダウンロードの確認</strong>　両方のファイルを同じフォルダーに保存し、そこで PowerShell を開いて次のコマンドを実行します。結果が <code>True</code> ならチェックサムは一致しています。<code>False</code> なら両方のファイルをダウンロードし直して再確認してください。</p>
 
-<pre><code>$file = 'Personal-Design-Studio-0.3.20-Windows-x64-setup.exe'
+<pre><code>$file = 'Velora-1.0.0-Windows-x64-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected</code></pre>
+
+<p>ギャラリーのフィルターメニューからバックアップできます。暗号化されていない ZIP に元画像、下書き、設定が入ります。同期をオフにして復元すると、不足分だけが追加されます。</p>
 
 </details>
 
 <a name="build"></a>
-<details open>
+<details>
 <summary><strong>Ⅴ　ソースからビルド</strong></summary>
 
 <img align="right" src="media/compass.svg" width="16%" alt="">

@@ -3,11 +3,11 @@
 
 <p align="center"><img src="media/cover.png" width="100%" alt="Velora"></p>
 
-<p align="center"><a href="https://github.com/glyahh/personal-design-studio/releases/download/v0.3.20/Personal-Design-Studio-0.3.20-Windows-x64-setup.exe"><img src="media/windows.png" width="264" alt="下载 Windows 版 0.3.20"></a></p>
+<p align="center"><a href="https://github.com/glyahh/personal-design-studio/releases/download/v1.0.0/Velora-1.0.0-Windows-x64-setup.exe"><img src="media/windows-zh.svg" width="264" alt="下载 Windows 版 1.0.0"></a></p>
 
-<p align="center"><sub>下载的是 Personal Design Studio 0.3.20。 <a href="CHANGELOG.md">Velora 尚未发布，可从源码构建。</a></sub></p>
+<p align="center"><sub>Velora 是一款为 Windows 设计的本地素材库。收集界面灵感，离线试用交互，再和 Agent 一起打磨细节。</sub></p>
 
-<p align="center"><sub><a href="https://github.com/glyahh/personal-design-studio/releases/tag/v0.3.20">更新说明</a>　 · 　<a href="https://github.com/glyahh/personal-design-studio/releases">历史版本</a></sub></p>
+<p align="center"><sub><a href="https://github.com/glyahh/personal-design-studio/releases/tag/v1.0.0">更新说明</a>　 · 　<a href="https://github.com/glyahh/personal-design-studio/releases">历史版本</a></sub></p>
 
 <p align="center"><a href="#gallery"><picture><source media="(prefers-color-scheme: dark)" srcset="media/tab0-gold.svg"><img src="media/tab0.svg" width="31%" alt="画廊"></picture></a> <a href="#sync"><picture><source media="(prefers-color-scheme: dark)" srcset="media/tab1-gold.svg"><img src="media/tab1.svg" width="31%" alt="云端同步"></picture></a> <a href="#agent"><picture><source media="(prefers-color-scheme: dark)" srcset="media/tab2-gold.svg"><img src="media/tab2.svg" width="31%" alt="Agent 微调"></picture></a></p>
 
@@ -15,7 +15,7 @@
 <details open>
 <summary><strong>Ⅰ　画廊</strong></summary>
 
-<p>把散落在各个项目里的动效、组件和页面收进个人画廊。按名称或标签搜索，离线也能预览。</p>
+<p>把名称、标签、技术栈或网站域名组合起来搜索。选中多件素材，就能一起收藏或分类。</p>
 
 <p align="center"><img width="100%" src="media/gallery.png" alt="蓝色丝绒前的五幅画，中央是夕阳下的山谷"></p>
 
@@ -32,6 +32,8 @@
 <p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="media/sky-chart.png"><img src="media/sky-chart.gif" width="100%" alt="两端的山和海之间，金色星点沿轨道往返"></picture></p>
 
 <p>素材默认保存在本机。开启同步后，你可以把素材库存到 OneDrive、Notion、私有 GitHub 仓库或自选文件夹。</p>
+
+<p>给图片换封面时，原图仍保存在本机。同步传输封面，原图请用本机备份迁移。</p>
 
 </details>
 
@@ -52,14 +54,14 @@
 <hr>
 
 <a name="install"></a>
-<details open>
+<details>
 <summary><strong>Ⅳ　安装与升级</strong></summary>
 
 <img align="right" src="media/key.svg" width="16%" alt="">
 
 <p><strong>Windows 10 / 11 x64</strong><br>运行应用需要 Microsoft Edge WebView2 Runtime。</p>
 
-<p><a href="https://github.com/glyahh/personal-design-studio/releases/download/v0.3.20/Personal-Design-Studio-0.3.20-Windows-x64-setup.exe">下载安装包</a>　 · 　<a href="https://github.com/glyahh/personal-design-studio/releases/download/v0.3.20/Personal-Design-Studio-0.3.20-Windows-x64-setup.exe.sha256">下载校验文件</a></p>
+<p><a href="https://github.com/glyahh/personal-design-studio/releases/download/v1.0.0/Velora-1.0.0-Windows-x64-setup.exe">下载安装包</a>　 · 　<a href="https://github.com/glyahh/personal-design-studio/releases/download/v1.0.0/Velora-1.0.0-Windows-x64-setup.exe.sha256">下载校验文件</a></p>
 
 <p><strong>第一次安装</strong>　运行安装包，选好安装目录。</p>
 
@@ -69,14 +71,16 @@
 
 <p><strong>核对下载文件</strong>　把安装包和校验文件放在同一个文件夹，在该文件夹打开 PowerShell，运行下面的命令。结果为 <code>True</code> 表示校验值相符。若为 <code>False</code>，请重新下载后再核对。</p>
 
-<pre><code>$file = 'Personal-Design-Studio-0.3.20-Windows-x64-setup.exe'
+<pre><code>$file = 'Velora-1.0.0-Windows-x64-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected</code></pre>
+
+<p>在画廊的「筛选和排序」里备份本机素材库。备份包含本机原图、草稿和偏好，ZIP 未加密。关闭同步后恢复，只补回缺失的内容。</p>
 
 </details>
 
 <a name="build"></a>
-<details open>
+<details>
 <summary><strong>Ⅴ　从源码构建</strong></summary>
 
 <img align="right" src="media/compass.svg" width="16%" alt="">

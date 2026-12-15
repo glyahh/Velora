@@ -3,11 +3,11 @@
 
 <p align="center"><img src="media/cover.png" width="100%" alt="Velora"></p>
 
-<p align="center"><a href="https://github.com/glyahh/personal-design-studio/releases/download/v0.3.20/Personal-Design-Studio-0.3.20-Windows-x64-setup.exe"><img src="media/windows-en.svg" width="264" alt="Windows download 0.3.20"></a></p>
+<p align="center"><a href="https://github.com/glyahh/personal-design-studio/releases/download/v1.0.0/Velora-1.0.0-Windows-x64-setup.exe"><img src="media/windows-en.svg" width="264" alt="Windows download 1.0.0"></a></p>
 
-<p align="center"><sub>This download installs Personal Design Studio 0.3.20. <a href="CHANGELOG.md">Velora is available in source only.</a></sub></p>
+<p align="center"><sub>A local-first design studio for Windows. Collect UI references, try interactions offline, and refine your work with Agent.</sub></p>
 
-<p align="center"><sub><a href="https://github.com/glyahh/personal-design-studio/releases/tag/v0.3.20">Release notes</a>　 · 　<a href="https://github.com/glyahh/personal-design-studio/releases">All releases</a></sub></p>
+<p align="center"><sub><a href="https://github.com/glyahh/personal-design-studio/releases/tag/v1.0.0">Release notes</a>　 · 　<a href="https://github.com/glyahh/personal-design-studio/releases">All releases</a></sub></p>
 
 <p align="center"><a href="#gallery"><picture><source media="(prefers-color-scheme: dark)" srcset="media/en-tab0-gold.svg"><img src="media/en-tab0.svg" width="31%" alt="Gallery"></picture></a> <a href="#sync"><picture><source media="(prefers-color-scheme: dark)" srcset="media/en-tab1-gold.svg"><img src="media/en-tab1.svg" width="31%" alt="Cloud sync"></picture></a> <a href="#agent"><picture><source media="(prefers-color-scheme: dark)" srcset="media/en-tab2-gold.svg"><img src="media/en-tab2.svg" width="31%" alt="Agent"></picture></a></p>
 
@@ -15,7 +15,7 @@
 <details open>
 <summary><strong>Ⅰ　Gallery</strong></summary>
 
-<p>Keep animations, components and pages from different projects in one gallery. Search by name or tag and preview your work offline.</p>
+<p>Combine names, tags, technologies and domains in one search. Select several pieces to organize or favorite them together.</p>
 
 <p align="center"><img width="100%" src="media/gallery.png" alt="Five framed paintings on blue velvet"></p>
 
@@ -32,6 +32,8 @@
 <p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="media/sky-chart.png"><img src="media/sky-chart.gif" width="100%" alt="Gold stars travel between mountain and sea"></picture></p>
 
 <p>Your library stays on your computer until you turn on sync. Choose OneDrive, Notion, a private GitHub repository or a folder of your own.</p>
+
+<p>Changing a cover keeps the original image on this device. Sync transfers the cover. Use a local backup to move the original.</p>
 
 </details>
 
@@ -52,14 +54,14 @@
 <hr>
 
 <a name="install"></a>
-<details open>
+<details>
 <summary><strong>Ⅳ　Install or update</strong></summary>
 
 <img align="right" src="media/key.svg" width="16%" alt="">
 
 <p><strong>Windows 10 / 11 x64</strong><br>The app requires the Microsoft Edge WebView2 Runtime.</p>
 
-<p><a href="https://github.com/glyahh/personal-design-studio/releases/download/v0.3.20/Personal-Design-Studio-0.3.20-Windows-x64-setup.exe">Download installer</a>　 · 　<a href="https://github.com/glyahh/personal-design-studio/releases/download/v0.3.20/Personal-Design-Studio-0.3.20-Windows-x64-setup.exe.sha256">Download checksum</a></p>
+<p><a href="https://github.com/glyahh/personal-design-studio/releases/download/v1.0.0/Velora-1.0.0-Windows-x64-setup.exe">Download installer</a>　 · 　<a href="https://github.com/glyahh/personal-design-studio/releases/download/v1.0.0/Velora-1.0.0-Windows-x64-setup.exe.sha256">Download checksum</a></p>
 
 <p><strong>First installation</strong> Run the installer and choose where to install the app.</p>
 
@@ -69,14 +71,16 @@
 
 <p><strong>Verify the download</strong> Save both files in one folder, open PowerShell there and run the following commands. A result of <code>True</code> means the checksums match. If you get <code>False</code>, download both files again and retry.</p>
 
-<pre><code>$file = 'Personal-Design-Studio-0.3.20-Windows-x64-setup.exe'
+<pre><code>$file = 'Velora-1.0.0-Windows-x64-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected</code></pre>
+
+<p>Back up your library from the gallery’s filter menu. The unencrypted ZIP includes local originals, drafts and preferences. Turn off sync to restore missing items without replacing existing work.</p>
 
 </details>
 
 <a name="build"></a>
-<details open>
+<details>
 <summary><strong>Ⅴ　Build from source</strong></summary>
 
 <img align="right" src="media/compass.svg" width="16%" alt="">

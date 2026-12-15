@@ -3,11 +3,11 @@
 
 <p align="center"><img src="media/cover.png" width="100%" alt="Velora"></p>
 
-<p align="center"><a href="https://github.com/glyahh/personal-design-studio/releases/download/v0.3.20/Personal-Design-Studio-0.3.20-Windows-x64-setup.exe"><img src="media/windows-ko.svg" width="264" alt="Windows용 다운로드 0.3.20"></a></p>
+<p align="center"><a href="https://github.com/glyahh/personal-design-studio/releases/download/v1.0.0/Velora-1.0.0-Windows-x64-setup.exe"><img src="media/windows-ko.svg" width="264" alt="Windows용 다운로드 1.0.0"></a></p>
 
-<p align="center"><sub>다운로드 버전은 Personal Design Studio 0.3.20입니다. <a href="CHANGELOG.md">Velora는 현재 소스 코드로만 제공됩니다.</a></sub></p>
+<p align="center"><sub>Windows용 로컬 디자인 스튜디오입니다. UI 참고 자료를 모으고 오프라인에서 동작을 확인한 뒤 Agent와 함께 세부 사항을 다듬어 보세요.</sub></p>
 
-<p align="center"><sub><a href="https://github.com/glyahh/personal-design-studio/releases/tag/v0.3.20">변경 사항</a>　 · 　<a href="https://github.com/glyahh/personal-design-studio/releases">모든 버전</a></sub></p>
+<p align="center"><sub><a href="https://github.com/glyahh/personal-design-studio/releases/tag/v1.0.0">변경 사항</a>　 · 　<a href="https://github.com/glyahh/personal-design-studio/releases">모든 버전</a></sub></p>
 
 <p align="center"><a href="#gallery"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ko-tab0-gold.svg"><img src="media/ko-tab0.svg" width="31%" alt="갤러리"></picture></a> <a href="#sync"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ko-tab1-gold.svg"><img src="media/ko-tab1.svg" width="31%" alt="클라우드 동기화"></picture></a> <a href="#agent"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ko-tab2-gold.svg"><img src="media/ko-tab2.svg" width="31%" alt="Agent"></picture></a></p>
 
@@ -15,7 +15,7 @@
 <details open>
 <summary><strong>Ⅰ　갤러리</strong></summary>
 
-<p>여러 프로젝트에 흩어진 모션, 컴포넌트, 페이지를 한곳에 모아 보세요. 이름이나 태그로 찾고 오프라인에서도 미리 볼 수 있습니다.</p>
+<p>이름, 태그, 기술 이름과 도메인을 조합해 검색하세요. 여러 자료를 선택해 한꺼번에 분류하거나 즐겨찾기에 추가할 수 있습니다.</p>
 
 <p align="center"><img width="100%" src="media/gallery.png" alt="푸른 벨벳 앞에 놓인 그림 다섯 점"></p>
 
@@ -32,6 +32,8 @@
 <p align="center"><picture><source media="(prefers-reduced-motion: reduce)" srcset="media/sky-chart.png"><img src="media/sky-chart.gif" width="100%" alt="산과 바다 사이를 오가는 금빛 별"></picture></p>
 
 <p>동기화를 켜기 전에는 자료를 현재 기기에만 저장합니다. OneDrive, Notion, GitHub 비공개 저장소 또는 원하는 폴더를 선택할 수 있습니다.</p>
+
+<p>표지를 바꿔도 원본은 이 기기에 남습니다. 동기화는 표지를 전송합니다. 원본을 옮기려면 로컬 백업을 사용하세요.</p>
 
 </details>
 
@@ -52,14 +54,14 @@
 <hr>
 
 <a name="install"></a>
-<details open>
+<details>
 <summary><strong>Ⅳ　설치 및 업데이트</strong></summary>
 
 <img align="right" src="media/key.svg" width="16%" alt="">
 
 <p><strong>Windows 10 / 11 x64</strong><br>Microsoft Edge WebView2 Runtime이 필요합니다.</p>
 
-<p><a href="https://github.com/glyahh/personal-design-studio/releases/download/v0.3.20/Personal-Design-Studio-0.3.20-Windows-x64-setup.exe">설치 파일</a>　 · 　<a href="https://github.com/glyahh/personal-design-studio/releases/download/v0.3.20/Personal-Design-Studio-0.3.20-Windows-x64-setup.exe.sha256">체크섬 파일</a></p>
+<p><a href="https://github.com/glyahh/personal-design-studio/releases/download/v1.0.0/Velora-1.0.0-Windows-x64-setup.exe">설치 파일</a>　 · 　<a href="https://github.com/glyahh/personal-design-studio/releases/download/v1.0.0/Velora-1.0.0-Windows-x64-setup.exe.sha256">체크섬 파일</a></p>
 
 <p><strong>처음 설치할 때</strong>　설치 파일을 실행하고 설치 폴더를 선택하세요.</p>
 
@@ -69,14 +71,16 @@
 
 <p><strong>다운로드 확인</strong>　두 파일을 같은 폴더에 저장하고 해당 폴더에서 PowerShell을 열어 아래 명령을 실행하세요. 결과가 <code>True</code>이면 체크섬이 일치합니다. <code>False</code>이면 두 파일을 다시 내려받고 확인하세요.</p>
 
-<pre><code>$file = 'Personal-Design-Studio-0.3.20-Windows-x64-setup.exe'
+<pre><code>$file = 'Velora-1.0.0-Windows-x64-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected</code></pre>
+
+<p>갤러리 필터 메뉴에서 라이브러리를 백업할 수 있습니다. 암호화되지 않은 ZIP에 원본 이미지, 초안과 환경설정이 들어 있습니다. 동기화를 끄고 복원하면 없는 항목만 추가됩니다.</p>
 
 </details>
 
 <a name="build"></a>
-<details open>
+<details>
 <summary><strong>Ⅴ　소스에서 빌드하기</strong></summary>
 
 <img align="right" src="media/compass.svg" width="16%" alt="">

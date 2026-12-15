@@ -1,7 +1,7 @@
 [package]
 name = "personal-design-studio"
-version = "0.3.20"
-description = "A Swiss-style Windows desktop shell for curating, previewing, and reusing UI/UX design assets."
+version = "1.0.0"
+description = "Velora is a local-first design studio for Windows. Collect UI references, preview interactions offline, and refine your work with an AI agent."
 license = "MIT"
 edition = "2021"
 publish = false
