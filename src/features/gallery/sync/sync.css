@@ -712,3 +712,39 @@
     animation: none !important;
   }
 }
+
+.sync-panel {
+  & .sync-changes {
+    margin: -4px 0 18px;
+    color: var(--grey);
+    font-size: 13px;
+  }
+  & .sync-changes summary { cursor: pointer; }
+  & .sync-changes ul { max-height: min(28vh, 200px); overflow-y: auto; }
+  & .sync-changes li,
+  & .sync-version {
+    display: flex;
+    gap: 10px;
+    padding: 8px 0;
+    align-items: center;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+  }
+  & .sync-changes strong { flex: none; }
+  & .sync-version strong { margin-right: 8px; }
+  & .sync-version img,
+  & .sync-version > .placeholder,
+  & .sync-version > svg {
+    width: 54px;
+    height: 32px;
+    border-radius: 4px;
+    flex: none;
+    object-fit: cover;
+  }
+  & .sync-version small,
+  & .sync-changes small {
+    display: block;
+    color: var(--muted);
+    margin-top: 3px;
+  }
+}

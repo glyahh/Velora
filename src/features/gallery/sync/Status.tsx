@@ -15,8 +15,8 @@ import {
   RefreshCw,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
-import type { CatalogItem, useCatalog } from "../catalog";
+import { useEffect, useRef, useState } from "react";
+import { itemCover, type CatalogItem, type useCatalog } from "../catalog";
 import { loadCover } from "../preview";
 import { Skyline } from "./Skyline";
 import { services, type Provider, type SyncView } from "./state";
@@ -42,24 +42,31 @@ export function Mark({ provider }: { provider: Provider }) {
 }
 
 export function Thumbnail({ item }: { item?: CatalogItem }) {
+  const placeholder = useRef<HTMLSpanElement>(null);
   const [cover, setCover] = useState<string | null>(null);
   useEffect(() => {
+    const node = placeholder.current;
+    if (!node || !item || item.cover || (!item.hasCover && !item.versionKey)) return;
     let active = true;
-    setCover(null);
-    if (item?.versionKey && !item.cover) {
-      void loadCover(item.id, item.versionKey).then((url) => {
-        if (active) setCover(url);
-      });
-    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      const request = item.hasCover ? itemCover(item) : loadCover(item.id, item.versionKey!);
+      void request.then((url) => {
+        if (active) setCover(url ?? null);
+      }).catch(() => { if (active) setCover(null); });
+    });
+    observer.observe(node);
     return () => {
       active = false;
+      observer.disconnect();
     };
-  }, [item?.id, item?.versionKey, item?.cover]);
+  }, [item]);
   const url = item?.cover || cover;
   return url ? (
     <img alt="" src={url} />
   ) : (
-    <span className="placeholder">
+    <span className="placeholder" ref={placeholder}>
       <File size={14} />
     </span>
   );
@@ -81,6 +88,9 @@ function lastVerified(date: string | null) {
 function summary(view: SyncView, count: number) {
   const { provider, phase, completed, total } = view;
   const folder = provider === "folder";
+  const retry = view.retryAt && view.retryAt * 1000 > Date.now()
+    ? new Date(view.retryAt * 1000).toLocaleTimeString("zh-CN", { hour12: false }) + " 重试"
+    : "";
   switch (phase) {
     case "off":
       return {
@@ -97,9 +107,9 @@ function summary(view: SyncView, count: number) {
         meta: completed + " / " + total,
       };
     case "offline":
-      return { icon: CloudOff, label: "等待联网", meta: "" };
+      return { icon: CloudOff, label: "等待联网", meta: retry };
     case "attention":
-      return { icon: CloudAlert, label: "需要处理", meta: "" };
+      return { icon: CloudAlert, label: "需要处理", meta: retry };
     case "folder":
       return {
         icon: FolderCheck,
@@ -127,7 +137,6 @@ type Props = {
 export function Status({ store, pending, perform, choose, close, local }: Props) {
   const {
     sync: { view, read, accept },
-    reload,
   } = store;
   const { provider, phase, enabled } = view;
   const [open, setOpen] = useState(false);
@@ -151,7 +160,7 @@ export function Status({ store, pending, perform, choose, close, local }: Props)
   };
   async function resolve(id: string, choice: "both" | "local" | "remote") {
     await invoke("resolve_conflict", { id, choice, epoch: view.epoch, seq: view.seq });
-    await Promise.all([reload(), read()]);
+    await read();
   }
   return (
     <>
@@ -231,7 +240,7 @@ export function Status({ store, pending, perform, choose, close, local }: Props)
               {rows.map((row) => (
                 <div key={row.id}>
                   <div className="asset">
-                    <Thumbnail item={entries.get(row.id)} />
+                    <Thumbnail key={entries.get(row.id)?.revision} item={entries.get(row.id)} />
                     <span className="asset-name" title={row.name}>
                       {row.name}
                     </span>
@@ -249,6 +258,24 @@ export function Status({ store, pending, perform, choose, close, local }: Props)
                       )}
                     </aside>
                   </div>
+                  {row.state === "conflict" && row.versions?.map((version, i, all) => (
+                    <div className="sync-version" key={i}>
+                      {version.local ? <Thumbnail key={entries.get(row.id)?.revision} item={entries.get(row.id)} />
+                        : version.cover ? <img alt="" src={version.cover} /> : <File size={14} />}
+                      <div>
+                        <strong>{version.local ? "本机" : folder ? "文件夹" : "云端"}
+                          {!version.local && all.filter((v) => !v.local).length > 1 && (i === all.length - 1 ? "（选用版本）" : "（其他分支）")}
+                        </strong>
+                        <span>{version.name}{version.trashed && " · 废纸篓"}</span>
+                        <small>
+                          {version.edited && Number.isFinite(Date.parse(version.edited))
+                            ? new Date(version.edited).toLocaleString("zh-CN")
+                            : "无修改时间"}
+                          {version.package && " · " + version.package.slice(0, 8)}
+                        </small>
+                      </div>
+                    </div>
+                  ))}
                   {row.state === "conflict" && (
                     <div className="resolutions">
                       <button
@@ -260,7 +287,7 @@ export function Status({ store, pending, perform, choose, close, local }: Props)
                       </button>
                       <button
                         className="quiet"
-                        disabled={pending || busy}
+                        disabled={pending || busy || (row.versions?.length ? !row.versions.some((v) => v.local) : false)}
                         onClick={() => void perform(() => resolve(row.id, "local"))}
                       >
                         保留本机版
