@@ -1,17 +1,22 @@
-// Read the actual gallery slot once, then move a single crop over it. The
-// image compensates for the crop's aspect ratio so the painting never stretches.
 export function arrival(art, smooth) {
-  const rect = art.getBoundingClientRect();
+  // Read layout only on arrival and resize, never during a normal frame.
+  let rect, width, height, targetX, targetY, radius, inView;
+  function resize() {
+    rect = art.getBoundingClientRect();
+    const viewport = art.closest(".gallery-scroll")?.getBoundingClientRect();
+    inView = viewport && rect.width && rect.height &&
+      rect.top >= viewport.top && rect.bottom <= viewport.bottom &&
+      rect.left >= viewport.left && rect.right <= viewport.right;
+    width = innerWidth;
+    height = innerHeight;
+    targetX = rect.x + (rect.width - width) / 2;
+    targetY = rect.y + (rect.height - height) / 2;
+    const cover = art.parentElement;
+    radius = cover ? Math.max(0, parseFloat(getComputedStyle(cover).borderTopLeftRadius) - cover.clientLeft) : 0;
+    art.style.visibility = inView ? "hidden" : "";
+  }
+  resize();
   if (!rect.width || !rect.height) return;
-  const viewport = art.closest(".gallery-scroll").getBoundingClientRect();
-  const inView = rect.top >= viewport.top && rect.bottom <= viewport.bottom &&
-    rect.left >= viewport.left && rect.right <= viewport.right;
-  const width = innerWidth, height = innerHeight;
-  const targetX = rect.x + (rect.width - width) / 2;
-  const targetY = rect.y + (rect.height - height) / 2;
-  const cover = art.parentElement;
-  const style = getComputedStyle(cover);
-  const radius = Math.max(0, parseFloat(style.borderTopLeftRadius) - cover.clientLeft);
   const aspect = art.naturalWidth / art.naturalHeight;
   const wall = document.createElement("div");
   wall.setAttribute("aria-hidden", "true");
@@ -22,8 +27,6 @@ export function arrival(art, smooth) {
   tile.append(picture);
   wall.append(tile);
   document.body.append(wall);
-  // The original stays in layout. Reveal it only when the two crops coincide.
-  if (inView) art.style.visibility = "hidden";
 
   function land(s) {
     const pull = smooth((s - 1.07) / 0.60);
@@ -49,6 +52,13 @@ export function arrival(art, smooth) {
   }
   return {
     land,
+    resize() {
+      resize();
+      wall.style.removeProperty("--backdrop");
+      wall.style.opacity = "";
+      tile.style.borderRadius = "";
+      tile.style.opacity = "";
+    },
     dispose() {
       art.style.visibility = "";
       wall.remove();

@@ -24,7 +24,14 @@ async function water(form, signal, reduce) {
   const tex = document.createElement("canvas");
   tex.width = 1440;
   tex.height = 590;
-  tex.getContext("2d").drawImage(image, 240, 397, 1440, 590, 0, 0, 1440, 590);
+  // Keep the reference framing (75% across, just below the horizon),
+  // including when a local replacement has a different resolution.
+  const centerY = image.naturalHeight * (692 / 1152);
+  const width = Math.min(image.naturalWidth * 0.75, 2 * (image.naturalHeight - centerY) * tex.width / tex.height);
+  const height = width * tex.height / tex.width;
+  tex.getContext("2d").drawImage(image,
+    (image.naturalWidth - width) / 2, centerY - height / 2,
+    width, height, 0, 0, tex.width, tex.height);
   const canvas = document.createElement("canvas");
   canvas.className = "portal-liquid";
   canvas.ariaHidden = "true";
@@ -110,22 +117,31 @@ export function mount(home) {
   const layer = document.createElement("canvas");
   let ceiling = 1080;
   let previous = 0;
+  let activeAt = origin;
+  function wake() {
+    activeAt = performance.now();
+  }
+  for (const event of ["pointermove", "pointerdown", "keydown", "input", "focusin"]) {
+    home.addEventListener(event, wake, { signal });
+  }
   layer.className = "portal-sky";
   function paint(now) {
     const t = (now - origin) / 1000;
     render(t, [t, Number(form.contains(document.activeElement)), 0, 0]);
     stars.draw(t);
-    drawWater?.(now);
   }
   function repeat(now) {
     if (document.hidden || reduce.matches || signal.aborted) return;
-    if (now - previous >= 16) {
+    // Allow the entire 2.6 s liquid decay to finish before throttling.
+    const interval = 16 + 48 * smooth((now - activeAt - 3000) / 7000);
+    if (now - previous >= interval) {
       if (previous && now - previous > 160 && ceiling > 440) {
         ceiling = Math.max(440, Math.floor(ceiling * 0.7));
         resize();
       }
       previous = now;
       paint(now);
+      drawWater?.(now);
     }
     frame = requestAnimationFrame(repeat);
   }
@@ -143,6 +159,7 @@ export function mount(home) {
   }
   function sync() {
     previous = 0;
+    wake();
     cancelAnimationFrame(frame);
     if (!render) return;
     layer.hidden = reduce.matches;
@@ -170,7 +187,10 @@ export function mount(home) {
       })
       .catch(console.warn);
   init();
-  window.addEventListener("resize", resize, { signal });
+  window.addEventListener("resize", () => {
+    wake();
+    if (resize() && finish && !reduce.matches) paint(performance.now());
+  }, { signal });
   document.addEventListener("visibilitychange", sync, { signal });
   reduce.addEventListener(
     "change",
@@ -254,7 +274,7 @@ export function mount(home) {
     let raf = 0;
     const complete = (cancelled = false) => {
       cancelAnimationFrame(raf);
-      window.removeEventListener("resize", interrupt);
+      window.removeEventListener("resize", retarget);
       reduce.removeEventListener("change", interrupt);
       document.removeEventListener("visibilitychange", interrupt);
       canvas.remove();
@@ -269,9 +289,10 @@ export function mount(home) {
       finish = null;
       if (!signal.aborted && !cancelled) done();
     };
+    const retarget = () => wall?.resize();
     const interrupt = () => complete();
     finish = complete;
-    window.addEventListener("resize", interrupt);
+    window.addEventListener("resize", retarget);
     reduce.addEventListener("change", interrupt);
     document.addEventListener("visibilitychange", interrupt);
     document.body.append(canvas);
