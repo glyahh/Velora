@@ -32,6 +32,15 @@ jobs:
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
       - name: Build the frontend
         run: pnpm build
+      - name: Check public artwork and notices
+        shell: pwsh
+        run: |
+          $localImages = git ls-files -- 'src/components/studio/portal/*.jpg' 'src/components/studio/portal/*.webp'
+          if ($LASTEXITCODE -or $localImages) { throw 'Exclude local portal images from public commits. Use the procedural fallback.' }
+          if (!(Test-Path src-tauri/THIRD_PARTY_NOTICES.md)) { throw 'Include the bundled renderer license notices.' }
+          if (Get-ChildItem dist/assets -File | Where-Object Name -Match '^(sky|ocean|landers-peak)-.*\.(jpg|webp)$') {
+            throw 'The public build contains local artwork. Build from a clean checkout.'
+          }
       - name: Check the desktop application
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --target x86_64-pc-windows-msvc --release --bins -- -D warnings
       - name: Package the Windows installer
