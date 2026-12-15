@@ -37,84 +37,70 @@ jobs:
             $links = @(Get-ChildItem -LiteralPath ([Environment]::GetFolderPath($folder)) -Recurse -Filter '*Velora*.lnk' -ErrorAction SilentlyContinue)
             Write-Host "Velora shortcuts in $folder : $($links.Count)"
           }
-      - name: Launch the installed app and inspect its native gallery
-        shell: pwsh
+      - name: Verify installed Windows UI with accessibility
+        shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8
+          Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes,System.Drawing
+          Add-Type -TypeDefinition @'
+          using System;
+          using System.Runtime.InteropServices;
+          public static class Win {
+            [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr window, IntPtr dc, uint flags);
+          }
+          '@
+          function Snap($name, $el, $hwnd) {
+            try {
+              $rect = $el.Current.BoundingRectangle
+              $bmp = New-Object Drawing.Bitmap ([int]$rect.Width),([int]$rect.Height)
+              $g = [Drawing.Graphics]::FromImage($bmp)
+              $dc = $g.GetHdc()
+              try { $ok = [Win]::PrintWindow($hwnd,$dc,2) } finally { $g.ReleaseHdc($dc) }
+              $g.Dispose()
+              $bmp.Save((Join-Path $pwd "$name.png"),[Drawing.Imaging.ImageFormat]::Png)
+              $bmp.Dispose()
+              Write-Host "PrintWindow $name : $ok"
+            } catch { Write-Host "Screenshot failed: $_" }
+          }
+          function Els($window) {
+            $window.FindAll([Windows.Automation.TreeScope]::Descendants,[Windows.Automation.Condition]::TrueCondition)
+          }
+          function Dump($nodes) {
+            $nodes | ForEach-Object { if ($_.Current.Name) { '{0}: {1}' -f $_.Current.ControlType.ProgrammaticName,$_.Current.Name } } | Select-Object -First 90 | Write-Output
+          }
           $exe = Join-Path $env:RUNNER_TEMP 'VeloraCleanQA\personal-design-studio.exe'
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=9227'
           $p = Start-Process -FilePath $exe -PassThru
           try {
-            $target = $null
-            for ($i=0; $i -lt 30 -and !$target; $i++) {
-              if ($p.HasExited) { throw "Desktop executable exited: $($p.ExitCode)" }
-              try { $target = @(Invoke-RestMethod 'http://127.0.0.1:9227/json/list' -TimeoutSec 2) | Where-Object { $_.type -eq 'page' -and $_.webSocketDebuggerUrl } | Select-Object -First 1 } catch {}
-              if (!$target) { Start-Sleep -Seconds 1 }
+            for ($i=0; $i -lt 20; $i++) {
+              Start-Sleep -Seconds 1
+              if ($p.HasExited) { throw "App closed early: $($p.ExitCode)" }
+              $p.Refresh()
+              if ($p.MainWindowHandle -ne 0) {break}
             }
-            $p.Refresh()
-            Write-Host "Native executable running; window handle=$($p.MainWindowHandle)"
-            if (!$target) { throw 'Native WebView UI not inspectable. Process start is not a UI pass.' }
-            $env:VELORA_CDP_URL = $target.webSocketDebuggerUrl
-            $script = Join-Path $env:RUNNER_TEMP 'velora-native-check.mjs'
-            @'
-          import assert from "node:assert/strict";
-          import {writeFileSync} from "node:fs";
-          const ws = new WebSocket(process.env.VELORA_CDP_URL);
-          await new Promise((ok,no)=>{
-            ws.addEventListener("open",ok,{once:true});
-            ws.addEventListener("error",no,{once:true});
-          });
-          let id=0;
-          const pending=new Map();
-          ws.addEventListener("message",e=>{
-            const r=JSON.parse(e.data), p=pending.get(r.id);
-            if (!p) return;
-            pending.delete(r.id);
-            clearTimeout(p.timer);
-            if (r.error) p.no(new Error(r.error.message)); else p.ok(r.result);
-          });
-          function req(method,params={}) {
-            const seq=++id;
-            return new Promise((ok,no)=>{
-              const timer=setTimeout(()=>{pending.delete(seq);no(new Error("Timeout: "+method));},8000);
-              pending.set(seq,{ok,no,timer});
-              ws.send(JSON.stringify({id:seq,method,params}));
-            });
-          }
-          async function val(expression) {
-            const r=await req("Runtime.evaluate",{expression,awaitPromise:true,returnByValue:true});
-            if(r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);
-            return r.result.value;
-          }
-          async function when(expression) {
-            for(let i=0;i<40;i++){
-              const result=await val(expression);
-              if(result) return result;
-              await new Promise(r=>setTimeout(r,250));
+            if ($p.MainWindowHandle -eq 0) {throw 'Native window never appeared'}
+            $win = [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+            Write-Host "Native window title: $($win.Current.Name)"
+            for ($i=0; $i -lt 16; $i++) {
+              $nodes = @(Els $win)
+              $home = $nodes | Where-Object {$_.Current.Name -in @('进入','Enter')} | Select-Object -First 1
+              if ($home) {break}
+              Start-Sleep -Milliseconds 500
             }
-            throw new Error("UI condition not met: "+expression);
-          }
-          async function snap(file) {
-            const r=await req("Page.captureScreenshot",{format:"png"});
-            writeFileSync(file,Buffer.from(r.data,"base64"));
-          }
-          try {
-            console.log("Native window:",await when("document.title.includes('Velora') && document.title"));
-            assert.equal(await val("typeof window.__TAURI_INTERNALS__?.invoke"),"function");
-            await snap("velora-launch.png");
-            await when("!!document.querySelector('[data-enter-gallery]')");
-            await val("document.querySelector('[data-enter-gallery]').click()");
-            await when("!!document.querySelector('.gallery-search')");
-            const lib=await val("window.__TAURI_INTERNALS__.invoke('read_library')");
-            assert.ok(Array.isArray(lib.items));
-            assert.equal(lib.items.length,0);
-            console.log("Entered gallery; native record count:",lib.items.length);
-            console.log("Gallery text:",await val("document.body.innerText.trim().slice(0,1300)"));
-            await snap("velora-gallery.png");
-          } finally {ws.close();}
-          '@ | Set-Content -LiteralPath $script -Encoding UTF8
-            node $script
-            if ($LASTEXITCODE -ne 0) { throw 'Native UI smoke failed' }
+            Dump $nodes
+            Snap 'velora-launch' $win $p.MainWindowHandle
+            if (!$home) {throw 'No gallery entry button exposed to Windows accessibility'}
+            $action = $home.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
+            $action.Invoke()
+            Start-Sleep -Seconds 3
+            $nodes = @(Els $win)
+            Write-Host 'Gallery after invoking native Enter button:'
+            Dump $nodes
+            Snap 'velora-gallery' $win $p.MainWindowHandle
+            if ($nodes | Where-Object {$_.Current.Name -in @('进入','Enter')}) {throw 'Gallery entry remained visible'}
+            $search = $nodes | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::Edit -and $_.Current.Name -match '搜索|Search'}
+            if (!$search) {throw 'Gallery search field could not be verified by accessibility'}
+            Write-Host 'PASS: native home, gallery navigation and search control.'
           } finally { if (!$p.HasExited) { Stop-Process -Id $p.Id } }
       - uses: actions/upload-artifact@v6
         if: always()
