@@ -1,5 +1,5 @@
 import { motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { AssetSpecimenCover } from "@/components/studio/AssetSpecimenCover";
 import type { CatalogItem } from "@/features/gallery/catalog";
 import { loadCover } from "@/features/gallery/preview";
@@ -13,18 +13,63 @@ interface AssetCoverProps {
   canLoad: boolean;
 }
 
-export function AssetCover({ item, displayName, index, large = false, canLoad }: AssetCoverProps) {
+// One observer for all grid slots. The scroll container clips intersections
+// even when the prepainted gallery sits behind the opaque home page.
+const listeners = new WeakMap<Element, (visible: boolean) => void>();
+const viewport = new IntersectionObserver(entries => {
+  for (const entry of entries) listeners.get(entry.target)?.(entry.isIntersecting);
+});
+
+export function AssetCover(props: AssetCoverProps) {
+  if (props.large) return <LoadedCover {...props} />;
+  return <GalleryCover {...props} />;
+}
+
+function GalleryCover(props: AssetCoverProps) {
+  const [visible, setVisible] = useState(false);
+  const observe = useCallback((node: HTMLDivElement | null) => {
+    if (!node) return;
+    listeners.set(node, setVisible);
+    viewport.observe(node);
+    return () => {
+      viewport.unobserve(node);
+      listeners.delete(node);
+    };
+  }, []);
+  return <div ref={observe} className="size-full">{visible && <LoadedCover {...props} />}</div>;
+}
+
+const waiting = new Set<() => void>();
+let reading = 0;
+function pump() {
+  while (reading < 4 && waiting.size) {
+    const next = waiting.values().next().value!;
+    waiting.delete(next);
+    next();
+  }
+}
+
+function LoadedCover({ item, displayName, index, large = false, canLoad }: AssetCoverProps) {
   const versionKey = canLoad && !item.cover ? item.versionKey : null;
   const [cover, setCover] = useState<{ versionKey: string; url: string } | null>(null);
 
   useEffect(() => {
     if (!versionKey) return;
     let active = true;
-    void loadCover(item.id, versionKey).then((url) => {
-      if (active && url) setCover({ versionKey, url });
-    });
+    const read = () => {
+      reading++;
+      void loadCover(item.id, versionKey).then(url => {
+        if (active && url) setCover({ versionKey, url });
+      }).finally(() => {
+        reading--;
+        pump();
+      });
+    };
+    waiting.add(read);
+    pump();
     return () => {
       active = false;
+      waiting.delete(read);
     };
   }, [item.id, versionKey]);
 

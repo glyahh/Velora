@@ -280,7 +280,7 @@ export function loadCover(id: string, versionKey: string): Promise<string | null
 
   const request = invoke<string>("load_cover", { id, versionKey })
     .then((dataUrl) => {
-      if (coverCache.size >= 64) coverCache.clear();
+      if (coverCache.size >= 64) coverCache.delete(coverCache.keys().next().value!);
       coverCache.set(versionKey, dataUrl);
       return dataUrl;
     })
