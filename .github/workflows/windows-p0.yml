@@ -41,6 +41,13 @@ jobs:
           if (Get-ChildItem dist/assets -File | Where-Object Name -Match '^(sky|ocean|landers-peak)-.*\.(jpg|webp)$') {
             throw 'The public build contains local artwork. Build from a clean checkout.'
           }
+      - name: Check gallery interactions in Edge
+        shell: pwsh
+        run: |
+          $env:VELORA_SMOKE_TOOLS = Join-Path $env:RUNNER_TEMP 'velora-checks'
+          npm install --prefix $env:VELORA_SMOKE_TOOLS --ignore-scripts --no-audit --no-fund @playwright/test@1.57.0
+          if ($LASTEXITCODE) { throw 'Could not install the browser checks' }
+          node .github/velora-smoke.mjs
       - name: Check the desktop application
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --target x86_64-pc-windows-msvc --release --bins -- -D warnings
       - name: Package the Windows installer
