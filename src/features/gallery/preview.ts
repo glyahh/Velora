@@ -1,4 +1,4 @@
-import { reportFailure } from "@/components/studio/FailureNotice";
+import { reportFailure } from "@/components/studio/StudioNotice";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { CatalogItem } from "./catalog";
@@ -280,7 +280,7 @@ export function loadCover(id: string, versionKey: string): Promise<string | null
 
   const request = invoke<string>("load_cover", { id, versionKey })
     .then((dataUrl) => {
-      if (coverCache.size >= 64) coverCache.clear();
+      if (coverCache.size >= 64) coverCache.delete(coverCache.keys().next().value!);
       coverCache.set(versionKey, dataUrl);
       return dataUrl;
     })

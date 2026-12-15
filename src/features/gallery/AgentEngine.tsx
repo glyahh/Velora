@@ -1,4 +1,4 @@
-import { reportFailure } from "@/components/studio/FailureNotice";
+import { reportFailure } from "@/components/studio/StudioNotice";
 import { invoke } from "@tauri-apps/api/core";
 import {
   ArrowLeft, Box, Check, ChevronDown, ChevronRight, Cloud, FileTerminal, Laptop, Plus,
@@ -240,14 +240,20 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
   const query = manualModel.toLowerCase();
   const requiresModel = tool.id === "local" || tool.id === "cloud" || !!tool.custom;
   const defaults = requiresModel || tool.id === "native" ? [] : [""];
-  const modelChoices = [...new Set([...defaults, ...tool.models, ...(detected ?? []), model])]
+  const modelChoices = [...new Set([...(model ? [model] : []), ...(detected ?? []), ...defaults, ...tool.models])]
     .filter(value => {
       if (!value && requiresModel) return false;
       return value.toLowerCase().includes(query) || modelLabel(tool, value).toLowerCase().includes(query);
     });
   const canUseManual = manualModel && !modelChoices.includes(manualModel);
-  const cliTools = tools.filter(item => !["native","local","cloud"].includes(item.id));
-  const settingsTools = tools.filter(item => item.id === "local" || item.id === "cloud");
+  function priority(item: Tool) {
+    if (item.id === tool.id) return 0;
+    if (item.custom || config.commands[item.id] || config.models[item.id] ||
+        (item.id === "native" && config.native) || (item.id === "local" && config.local) ||
+        (item.id === "cloud" && config.cloud) || (item.id === "codex" && config.codex)) return 1;
+    return 2;
+  }
+  const orderedTools = [...tools].sort((a,b) => priority(a) - priority(b));
   const title = panel && {
     tools: "AI 工具", setup: "模型设置", models: tool.name, effort: "思考强度",
     edit: subject?.name || "自定义 CLI", remove: "移除工具",
@@ -533,7 +539,7 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
       </div>
       {(panel === "tools" || panel === "setup") && <>
         {scanning && panel === "tools" && <div className="engine-scan" role="status">正在检测</div>}
-        <div className="engine-choices">{row({ id:"native", ...builtins.native })}<hr/>{cliTools.map(row)}<hr/>{settingsTools.map(row)}</div>
+        <div className="engine-choices">{orderedTools.map(row)}</div>
         <hr/><button className="engine-choice engine-secondary" type="button" onClick={addCustom}><Plus/>自定义 CLI</button>
       </>}
       {panel === "models" && <>

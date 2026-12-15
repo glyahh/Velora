@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { AgencyPrismLight } from "./AgentHistoryLight";
 
-type HistoryEntry = { id: string; brief: string; number: number; operation?: "generated" | "edited" };
+type HistoryEntry = { summary?: string; id: string; brief: string; number: number; operation?: "generated" | "edited" };
 type PositionStyle = CSSProperties & { "--history-x": string; "--history-y": string };
 
 export function AgentHistory({
@@ -124,7 +124,7 @@ export function AgentHistory({
                 ref={(node) => { items.current[i] = node; }}
                 type="button"
                 className="agent-history-entry"
-                title={version.brief}
+                title={[version.brief, version.summary].filter(Boolean).join("\n")}
                 style={style}
                 hidden={i !== index && Math.abs(offset) > 3.1}
                 aria-pressed={i === index}
@@ -147,6 +147,8 @@ export function AgentHistory({
                 <span data-studio-content={version.operation === "generated" ? "user" : undefined}>
                   {version.brief.slice(0, 48) || "草稿"}
                 </span>
+                {version.summary && version.summary !== version.brief &&
+                  <small className="version-summary" data-studio-content="user">{version.summary}</small>}
               </button>
             );
           })}

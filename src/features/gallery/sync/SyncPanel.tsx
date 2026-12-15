@@ -1,4 +1,4 @@
-import { reportFailure } from "@/components/studio/FailureNotice";
+import { reportFailure } from "@/components/studio/StudioNotice";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import {
   ArrowLeft,
@@ -186,6 +186,7 @@ export function SyncPanel({
       case "status":
         return (
           <Status
+            close={close}
             store={store}
             pending={pending}
             perform={perform}
@@ -394,6 +395,19 @@ export function SyncPanel({
               <span>冲突 {plan.conflicts}</span>
               <span>受限 {plan.blocked}</span>
             </div>
+            {!!plan.changes?.length && (
+              <details className="sync-changes">
+                <summary>查看变动清单（{plan.changes.length}）</summary>
+                <ul>
+                  {plan.changes.map((change, index) => (
+                    <li key={index}>
+                      <strong>{change.action}</strong>
+                      <span>{change.name}{change.reason && <small>{change.reason}</small>}</span>
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
             <div className="actionrow">
               <button
                 className="quiet"

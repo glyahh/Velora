@@ -142,6 +142,7 @@ type GlyphBackgroundProps = React.ComponentProps<"div"> & {
   shapeColor?: string;
   fontSize?: number;
   interactive?: boolean;
+  paused?: boolean;
   rest?: number;
   haze?: number;
   hoverInk?: number;
@@ -307,6 +308,7 @@ function GlyphBackgroundContent({
   shapeColor,
   fontSize = 10,
   interactive = true,
+  paused = false,
   rest = 0,
   haze = 0.1,
   hoverInk = 0.3,
@@ -323,7 +325,7 @@ function GlyphBackgroundContent({
   const inView = useInView(containerRef);
   const pageVisible = usePageVisible();
   const reduce = useReducedMotion() ?? false;
-  const playing = inView && pageVisible && !reduce;
+  const playing = !paused && inView && pageVisible && !reduce;
 
   const wavesRef = React.useRef<Wave[]>([]);
   const trailRef = React.useRef<{ x: number; y: number; t: number }[]>([]);

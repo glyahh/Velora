@@ -2,6 +2,11 @@ fn main() {
     println!("cargo:rerun-if-changed=icons/app.ico");
     println!("cargo:rerun-if-changed=icons/app.png");
     let manifest = tauri_build::AppManifest::new().commands(&[
+        "library_usage",
+        "backup_library",
+        "restore_library",
+        "read_image",
+        "save_draft_brief",
         "read_library",
         "save_record",
         "read_package",

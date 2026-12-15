@@ -77,7 +77,7 @@
 }
 .studio-agent[data-focused] .agent-columns .agent-output { grid-column: 2; grid-row: 1; padding: 0; }
 .studio-agent[data-focused] .agent-output .agent-stage { inset: 0; border-radius: 0; }
-.studio-agent[data-focused] :is(.studio-titlebar,.agent-conversation,.agent-output > :not(.agent-stage),.agent-notes,.agent-history,.agent-history-handle,.taste-invite) {
+.studio-agent[data-focused] :is(.studio-titlebar,.agent-conversation,.agent-output > :not(.agent-stage),.agent-notes,.agent-history,.agent-history-handle) {
   pointer-events: none;
   opacity: 0;
   visibility: hidden;

@@ -228,6 +228,11 @@ fn main() -> tauri::Result<()> {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            library::backup::library_usage,
+            library::backup::backup_library,
+            library::backup::restore_library,
+            library::read_image,
+            library::save_draft_brief,
             library::read_library,
             library::save_record,
             library::read_package,
@@ -280,7 +285,7 @@ fn main() -> tauri::Result<()> {
             let window =
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                     .disable_drag_drop_handler()
-                    .title("Personal Design Studio")
+                    .title("Velora")
                     .inner_size(1380.0, 860.0)
                     .min_inner_size(920.0, 580.0)
                     .decorations(false)

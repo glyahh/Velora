@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="312" height="60" viewBox="0 0 312 60">
+<defs><linearGradient id="lacquer" x2="0" y2="1"><stop stop-color="#9f352b"/><stop offset="1" stop-color="#6e1716"/></linearGradient><linearGradient id="leaf"><stop stop-color="#ba904d"/><stop offset=".38" stop-color="#ffe2a2"/><stop offset="1" stop-color="#cc9b5b"/></linearGradient></defs>
+<path fill="url(#lacquer)" stroke="#82372a" d="M9 1H303Q303 9 311 9V51Q303 51 303 59H9Q9 51 1 51V9Q9 9 9 1Z"/>
+<path fill="none" stroke="url(#leaf)" stroke-width=".95" d="M12 4H300Q300 12 308 12V48Q300 48 300 56H12Q12 48 4 48V12Q12 12 12 4Z"/>
+<g fill="none" stroke="#f8d69c" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M38 18V34M31 28L38 35L45 28M27 34V40H49V34"/><path opacity=".8" d="M211 17V43" stroke-width=".9"/></g>
+<text x="129" y="36" text-anchor="middle" fill="#fff3dc" font-family="Segoe UI, Yu Gothic, Malgun Gothic, sans-serif" font-weight="600" font-size="15" letter-spacing="0">下载 Windows 版</text>
+<text x="255" y="36" text-anchor="middle" fill="#f8dda5" font-family="Georgia" font-size="18" letter-spacing=".6">0.4.0</text></svg>

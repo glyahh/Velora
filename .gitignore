@@ -7,6 +7,10 @@
 !/.node-version
 !/LICENSE
 !/README.md
+!/README.zh-CN.md
+!/README.ja.md
+!/README.ko.md
+!/CHANGELOG.md
 !/index.html
 !/package.json
 !/pnpm-lock.yaml
@@ -16,14 +20,41 @@
 
 # Public README artwork
 !/media/
-!/media/download.png
-!/media/gallery.gif
+!/media/agent.png
+!/media/compass.svg
+!/media/cover.png
+!/media/en-tab0-gold.svg
+!/media/en-tab0.svg
+!/media/en-tab1-gold.svg
+!/media/en-tab1.svg
+!/media/en-tab2-gold.svg
+!/media/en-tab2.svg
 !/media/gallery.png
-!/media/hero.png
-!/media/sync.gif
-!/media/sync.png
-!/media/wave.gif
-!/media/wave.png
+!/media/ja-tab0-gold.svg
+!/media/ja-tab0.svg
+!/media/ja-tab1-gold.svg
+!/media/ja-tab1.svg
+!/media/ja-tab2-gold.svg
+!/media/ja-tab2.svg
+!/media/key.svg
+!/media/ko-tab0-gold.svg
+!/media/ko-tab0.svg
+!/media/ko-tab1-gold.svg
+!/media/ko-tab1.svg
+!/media/ko-tab2-gold.svg
+!/media/ko-tab2.svg
+!/media/sky-chart.gif
+!/media/sky-chart.png
+!/media/tab0-gold.svg
+!/media/tab0.svg
+!/media/tab1-gold.svg
+!/media/tab1.svg
+!/media/tab2-gold.svg
+!/media/tab2.svg
+!/media/windows-en.svg
+!/media/windows-ja.svg
+!/media/windows-ko.svg
+!/media/windows-zh.svg
 
 !/src/
 !/src/main.tsx
@@ -34,6 +65,7 @@
 !/src-tauri/Cargo.toml
 !/src-tauri/build.rs
 !/src-tauri/tauri.conf.json
+!/src-tauri/shortcuts.nsh
 
 !/src-tauri/capabilities/
 !/src-tauri/capabilities/gallery.json
@@ -75,7 +107,7 @@
 !/src/components/studio/
 !/src/components/studio/AssetCover.tsx
 !/src/components/studio/AssetSpecimenCover.tsx
-!/src/components/studio/FailureNotice.tsx
+!/src/components/studio/StudioNotice.tsx
 !/src/components/studio/PreviewWorkbench.tsx
 !/src/components/studio/StudioContextMenu.tsx
 !/src/components/studio/StudioHome.tsx
@@ -150,3 +182,23 @@
 !/src/features/gallery/taste/session/
 !/src/features/gallery/taste/session/index.ts
 !/src/features/gallery/taste/taste.css
+
+!/src/components/studio/portal/
+!/src/components/studio/portal/*.js
+!/src/components/studio/portal/controller.d.ts
+!/src/components/studio/portal/home.css
+!/src/components/studio/portal/artwork.ts
+!/src-tauri/THIRD_PARTY_NOTICES.md
+# Local portal images are intentionally omitted from Git.
+
+!/src-tauri/src/library/
+!/src-tauri/src/library/backup.rs
+!/src/features/gallery/AgentInputs.tsx
+!/src/features/gallery/Backup.tsx
+!/src/features/gallery/Organize.tsx
+!/src/features/gallery/organize.css
+!/src/features/gallery/search.ts
+!/src/features/gallery/useCardWindow.ts
+!/src/features/gallery/archive.ts
+!/src/features/gallery/unpack.worker.ts
+!/.github/velora-smoke.mjs

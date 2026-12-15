@@ -124,6 +124,37 @@ struct Item {
     name: String,
     state: &'static str,
     message: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    versions: Vec<VersionInfo>,
+}
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct VersionInfo {
+    local: bool,
+    name: String,
+    trashed: bool,
+    edited: Option<String>,
+    cover: Option<String>,
+    package: Option<String>,
+}
+
+#[derive(Clone, Serialize)]
+struct Progress<'a> {
+    epoch: u64,
+    seq: u64,
+    completed: usize,
+    offset: usize,
+    patch: &'a [Item],
+}
+
+#[derive(Serialize)]
+struct Change {
+    name: String,
+    action: &'static str,
+    reason: String,
+}
+fn offline(message: &str) -> bool {
+    matches!(message, drive::NETWORK | notion::NETWORK)
 }
 #[derive(Clone, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -135,6 +166,8 @@ pub(crate) struct SyncView {
     completed: usize,
     total: usize,
     items: Vec<Item>,
+    library_version: u64,
+    retry_at: Option<i64>,
     last_sync: Option<String>,
     error: String,
     epoch: u64,
@@ -174,6 +207,7 @@ pub(crate) struct Plan {
     same: usize,
     conflicts: usize,
     blocked: usize,
+    changes: Vec<Change>,
 }
 struct Candidate {
     id: String,
@@ -239,6 +273,21 @@ impl Runtime {
             let _ = w.emit("sync-status", &self.view);
         }
     }
+    fn progress(&mut self, window: Option<&WebviewWindow>, offset: usize, index: usize) {
+        self.view.seq += 1;
+        if let Some(window) = window {
+            let _ = window.emit(
+                "sync-status",
+                Progress {
+                    epoch: self.view.epoch,
+                    seq: self.view.seq,
+                    completed: self.view.completed,
+                    offset,
+                    patch: &self.view.items[offset..=index],
+                },
+            );
+        }
+    }
     fn activate(&mut self, lib: &Library, binding: Binding, enabled: bool) -> Result<SyncView> {
         let last_sync = self
             .control
@@ -258,7 +307,10 @@ impl Runtime {
         )?;
         self.control = next;
         self.conflicts.clear();
-        self.view = self.control.view();
+        self.view = SyncView {
+            library_version: self.view.library_version,
+            ..self.control.view()
+        };
         lib.sync.generation.send_replace(self.control.epoch);
         if enabled {
             lib.sync.now.notify_one()
@@ -266,11 +318,21 @@ impl Runtime {
         Ok(self.view.clone())
     }
 }
+#[cfg(test)]
 pub(crate) fn save_local(
     lib: &Library,
     entry: Entry,
     expected: Option<&str>,
     local_only: bool,
+) -> Result<()> {
+    save_local_with_image(lib, entry, expected, local_only, None)
+}
+pub(crate) fn save_local_with_image(
+    lib: &Library,
+    entry: Entry,
+    expected: Option<&str>,
+    local_only: bool,
+    original: Option<&str>,
 ) -> Result<()> {
     let mut st = lib.sync.state()?;
     let id = entry.item.id.clone();
@@ -284,6 +346,12 @@ pub(crate) fn save_local(
     };
     let scope = st.control.binding.as_ref().map(Binding::scope);
     lib.save_with(entry, expected, false, None, |db| {
+        if let Some(image) = original {
+            db.execute(
+                "INSERT INTO originals(id,data) VALUES(?1,?2)",
+                params![id, image],
+            )?;
+        }
         if !trashed {
             db.execute(
                 "UPDATE sync_positions SET action=NULL WHERE id=?1 AND action IS NOT NULL",
@@ -343,8 +411,12 @@ async fn prepare(lib: &Library, target: Target) -> Result<Plan> {
         same: 0,
         conflicts: 0,
         blocked: 0,
+        changes: Vec::new(),
     };
     for job in &scan.jobs {
+        if let Some(change) = job.change(&scan) {
+            p.changes.push(change);
+        }
         match job.action {
             Decision::Push => p.upload += 1,
             Decision::Pull => p.download += 1,
@@ -516,12 +588,14 @@ async fn run(
                 let message =
                     drive::limited((until - chrono::Utc::now().timestamp()).max(1) as u64);
                 state.view.phase = "attention";
+                state.view.retry_at = Some(until);
                 state.view.error = message.clone();
                 state.emit(window);
                 return Err(message);
             }
         }
         state.view.phase = "checking";
+        state.view.retry_at = None;
         state.view.error.clear();
         state.emit(window);
         state.control.binding.clone().ok_or(MISSING)?
@@ -541,18 +615,19 @@ async fn run(
             let until = chrono::Utc::now()
                 .timestamp()
                 .saturating_add(seconds as i64);
+            state.view.retry_at = Some(until);
             lib.set(
                 &format!("syncDelay:{}", binding.scope()),
                 &until.to_string(),
             )?;
         }
         state.view.error = message.clone();
-        state.view.phase = if message.contains("网络") || message.contains("连接失败") {
+        state.view.phase = if offline(message) {
             "offline"
         } else {
             "attention"
         };
-    } else if state.view.items.iter().any(|i| i.message.contains("网络")) {
+    } else if state.view.items.iter().any(|i| offline(&i.message)) {
         state.view.phase = "offline";
     } else if state.view.items.iter().any(|i| i.state != "verified") {
         state.view.phase = "attention";
@@ -633,9 +708,11 @@ pub(crate) fn start(window: WebviewWindow) {
                 Ok(st) if drive::delay(&st.view.error).is_some() => {
                     drive::delay(&st.view.error).unwrap_or(900)
                 }
-                Ok(st) if st.view.phase == "offline" => {
+                Ok(mut st) if st.view.phase == "offline" || st.view.error == drive::SERVICE => {
                     let d = backoff;
                     backoff = (backoff * 2).min(900);
+                    st.view.retry_at = Some(chrono::Utc::now().timestamp() + d as i64);
+                    st.emit(Some(&window));
                     d
                 }
                 _ => {

@@ -28,10 +28,42 @@ jobs:
           package-manager-cache: false
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
+      - name: Check release branding and download targets
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $config = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          if ($config.version -ne $version) { throw 'Tauri and package versions differ' }
+          foreach ($name in 'README.md','README.zh-CN.md','README.ja.md','README.ko.md') {
+            $text = Get-Content -LiteralPath $name -Raw
+            $download = "/releases/download/v$version/Velora-$version-Windows-x64-setup.exe"
+            if (!$text.Contains("$download.sha256") -or !$text.Contains($download + '"')) { throw "Update $name for $version" }
+            foreach ($match in [regex]::Matches($text, '(?:src|srcset)="(media/[^"]+)"')) {
+              if (!(Test-Path -LiteralPath $match.Groups[1].Value)) { throw "Missing artwork in $name" }
+            }
+          }
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
       - name: Check formatting
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
       - name: Build the frontend
         run: pnpm build
+      - name: Check public artwork and notices
+        shell: pwsh
+        run: |
+          $localImages = git ls-files -- 'src/components/studio/portal/*.jpg' 'src/components/studio/portal/*.webp'
+          if ($LASTEXITCODE -or $localImages) { throw 'Exclude local portal images from public commits. Use the procedural fallback.' }
+          if (!(Test-Path src-tauri/THIRD_PARTY_NOTICES.md)) { throw 'Include the bundled renderer license notices.' }
+          if (Get-ChildItem dist/assets -File | Where-Object Name -Match '^(sky|ocean|landers-peak)-.*\.(jpg|webp)$') {
+            throw 'The public build contains local artwork. Build from a clean checkout.'
+          }
+      - name: Check gallery interactions in Edge
+        shell: pwsh
+        run: |
+          $env:VELORA_SMOKE_TOOLS = Join-Path $env:RUNNER_TEMP 'velora-checks'
+          npm install --prefix $env:VELORA_SMOKE_TOOLS --ignore-scripts --no-audit --no-fund @playwright/test@1.57.0
+          if ($LASTEXITCODE) { throw 'Could not install the browser checks' }
+          node .github/velora-smoke.mjs
       - name: Check the desktop application
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --target x86_64-pc-windows-msvc --release --bins -- -D warnings
       - name: Package the Windows installer
@@ -44,6 +76,7 @@ jobs:
           $binary = Get-Item "$app/personal-design-studio.exe"
           if ($binary.VersionInfo.ProductVersion -ne $version) { throw 'Unexpected application version' }
           $setup = Get-Item "$app/bundle/nsis/Personal Design Studio_${version}_x64-setup.exe"
+          $setup = Rename-Item -LiteralPath $setup.FullName -NewName "Velora-$version-Windows-x64-setup.exe" -PassThru
           $digest = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$digest  $($setup.Name)" | Set-Content -LiteralPath "$($setup.FullName).sha256" -Encoding ascii
       - uses: actions/upload-artifact@v6

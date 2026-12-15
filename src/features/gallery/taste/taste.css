@@ -1,17 +1,4 @@
-.taste-invite {
-  position: absolute;
-  top: 76px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 3;
-  display: flex;
-  padding: 3px 5px;
-  border-radius: 24px;
-  color: var(--studio-ink);
-  background: var(--studio-bg);
-  border: 1px solid var(--studio-border);
-}
-.taste-invite button, .taste-row button, .taste-actions button:not(.studio-btn-primary), .taste-clear {
+.taste-row button, .taste-actions button:not(.studio-btn-primary), .taste-clear {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -22,16 +9,14 @@
   border-radius: 20px;
   white-space: nowrap;
 }
-.taste-invite button:first-child svg { color: var(--studio-accent); }
-.taste-invite button:hover, .taste-panel button:not(.studio-btn-primary):hover:enabled {
+.taste-panel button:not(.studio-btn-primary):hover:enabled {
   background: var(--studio-surface-subtle);
   color: var(--studio-ink);
 }
 .studio-library dialog.library-sheet:has(.taste-panel) {
-  width: min(940px, 94vw);
+  width: min(750px, calc(100vw - 32px));
   max-height: 92vh;
-  padding: clamp(14px, 3vw, 28px);
-  background: var(--studio-bg);
+  padding: clamp(16px, 4vw, 24px);
 }
 .studio-library dialog.library-sheet:has(.taste-summary, .taste-panel > .taste-actions:only-child) {
   width: min(450px, 94vw);

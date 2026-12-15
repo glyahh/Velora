@@ -9,11 +9,9 @@ import {
   CloudAlert,
   House,
   PanelLeft,
-  PanelRight,
   RefreshCw,
   WandSparkles,
 } from "lucide-react";
-import { motion } from "motion/react";
 import { useEffect, useState, type ReactNode } from "react";
 import type { SyncView } from "@/features/gallery/sync/state";
 import { cn } from "@/lib/utils";
@@ -31,19 +29,11 @@ interface WindowTitlebarProps {
   pending: boolean;
   syncOpen: boolean;
   syncPhase: SyncView["phase"];
-  inspectorCollapsed: boolean;
   homeMode: boolean;
   onToggleSidebar: () => void;
-  onToggleInspector: () => void;
   onToggleHome: () => void;
 }
 
-const ICON_SPRING = {
-  type: "spring" as const,
-  stiffness: 520,
-  damping: 22,
-  mass: 0.65,
-};
 
 export function WindowTitlebar({
   sidebarCollapsed,
@@ -58,10 +48,8 @@ export function WindowTitlebar({
   pending,
   syncOpen,
   syncPhase,
-  inspectorCollapsed,
   homeMode,
   onToggleSidebar,
-  onToggleInspector,
   onToggleHome,
 }: WindowTitlebarProps) {
   const syncing = syncPhase === "checking" || syncPhase === "running";
@@ -134,10 +122,10 @@ export function WindowTitlebar({
 
   return (
     <header className="studio-titlebar" data-tauri-drag-region>
-      <div className="studio-titlebar-left">
+      {!homeMode && <div className="studio-titlebar-left">
         {agent && (
           <>
-            <button type="button" className="titlebar-tool-btn" aria-label={onAgentHome ? "返回 Agent 首页" : "组件库"} title={onAgentHome ? "返回 Agent 首页" : "返回组件库"} onClick={onAgentHome ?? onAgent}>
+            <button type="button" className="titlebar-tool-btn" aria-label={onAgentHome ? "返回 Agent 首页" : "画廊"} title={onAgentHome ? "返回 Agent 首页" : "返回画廊"} onClick={onAgentHome ?? onAgent}>
               <ArrowLeft size={16} />
             </button>
             <h1 aria-label="Agent">{agentTools}</h1>
@@ -159,26 +147,25 @@ export function WindowTitlebar({
         <button
           type="button"
           hidden={agent}
-          className={cn("titlebar-tool-btn", homeMode && "is-active")}
+          className="titlebar-tool-btn"
           onClick={onToggleHome}
-          aria-label={homeMode ? "进入画廊" : "欢迎页"}
-          title={homeMode ? "进入画廊" : "欢迎页"}
+          aria-label="欢迎页"
+          title="欢迎页"
         >
           <House size={15} strokeWidth={1.65} aria-hidden="true" />
         </button>
-      </div>
+      </div>}
 
       <div
         className="studio-titlebar-drag"
         data-tauri-drag-region
-        onDoubleClick={toggleMaximizeWindow}
       />
 
       {agent && workName && <span className="agent-work-name" title={workName}>{workName}</span>}
       <div className="studio-titlebar-right">
         {agent && previewControl}
+        {inLibrary && <>
         <button
-          hidden={agent}
           className={cn(
             "titlebar-tool-btn",
             (syncOpen || pending || syncPhase === "attention") && "is-active",
@@ -191,22 +178,10 @@ export function WindowTitlebar({
         >
           <SyncIcon size={16} className={syncing ? "sync-spin" : undefined} />
         </button>
-        <button hidden={agent} className="studio-agent-link" onClick={onAgent}>
+        <button className="studio-agent-link" onClick={onAgent}>
           <WandSparkles size={15} />Agent
         </button>
-        <motion.button
-          type="button"
-          className="titlebar-tool-btn"
-          whileHover={{ scale: 1.08 }}
-          whileTap={{ scale: 0.9 }}
-          transition={ICON_SPRING}
-          hidden={agent}
-          onClick={onToggleInspector}
-          aria-label={inspectorCollapsed ? "展开预览" : "折叠预览"}
-          title={inspectorCollapsed ? "展开预览" : "折叠预览"}
-        >
-          <PanelRight size={15} strokeWidth={1.65} aria-hidden="true" />
-        </motion.button>
+        </>}
 
         <div className="win-controls" role="group" aria-label="窗口控制">
           <button

@@ -1,0 +1,55 @@
+.library-sheet :is(.organize-form,.cover-editor) fieldset {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.organize-form strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.organize-form .library-tabs { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.organize-form select { color: var(--studio-ink); }
+.organize-rating, .organize-actions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.organize-rating span { font-size: 13px; margin-right: 8px; }
+.organize-rating button { padding: 4px; color: var(--studio-ink-secondary); }
+.organize-rating button:has([fill="currentColor"]),
+.organize-rating button:hover:enabled { color: var(--studio-accent); }
+.organize-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-block: 6px;
+  font-size: 13px;
+}
+.organize-actions button:not(.studio-btn-primary) { color: var(--studio-ink-secondary); }
+.organize-actions button:not(.studio-btn-primary):hover { color: var(--studio-accent-hover); }
+.organize-actions .studio-btn-primary { margin-left: auto; }
+.cover-editor > :is(canvas,img) {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1.86;
+  object-fit: cover;
+  border-radius: 14px;
+  background: var(--studio-surface-subtle);
+}
+.cover-editor canvas { cursor: grab; touch-action: none; }
+.cover-editor canvas:active { cursor: grabbing; }
+.cover-editor fieldset label { grid-template-columns: 44px 1fr; align-items: center; }
+.library-sheet .collect-form.cover-editor input[type="range"] {
+  padding: 0;
+  height: 18px;
+  accent-color: var(--studio-accent);
+  background: none;
+  box-shadow: none;
+}
+.cover-editor span { font-size: 13px; color: var(--studio-ink-secondary); }
+.organize-title { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.organize-title button { padding: 5px; }
+.organize-title button[aria-pressed=true] { color: var(--studio-accent); }
+.organize-form .library-tabs button { flex-direction: row; }

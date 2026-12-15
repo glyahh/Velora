@@ -15,7 +15,7 @@ const API: &str = "https://api.notion.com/v1";
 const MIB: usize = 1024 * 1024;
 const BAD: &str = "Notion 返回的数据不完整，请重试";
 const ACCESS: &str = "无法访问 Notion 页面，请确认已共享给集成并允许读取、插入和更新内容";
-const NETWORK: &str = "无法连接 Notion，请检查网络后重试";
+pub(super) const NETWORK: &str = "无法连接 Notion，请检查网络后重试";
 const CREDENTIAL: &str = "无法读取 Notion 本机集成，请手动配置";
 const IDENTITY: &str = "Notion 工作区或页面已变更，请重新连接";
 
@@ -189,7 +189,7 @@ impl Api {
                     }
                     tokio::time::sleep(Duration::from_secs(wait)).await;
                 }
-                500..=599 => return Err(NETWORK.into()),
+                500..=599 => return Err(drive::SERVICE.into()),
                 _ => return Err("Notion 未接受请求，请检查页面权限、素材库结构和附件大小".into()),
             }
         }

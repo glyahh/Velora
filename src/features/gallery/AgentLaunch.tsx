@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowUpRight, Check, History, Lightbulb, Palette, Sparkles } from "lucide-react";
+import { ArrowLeft, ArrowUpRight, Check, History, Lightbulb, Palette, ScanEye, Sparkles } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { CatalogItem, DraftSlot } from "./catalog";
 import { canReference, cardName, type Card } from "./DraftDeck";
@@ -14,6 +14,7 @@ type Props = {
   taste: ReturnType<typeof useTaste>;
   disabled: boolean;
   typing: boolean;
+  openTaste: () => void;
   suggest: (text: string, reference?: DraftSlot) => void;
   edit: (item: CatalogItem) => void;
   importFile: () => void;
@@ -71,7 +72,7 @@ export function AgentLaunch(props: Props) {
       ? previous.filter(id => id !== style.id) : [...previous, style.id]),
   }));
   const rows = [
-    { name: "审美偏好", icon: Palette, detail: styles || "选择喜欢的风格", options: preferences },
+    { name: "审美偏好", icon: Palette, detail: styles || "选择风格或做审美测试", options: preferences },
     { name: "猜你想做", icon: Sparkles, detail: recommendations[0].hint, options: recommendations },
     { name: "继续创作", icon: History, detail: cards.length ? cardName(cards[0].draft) : "导入已有作品", options: starters },
     { name: "给我灵感", icon: Lightbulb, detail: "做一张会呼吸的日落海报", options: ideas },
@@ -125,7 +126,7 @@ export function AgentLaunch(props: Props) {
         {rows.map(({ name, icon: Icon, detail }, index) =>
           <button type="button" className="launch-row" key={name} aria-label={name}
             disabled={index === 0 && !taste.profile} onClick={() => open(index)}>
-            <Icon/><span className={index === 0 && styles ? "has-style" : undefined}>{name}</span>
+            <Icon/><span className={index === 0 ? "has-style" : undefined}>{name}</span>
             <span className="launch-detail">{detail}</span><ArrowUpRight/>
           </button>)}
       </div> : <div className="launch-deck">
@@ -152,6 +153,9 @@ export function AgentLaunch(props: Props) {
             if (taste.profile && await taste.save({...taste.profile,styles:selection})) back();
           }}><Check/></button>}
       </div>}
+      {group === 0 && <button type="button" className="launch-taste" onClick={props.openTaste}>
+        <ScanEye/>审美测试
+      </button>}
     </section>
     {props.deck(recent && !typing)}
   </>;

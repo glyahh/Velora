@@ -1,4 +1,4 @@
-import { reportFailure } from "@/components/studio/FailureNotice";
+import { reportFailure } from "@/components/studio/StudioNotice";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useSync } from "./sync/state";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -21,6 +21,7 @@ export interface CatalogItem {
   review?: { note: string; reference: string; at: number; checked: boolean } | null;
   revision?: string;
   cover?: string | null;
+  hasCover?: boolean;
   trashed?: boolean;
   shared?: boolean;
   dirty?: boolean;
@@ -37,9 +38,10 @@ export type SaveItem = (
   item: CatalogItem,
   files?: Record<string, string>,
   localOnly?: boolean,
+  image?: { original?: string; allowDuplicate: boolean },
 ) => Promise<void>;
 export type DraftSlot = "draft" | `draft:${string}`;
-type ReadableSetting = DraftSlot | "agent" | "examples" | "taste" | "composer";
+type ReadableSetting = DraftSlot | "agent" | "examples" | "taste" | "composer" | "galleryView" | "entryArtworkRemoved";
 export function setting(key: ReadableSetting, value: string) {
   if (!isTauri()) {
     if (!value && key.startsWith("draft:")) localStorage.removeItem("studio." + key);
@@ -56,6 +58,7 @@ export function readSetting(key: ReadableSetting | "deck") {
   if (!isTauri()) return Promise.resolve(localStorage.getItem("studio." + key));
   return invoke<string | null>("read_setting", { key });
 }
+function reportSync(error: unknown) { reportFailure("同步未完成",error); }
 export function useCatalog() {
   const [library, setLibrary] = useState<LibrarySnapshot | null>(null);
   const [hasError, setHasError] = useState(false);
@@ -74,24 +77,30 @@ export function useCatalog() {
     setHasError(true);
     reportFailure("读取失败", error);
   }, []);
-  const sync = useSync(reload, report);
+  const sync = useSync(reload, report, reportSync);
   const readSync = sync.read;
   const refresh = useCallback(() => {
     setHasError(false);
     void reload().catch(report);
   }, [reload, report]);
   useEffect(refresh, [refresh]);
-  const save: SaveItem = useCallback(
-    async (item, files, localOnly = false) => {
-      const { revision, shared, dirty, conflict, ...entry } = item;
+  const save:  SaveItem = useCallback(
+    async (item, files, localOnly = false, image) => {
+      const { revision, shared, dirty, conflict, hasCover, ...entry } = item;
+      if (files) {
+        const parts = Object.entries(files);
+        const bytes = parts.reduce((n, [path, data]) => n + new TextEncoder().encode(path).length + data.length + 6, 1);
+        if (parts.length > 1024 || bytes > 192 * 1024 * 1024) throw Error("素材包超过 192 MiB 或 1024 个文件");
+      }
       const before = ++generation.current;
       const updated = await invoke<CatalogItem>("save_record", {
         entry,
         expected: revision ?? null,
         files: files ?? null,
         localOnly,
+        import: image,
       }).catch(async (error: unknown) => {
-        await reload().catch(report);
+        if (error !== "duplicate-asset") await reload().catch(report);
         throw error;
       });
       if (generation.current !== before || !library) {
@@ -106,7 +115,7 @@ export function useCatalog() {
           return { ...current, items };
         });
       }
-      void readSync().catch(report);
+      void readSync().catch(reportSync);
     },
     [reload, report, readSync, library],
   );
@@ -118,4 +127,11 @@ export function useCatalog() {
     sync,
     hasError,
   };
+}
+
+export async function itemCover(item: CatalogItem, original = false) {
+  if (item.hasCover && item.revision) {
+    return invoke<string | null>("read_image", { id: item.id, revision: item.revision, original });
+  }
+  return item.cover ?? null;
 }

@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="276" height="89" viewBox="0 0 276 89">
+<style>text{fill:#f7dfbd}</style>
+<g fill="none" stroke="#b58c55"><path d="M9 12H267M9 77H267" stroke-width=".85"/><g transform="translate(46 44)" stroke-width="1.25"><path d="M-17 23Q0 -20 18 -22Q24 -3 0 6L9 -3L-8 8M-16 17Q4 -4 18 -22M-9 5Q-16 -17 18 -22L3 -12L9 -20M-20 24H18"/><path d="M-7 4l0 -10"/><path d="M-4 1l1 -10"/><path d="M-1 -2l2 -10"/><path d="M2 -5l3 -10"/><path d="M5 -8l4 -10"/><path d="M8 -11l5 -10"/></g></g>
+<text x="155" y="54" text-anchor="middle" font-family="Georgia, Yu Mincho, Malgun Gothic, serif" font-weight="600" font-size="29" letter-spacing="1">Agent</text>
+<path d="M248 39l6 6-6 6-6-6Z" fill="#b54e38"/></svg>
