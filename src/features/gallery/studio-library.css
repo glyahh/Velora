@@ -1042,3 +1042,6 @@
 .batch-tools button { display:flex; align-items:center; padding:4px; font-size:13px; }
 .batch-tools button:nth-child(2) { color:var(--brick); font-weight:600; }
 .studio-context-menu { max-height:calc(100vh - 12px); overflow-y:auto; }
+
+.collect-actions { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+.collect-actions .studio-btn-primary { margin-left:auto; }

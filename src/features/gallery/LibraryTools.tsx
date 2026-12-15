@@ -170,12 +170,14 @@ export function Collect({
           multiple ref={node => { node?.setAttribute("webkitdirectory", ""); }} />
         <input name="name" maxLength={120} aria-label="名称" placeholder="名称（可选）"
           value={names[mode] ?? ""} onChange={event => setNames({...names, [mode]:event.target.value})}/>
-        {mode !== "link" && !(mode === "file" && isImage) &&
+        <div className="collect-actions">
+          {mode !== "link" && !(mode === "file" && isImage) &&
           <StudioSelect value={kind} options={categories} ariaLabel="素材分类" onChange={setKind} />}
         <button className="studio-btn-primary" disabled={busy}>
           <Archive size={15} />
           {busy ? "正在保存…" : duplicate ? "已有相同素材，仍然保存" : mode === "link" ? "保存参考" : "保存到画廊"}
         </button>
+        </div>
       </form>
     </Sheet>
   );
