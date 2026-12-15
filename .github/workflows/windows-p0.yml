@@ -28,6 +28,22 @@ jobs:
           package-manager-cache: false
       - name: Install locked dependencies
         run: pnpm install --frozen-lockfile
+      - name: Check release branding and download targets
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $config = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          if ($config.version -ne $version) { throw 'Tauri and package versions differ' }
+          foreach ($name in 'README.md','README.zh-CN.md','README.ja.md','README.ko.md') {
+            $text = Get-Content -LiteralPath $name -Raw
+            $download = "/releases/download/v$version/Velora-$version-Windows-x64-setup.exe"
+            if (!$text.Contains("$download.sha256") -or !$text.Contains($download + '"')) { throw "Update $name for $version" }
+            foreach ($match in [regex]::Matches($text, '(?:src|srcset)="(media/[^"]+)"')) {
+              if (!(Test-Path -LiteralPath $match.Groups[1].Value)) { throw "Missing artwork in $name" }
+            }
+          }
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
       - name: Check formatting
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
       - name: Build the frontend
@@ -60,6 +76,7 @@ jobs:
           $binary = Get-Item "$app/personal-design-studio.exe"
           if ($binary.VersionInfo.ProductVersion -ne $version) { throw 'Unexpected application version' }
           $setup = Get-Item "$app/bundle/nsis/Personal Design Studio_${version}_x64-setup.exe"
+          $setup = Rename-Item -LiteralPath $setup.FullName -NewName "Velora-$version-Windows-x64-setup.exe" -PassThru
           $digest = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$digest  $($setup.Name)" | Set-Content -LiteralPath "$($setup.FullName).sha256" -Encoding ascii
       - uses: actions/upload-artifact@v6

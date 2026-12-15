@@ -49,7 +49,9 @@ impl Repo {
     fn new(client: Client, name: &str, token: String) -> Result<Self> {
         let name =
             checked_repository(name).ok_or("请输入 GitHub 仓库地址，格式为 所有者/仓库名")?;
-        if name.eq_ignore_ascii_case("glyahh/personal-design-studio") {
+        if name.eq_ignore_ascii_case("glyahh/Velora")
+            || name.eq_ignore_ascii_case("glyahh/personal-design-studio")
+        {
             return Err("请选择私有素材仓库，不能使用客户端源码仓库".into());
         }
         Ok(Self {
