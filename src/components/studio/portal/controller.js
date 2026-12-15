@@ -248,7 +248,7 @@ export function mount(home) {
     cancelAnimationFrame(frame);
     const forward = direction === "in";
     const workspace = document.querySelector(".studio-workspace");
-    let art = forward && workspace?.querySelector(".default-cover img");
+    let art = forward && !workspace?.dataset.searching && workspace?.querySelector(".default-cover img");
     let wall, stopHome;
     let duration = forward ? 1840 : 1520;
     let raf = 0;
@@ -285,7 +285,7 @@ export function mount(home) {
         const ms = now - start;
         const s = forward ? ms / 1840 : 1 - ms / duration;
         // Decide once, under full cover. Never extend the timeline for an
-        // absent, filtered, offscreen or failed example.
+        // missing or unavailable example.
         if (art && s >= 0.43) {
           if (art.naturalWidth) wall = arrival(art, smooth);
           art = null;

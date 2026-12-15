@@ -933,6 +933,7 @@ export function Gallery() {
             inert={homeMode}
             aria-hidden={homeMode || undefined}
             className="studio-workspace"
+            data-searching={Boolean(searchQuery.trim()) || undefined}
             initial={homeMode || passage || reduced ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
