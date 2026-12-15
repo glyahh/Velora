@@ -6,6 +6,7 @@ use uuid::Uuid;
 
 pub(super) type Result<T> = std::result::Result<T, String>;
 pub(super) const NETWORK: &str = "网络连接失败，本机修改已保留";
+pub(super) const SERVICE: &str = "同步服务暂时不可用，请稍后重试";
 pub(super) const INVALID: &str = "同步目录或响应不完整，请重新连接";
 pub(super) const KEYCHAIN: &str = "无法访问系统凭据，请重新连接";
 pub(super) const MAX_BYTES: usize = 100 * 1024 * 1024;
@@ -65,7 +66,17 @@ pub(super) async fn bytes(mut response: Response, max: usize, access: &str) -> R
             .and_then(|v| v.to_str().ok())
             .and_then(|s| s.parse::<u64>().ok())
     };
-    let retry = header("retry-after");
+    let retry = header("retry-after").or_else(|| {
+        let date = response.headers().get("retry-after")?.to_str().ok()?;
+        Some(
+            httpdate::parse_http_date(date)
+                .ok()?
+                .duration_since(std::time::SystemTime::now())
+                .unwrap_or_default()
+                .as_secs()
+                .saturating_add(1),
+        )
+    });
     if response.status() == StatusCode::TOO_MANY_REQUESTS
         || response.status() == StatusCode::FORBIDDEN
             && (retry.is_some() || header("x-ratelimit-remaining") == Some(0))
@@ -79,7 +90,10 @@ pub(super) async fn bytes(mut response: Response, max: usize, access: &str) -> R
             return Err(access.into())
         }
         StatusCode::INSUFFICIENT_STORAGE => return Err("目标空间不足，请清理后重试".into()),
-        status if !status.is_success() => return Err(NETWORK.into()),
+        status if status.is_server_error() => return Err(SERVICE.into()),
+        status if !status.is_success() => {
+            return Err(format!("同步请求未获接受（HTTP {}）", status.as_u16()))
+        }
         _ => {}
     }
     let mut body = Vec::new();

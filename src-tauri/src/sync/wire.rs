@@ -37,7 +37,7 @@ pub(super) struct Fields {
     favorite: bool,
     license: String,
     link: Option<String>,
-    cover: Option<String>,
+    pub(super) cover: Option<String>,
     pub trashed: bool,
 }
 #[derive(Serialize, Deserialize, Clone)]
@@ -157,7 +157,11 @@ impl Revision {
                         .and_then(|r| r.item.original_url.clone())
                 }),
                 notion_url: old.map(|r| r.item.notion_url.clone()).unwrap_or_default(),
-                last_edited: chrono::Utc::now().to_rfc3339(),
+                // Wire v2 has no authored timestamp. Never present download time as an edit.
+                last_edited: old
+                    .filter(|r| r.version_key == self.package && r.item.name == f.name)
+                    .map(|r| r.item.last_edited.clone())
+                    .unwrap_or_default(),
                 version: None,
             },
             version_key: self.package.clone(),

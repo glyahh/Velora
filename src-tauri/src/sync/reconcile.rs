@@ -27,6 +27,38 @@ pub(super) struct Job {
     attempt: Option<String>,
 }
 impl Job {
+    fn versions(&self, scan: &Scan) -> Vec<super::VersionInfo> {
+        let mut versions = Vec::new();
+        if let Some(local) = &self.local {
+            versions.push(super::VersionInfo {
+                local: true,
+                name: local.entry.item.name.clone(),
+                trashed: local.entry.trashed,
+                edited: Some(local.entry.item.last_edited.clone()),
+                cover: None,
+                package: local.entry.version_key.clone(),
+            });
+        }
+        for head in &self.heads {
+            let revision = &scan.history[head];
+            // v2 contains no edit timestamps. The order matches the remote resolution choice.
+            let cover = revision.entry.cover.as_ref().filter(|s| {
+                s.len() <= 128 * 1024
+                    && ["png", "jpeg", "gif", "webp"]
+                        .iter()
+                        .any(|mime| s.starts_with(&format!("data:image/{mime};base64,")))
+            });
+            versions.push(super::VersionInfo {
+                local: false,
+                name: revision.entry.name.clone(),
+                trashed: revision.entry.trashed,
+                edited: None,
+                cover: cover.cloned(),
+                package: revision.package.clone(),
+            });
+        }
+        versions
+    }
     fn stamp(&self) -> String {
         format!(
             "{}:{:?}",
@@ -36,6 +68,35 @@ impl Job {
                 .unwrap_or(""),
             self.heads
         )
+    }
+    pub(super) fn change(&self, scan: &Scan) -> Option<super::Change> {
+        let remote = self.heads.last().map(|head| &scan.history[head].entry);
+        let local = self.local.as_ref().map(|r| &r.entry);
+        let action = match &self.action {
+            Decision::Ack => return None,
+            Decision::Push if local.is_some_and(|e| e.trashed) => "同步移除",
+            Decision::Pull if remote.is_some_and(|e| e.trashed) => "移至废纸篓",
+            Decision::Push => "上传",
+            Decision::Pull => "取回",
+            Decision::Conflict => "冲突",
+            Decision::Block(_) => "受限",
+        };
+        let name = match (&self.action, remote) {
+            (Decision::Pull, Some(entry)) => entry.name.clone(),
+            _ => local
+                .map(|e| e.item.name.clone())
+                .or_else(|| remote.map(|e| e.name.clone()))
+                .unwrap_or_default(),
+        };
+        let reason = match &self.action {
+            Decision::Block(why) => why.clone(),
+            _ => String::new(),
+        };
+        Some(super::Change {
+            name,
+            action,
+            reason,
+        })
     }
     fn state(&self, scan: &Scan) -> Item {
         let name = self
@@ -53,6 +114,7 @@ impl Job {
             name,
             state: "queued",
             message: String::new(),
+            versions: Vec::new(),
         }
     }
 }
@@ -70,23 +132,23 @@ struct Position {
     action: Option<String>,
     attempt: Option<String>,
 }
-fn position(lib: &Library, scope: &str, id: &str) -> Result<Position> {
+fn positions(lib: &Library, scope: &str) -> Result<BTreeMap<String, Position>> {
     lib.with_db(|db| {
-        db.query_row(
-            "SELECT head,digest,action,attempt FROM sync_positions WHERE scope=?1 AND id=?2",
-            params![scope, id],
-            |r| {
-                Ok(Position {
-                    head: r.get(0)?,
-                    digest: r.get(1)?,
-                    action: r.get(2)?,
-                    attempt: r.get(3)?,
-                })
-            },
-        )
-        .optional()
+        let mut query =
+            db.prepare("SELECT id,head,digest,action,attempt FROM sync_positions WHERE scope=?1")?;
+        let rows = query.query_map([scope], |row| {
+            Ok((
+                row.get(0)?,
+                Position {
+                    head: row.get(1)?,
+                    digest: row.get(2)?,
+                    action: row.get(3)?,
+                    attempt: row.get(4)?,
+                },
+            ))
+        })?;
+        rows.collect()
     })
-    .map(Option::unwrap_or_default)
 }
 
 fn decide(
@@ -139,7 +201,19 @@ fn snapshot(lib: &Library) -> Result<BTreeMap<String, Record>> {
 }
 impl Scan {
     pub fn is_current(&self, lib: &Library) -> Result<bool> {
-        Ok(self.local_versions == versions(&snapshot(lib)?))
+        lib.with_db(|db| {
+            let mut query = db.prepare("SELECT id,revision FROM records")?;
+            let mut rows = query.query([])?;
+            let mut count = 0;
+            while let Some(row) = rows.next()? {
+                let id: String = row.get(0)?;
+                if self.local_versions.get(&id) != Some(&row.get::<_, String>(1)?) {
+                    return Ok(false);
+                }
+                count += 1;
+            }
+            Ok(count == self.local_versions.len())
+        })
     }
     pub async fn load(lib: &Library, binding: &Binding, approved: bool) -> Result<Self> {
         let scope = binding.scope();
@@ -216,9 +290,10 @@ impl Scan {
         let fingerprint = hash(&serde_json::to_vec(&(&keys, &local_versions)).map_err(|_| DB)?);
         let ids: BTreeSet<_> = records.keys().chain(heads.keys()).cloned().collect();
         let mut jobs = Vec::new();
+        let mut positions = positions(lib, &scope)?;
         for id in ids {
             let local = records.remove(&id);
-            let pos = position(lib, &scope, &id)?;
+            let pos = positions.remove(&id).unwrap_or_default();
             let heads: Vec<_> = heads.remove(&id).unwrap_or_default().into_iter().collect();
             if let Some(r) = local.as_ref().filter(|r| r.entry.trashed) {
                 let trash_requested_for_target = pos.action.as_deref() == Some("trash")
@@ -273,7 +348,8 @@ fn mark(
     digest: &str,
     reset: bool,
 ) -> rusqlite::Result<()> {
-    db.execute("INSERT INTO sync_positions(scope,id,head,digest) VALUES(?1,?2,?3,?4) ON CONFLICT(scope,id) DO UPDATE SET head=excluded.head,digest=excluded.digest,attempt=NULL,action=CASE WHEN ?5 THEN NULL ELSE action END",params![scope,id,head,digest,reset])?;
+    db.execute("INSERT INTO sync_positions(scope,id,head,digest) VALUES(?1,?2,?3,?4) ON CONFLICT(scope,id) DO UPDATE SET head=excluded.head,digest=excluded.digest,attempt=NULL,action=CASE WHEN ?5 THEN NULL ELSE action END
+        WHERE head IS NOT excluded.head OR digest IS NOT excluded.digest OR attempt IS NOT NULL OR (?5 AND action IS NOT NULL)",params![scope,id,head,digest,reset])?;
     Ok(())
 }
 struct Batch<'a> {
@@ -286,7 +362,17 @@ struct Batch<'a> {
 impl Batch<'_> {
     fn current(&self, job: &Job) -> Result<()> {
         if *self.lib.sync.generation.borrow() != self.epoch
-            || self.lib.lookup(&job.id)?.as_ref().map(|r| &r.revision)
+            || self
+                .lib
+                .with_db(|db| {
+                    db.query_row(
+                        "SELECT revision FROM records WHERE id=?1",
+                        [&job.id],
+                        |row| row.get::<_, String>(0),
+                    )
+                    .optional()
+                })?
+                .as_ref()
                 != job.local.as_ref().map(|r| &r.revision)
         {
             return Err(CHANGED.into());
@@ -398,6 +484,7 @@ impl Batch<'_> {
                         entry.trashed = false;
                         if self.lib.lookup(&entry.item.id)?.is_none() {
                             self.lib.save(entry, None, false, None)?;
+                            self.lib.sync.state()?.view.library_version += 1;
                             self.lib.sync.wake.notify_one();
                         }
                     }
@@ -433,7 +520,7 @@ impl Batch<'_> {
             key.clone()
         };
         let digest = rev.digest()?;
-        let guard = self.lib.sync.state()?;
+        let mut guard = self.lib.sync.state()?;
         if guard.control.epoch != self.epoch {
             return Err(CHANGED.into());
         }
@@ -444,6 +531,7 @@ impl Batch<'_> {
                 .save_with(entry, old.map(|r| r.revision.as_str()), false, None, |db| {
                     mark(db, &self.scope, &job.id, &head, &digest, true)
                 })?;
+            guard.view.library_version += 1;
         } else {
             let same = self.current(job).is_ok();
             self.lib
@@ -500,7 +588,7 @@ pub(super) async fn run(
             }
             st.view.items[index].state = "transferring";
             if index % stride == 0 {
-                st.emit(window);
+                st.progress(window, index.saturating_sub(stride), index);
             }
         }
         let choice = resolution
@@ -509,7 +597,7 @@ pub(super) async fn run(
             .map(|r| r.choice.as_str());
         let result = batch.process(job, choice).await;
         if let Err(e) = &result {
-            if super::drive::delay(e).is_some() || e.contains("网络") {
+            if super::drive::delay(e).is_some() || super::offline(e) || e == super::drive::SERVICE {
                 return Err(e.clone());
             }
         }
@@ -526,6 +614,7 @@ pub(super) async fn run(
                 if matches!(job.action, Decision::Conflict) {
                     st.conflicts.insert(job.id.clone(), job.stamp());
                     st.view.items[index].state = "conflict";
+                    st.view.items[index].versions = job.versions(&scan);
                 } else {
                     st.view.items[index].state = "blocked";
                 }

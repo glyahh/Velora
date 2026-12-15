@@ -228,6 +228,11 @@ fn main() -> tauri::Result<()> {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            library::backup::library_usage,
+            library::backup::backup_library,
+            library::backup::restore_library,
+            library::read_image,
+            library::save_draft_brief,
             library::read_library,
             library::save_record,
             library::read_package,

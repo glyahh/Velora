@@ -12,7 +12,7 @@
   "app": {
     "windows": [],
     "security": {
-      "csp": "default-src 'self'; img-src 'self' data:; media-src blob:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-src http://127.0.0.1:*; form-action 'none'"
+      "csp": "default-src 'self'; img-src 'self' data: blob:; media-src blob:; connect-src ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-src http://127.0.0.1:*; form-action 'none'"
     }
   },
   "bundle": {
@@ -24,6 +24,7 @@
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },
       "nsis": {
         "installMode": "currentUser",
+        "installerHooks": "shortcuts.nsh",
         "installerIcon": "icons/app.ico",
         "startMenuFolder": "Personal Design Studio"
       }
