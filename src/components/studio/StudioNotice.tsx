@@ -8,7 +8,7 @@ type FailureSummary =
   | "偏好保存失败" | "请输入有效的链接" | "请输入代码" | "请选择文件" | "请选择文件夹";
 
 type SuccessSummary =
-  | "已保存到组件库" | "已复制" | "已导出到下载目录" | "已更新封面"
+  | "已保存到画廊" | "已复制" | "已导出到下载目录" | "已更新封面"
   | "已移到废纸篓" | "已从本机移除" | "已恢复素材" | "已删除草稿"
   | "已保存当前帧" | "已保存制作偏好";
 
@@ -55,6 +55,7 @@ function enter(node: HTMLElement) {
 
 function Banner({ message, dismiss }: { message: Message; dismiss: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
+  const [hovered, setHovered] = useState(false);
   const [feedback, setFeedback] = useState("");
   const error = message.kind === "error";
   const signal = error ? message.signal : undefined;
@@ -93,10 +94,10 @@ function Banner({ message, dismiss }: { message: Message; dismiss: () => void })
   }, [dismiss, signal]);
 
   useEffect(() => {
-    const timer = window.setTimeout(close, error ? 5500 : 3000);
+    const timer = hovered ? undefined : window.setTimeout(close, error ? 5500 : 3000);
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
-      if (!ref.current?.contains(event.target as Node) && document.querySelector("dialog[open], [role=menu], .engine-board")) return;
+      if (!ref.current?.contains(event.target as Node) && document.querySelector("dialog[open], [role=menu], .engine-board, .agent-history, .card-rename-row")) return;
       event.preventDefault();
       event.stopPropagation();
       close();
@@ -106,7 +107,7 @@ function Banner({ message, dismiss }: { message: Message; dismiss: () => void })
       clearTimeout(timer);
       document.removeEventListener("keydown", escape, true);
     };
-  }, [close, error, feedback]);
+  }, [close, error, feedback, hovered]);
 
   async function copy() {
     if (!copyValue) return;
@@ -119,7 +120,7 @@ function Banner({ message, dismiss }: { message: Message; dismiss: () => void })
   }
 
   return (
-    <div className="studio-notice" ref={ref} popover="manual">
+    <div className="studio-notice" ref={ref} popover="manual" onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)}>
       <div className="notice-surface">
         <span className="notice-icon" aria-hidden="true">{error ? <CircleAlert size={18}/> : <Check size={18}/>}</span>
         <span className="notice-text" role={error ? "alert" : "status"} title={error ? undefined : message.path}>
@@ -141,7 +142,15 @@ export function StudioNotice() {
   useLayoutEffect(() => {
     let id = 0;
     const receive = (event: Event) => {
-      setNotice({ message: (event as CustomEvent<Message>).detail, id: ++id });
+      const message = (event as CustomEvent<Message>).detail;
+      const next = { message, id: ++id };
+      setNotice(current => {
+        if (current?.message.kind === "error" && !current.message.signal?.aborted) {
+          if (message.kind === "success" || (message.summary === current.message.summary &&
+            message.detail === current.message.detail && message.signal === current.message.signal)) return current;
+        }
+        return next;
+      });
     };
     notifications.addEventListener("notice", receive);
     return () => notifications.removeEventListener("notice", receive);

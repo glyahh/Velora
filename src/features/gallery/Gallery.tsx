@@ -2,6 +2,9 @@ import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { StudioNotice, reportFailure, reportSuccess } from "@/components/studio/StudioNotice";
 import {
+  Tags,
+  Link2,
+  CheckSquare,
   Blend,
   Bookmark,
   CodeXml,
@@ -58,11 +61,14 @@ import { WindowTitlebar } from "@/components/studio/WindowTitlebar";
 import { cn } from "@/lib/utils";
 import { useCatalog, readSetting, setting, type CatalogItem } from "./catalog";
 import { useNavigation, useStudioRoute } from "./navigation";
-import { componentCode, readFiles, decode } from "./packages";
-import { Collect, imageData, Sheet } from "./LibraryTools";
+import { componentCode } from "./packages";
+import { Organize, CoverEditor } from "./Organize";
+import { Collect, Sheet } from "./LibraryTools";
+import { matchesSearch } from "./search";
+import { useCardWindow } from "./useCardWindow";
 import { warmHorizon } from "./AgentHorizon";
 import { AgentPage, type AgentInput } from "./AgentPage";
-import { zipSync } from "fflate";
+import { Backup } from "./Backup";
 import { invoke } from "@tauri-apps/api/core";
 import "./studio-library.css";
 import { captureFrame } from "./reference";
@@ -349,7 +355,7 @@ export function Gallery() {
     else setEntry("home");
   }, [homeMode]);
 
-  const [passage,setPassage]=useState<Passage>(null);
+  const [passage, setPassage]=useState<Passage>(null);
   const finishPassage=useCallback(()=>setPassage(null),[]);
   const [defaultArt, setDefaultArt] = useState(false);
   useEffect(() => {
@@ -373,7 +379,16 @@ export function Gallery() {
   const coverInput = useRef<HTMLInputElement>(null);
   const coverTarget = useRef<CatalogItem | null>(null);
   const [sourceView, setSourceView] = useState<string>();
-  const [removeTarget, setRemoveTarget] = useState<CatalogItem>();
+  const [removeTarget, setRemoveTarget] = useState<CatalogItem[]>();
+  const [deleting, setDeleting] = useState(false);
+  const [organize, setOrganize] = useState<CatalogItem[]>();
+  const [editingCover, setEditingCover] = useState<{file: File; item: CatalogItem}>();
+  const [picked, setPicked] = useState<Set<string>>(() => new Set());
+  const togglePicked = (id: string) => setPicked(current => {
+    const next = new Set(current);
+    if (next.has(id)) next.delete(id); else next.add(id);
+    return next;
+  });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [assetDetails, setAssetDetails] = useState<AssetDetails | null>(null);
   const [variantChoice, setVariantChoice] = useState<{ asset: AssetRef; id: string } | null>(null);
@@ -390,7 +405,16 @@ export function Gallery() {
   const [tierFilter, setTierFilter] = useState<TierFilter>("all");
   const [sortMode, setSortMode] = useState<SortMode>("recent");
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
+  const chosenView = useRef(false);
 
+  useEffect(() => {
+    let live = true;
+    void readSetting("galleryView").then(value => {
+      const mode = viewModes.find(m => m.id === value);
+      if (live && mode && !chosenView.current) setViewMode(mode.id);
+    }).catch(error => reportFailure("读取失败",error));
+    return () => { live = false; };
+  }, []);
   const nav = useNavigation(
     homeMode || agent || lightbox || Boolean(passage || panel || contextMenu || sourceView),
   );
@@ -398,10 +422,14 @@ export function Gallery() {
   const reduced = useReducedMotion();
 
   const scrollArea = useRef<HTMLDivElement>(null);
+  const previousBrowse = useRef<{ category: Category; query: string; tech: string;
+    tier: TierFilter; sort: SortMode; scroll: number } | null>(null);
+  const pendingScroll = useRef(0);
   // New results start at the first row. Opening details or updating a record
   // leaves the query and scroll position untouched.
   useLayoutEffect(() => {
-    if (view === "library") scrollArea.current?.scrollTo(0, 0);
+    if (view === "library" && scrollArea.current) scrollArea.current?.scrollTo(0, pendingScroll.current);
+    pendingScroll.current = 0;
   }, [view, category.id, trash, searchQuery, techFilter, tierFilter, sortMode]);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -420,6 +448,13 @@ export function Gallery() {
   }, [renamingCardId]);
 
   const handleSelectCategory = useCallback((next: Category, query = "") => {
+    const temporary = next.id === "favorites";
+    if (temporary && !previousBrowse.current) previousBrowse.current = {
+      category, query: searchQuery, tech: techFilter, tier: tierFilter, sort: sortMode,
+      scroll: scrollArea.current?.scrollTop ?? 0,
+    };
+    if (!temporary) previousBrowse.current = null;
+    setPicked(new Set());
     setTrash(false);
     setSearchQuery(query);
     setPanel(query ? "search" : null);
@@ -428,7 +463,21 @@ export function Gallery() {
     setTierFilter("all");
     if (homeMode && !reduced && !store.hasError) setPassage("in");
     void navigate("library");
-  }, [navigate, homeMode, reduced, store.hasError]);
+  }, [navigate, homeMode, reduced, store.hasError, category, searchQuery, techFilter, tierFilter, sortMode]);
+
+  function returnToBrowse() {
+    const prior = previousBrowse.current;
+    if (!prior) return handleSelectCategory(categories[0]);
+    previousBrowse.current = null;
+    pendingScroll.current = prior.scroll;
+    setTrash(false);
+    setCategory(prior.category);
+    setSearchQuery(prior.query);
+    setTechFilter(prior.tech);
+    setTierFilter(prior.tier);
+    setSortMode(prior.sort);
+    setPanel(null);
+  }
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -443,6 +492,7 @@ export function Gallery() {
       }
       if (event.key === "Escape" && !event.isComposing && !document.querySelector("dialog[open]")) {
         setPanel(null);
+        if (!agent && !event.defaultPrevented) setPicked(current => current.size ? new Set() : current);
         if (agent && !event.defaultPrevented && !event.repeat &&
           (event.target === document.body || event.target instanceof HTMLTextAreaElement) &&
           document.querySelector('.studio-agent[data-horizon="idle"]') &&
@@ -453,14 +503,19 @@ export function Gallery() {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         if (agent || document.querySelector("dialog[open]")) return;
-        if (homeMode) { handleSelectCategory(categories[0]); setPassage(null); }
+        if (homeMode) {
+          const workspace = document.querySelector(".studio-workspace");
+          handleSelectCategory(categories[0]);
+          setPassage(null);
+          if (!reduced) workspace?.animate([{opacity:0},{opacity:1}],{duration:240,easing:"ease-out"});
+        }
         setPanel("search");
         searchInputRef.current?.focus();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [homeMode, agent, handleSelectCategory, navigate, passage]);
+  }, [homeMode, agent, handleSelectCategory, navigate, passage, reduced]);
 
   const handleRenameAsset = (original: CatalogItem, nextName: string) => {
     if (!library?.items.some(row => row.id === original.id && row.revision === original.revision)) {
@@ -552,13 +607,7 @@ export function Gallery() {
           if (tierFilter === "official" && !isOfficial(item)) return false;
           if (tierFilter === "candidate" && (isOfficial(item) || item.kind === "外部资源库")) return false;
         }
-        if (!keyword) return true;
-        return (
-          item.name.toLowerCase().includes(keyword) ||
-          item.kind.toLowerCase().includes(keyword) ||
-          item.technology.some((t) => t.toLowerCase().includes(keyword)) ||
-          item.tags.some((t) => t.toLowerCase().includes(keyword))
-        );
+        return matchesSearch(item, keyword);
       })
       .sort((a, b) => {
         if (sortMode === "name") {
@@ -572,10 +621,32 @@ export function Gallery() {
       });
   }, [categoryItems, searchQuery, techFilter, tierFilter, sortMode]);
 
+  const windowed = useCardWindow(scrollArea, visibleItems.length, view, viewMode, category.id,
+    visibleItems.indexOf(sampleArtwork), renamingCardId
+      ? visibleItems.findIndex(item => isLibraryRecord(item) && item.id === renamingCardId) : -1);
   const filteredItems = useMemo(
     () => visibleItems.filter(isLibraryRecord),
     [visibleItems],
   );
+  const batch = filteredItems.filter(item => picked.has(item.id));
+  useEffect(() => {
+    setPicked(current => current.size ? new Set() : current);
+  }, [view, category.id, trash, searchQuery, techFilter, tierFilter]);
+  async function removeItems(targets: CatalogItem[], local: boolean) {
+    if (deleting) return;
+    setDeleting(true);
+    const failed: string[] = [];
+    const errors: string[] = [];
+    for (const item of targets) {
+      try { await save({ ...item, trashed:true }, undefined,local); }
+      catch(error) { failed.push(item.id); errors.push(item.name + " · " + String(error)); }
+    }
+    setDeleting(false);
+    setPicked(new Set(failed));
+    setRemoveTarget(undefined);
+    if (failed.length) reportFailure("保存失败",errors.join("\\n"));
+    else reportSuccess(local ? "已从本机移除" : "已移到废纸篓");
+  }
   const selectedIndex = useMemo(
     () => filteredItems.findIndex((item) => item.id === selectedId),
     [filteredItems, selectedId],
@@ -588,7 +659,7 @@ export function Gallery() {
   const selectedVersionKey = !agent && !trash ? selectedItem?.versionKey : null;
   const selectedAssetId = selectedItem?.id;
   useEffect(() => {
-    if (homeMode || !selectedAssetId || !selectedVersionKey) return;
+    if (homeMode || !selectedAssetId || !selectedVersionKey || !detailKind) return;
     const asset = { id: selectedAssetId, versionKey: selectedVersionKey };
     let active = true;
     void readAssetDetails(asset).then(
@@ -606,7 +677,7 @@ export function Gallery() {
     return () => {
       active = false;
     };
-  }, [selectedAssetId, selectedVersionKey, detailsAttempt, homeMode]);
+  }, [homeMode, selectedAssetId, selectedVersionKey, detailsAttempt, detailKind]);
 
   const details =
     selectedItem &&
@@ -651,7 +722,7 @@ export function Gallery() {
 
   const startCardHover = (event: ReactPointerEvent<HTMLLIElement>, item: CatalogItem) => {
     if (
-      !cardsVisible || viewMode === "list" ||
+      !cardsVisible || picked.size > 0 || viewMode === "list" ||
       (panel && panel !== "search") ||
       event.pointerType !== "mouse" ||
       event.buttons !== 0 ||
@@ -705,9 +776,11 @@ export function Gallery() {
     event.stopPropagation();
     if (trash) return;
     cancelHover();
+    const rect = event.currentTarget.getBoundingClientRect();
+    const keyboard = !event.clientX && !event.clientY;
     setContextMenu({
-      x: event.clientX,
-      y: event.clientY,
+      x: keyboard ? rect.left : event.clientX,
+      y: keyboard ? rect.bottom : event.clientY,
       itemId: item.id,
       canPreview: canPreviewItem(item),
       isPreviewing: Boolean(manualPreview && matchesAsset(item, manualPreview.intent.asset)),
@@ -815,17 +888,7 @@ export function Gallery() {
     reportSuccess("已复制");
   }
   async function exportPack(item: CatalogItem) {
-    const files = await readFiles(item);
-    const bytes = zipSync(
-      Object.fromEntries(Object.entries(files).map(([name, raw]) => [name, decode(raw)])),
-    );
-    const encoded = await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result).split(",")[1]);
-      reader.onerror = reject;
-      reader.readAsDataURL(new Blob([new Uint8Array(bytes)]));
-    });
-    const path = await invoke<string>("export_package", { encoded });
+    const path = await invoke<string>("export_package", { id:item.id, versionKey:item.versionKey });
     reportSuccess("已导出到下载目录", path);
   }
   const workbench = (
@@ -851,6 +914,8 @@ export function Gallery() {
       onFavorite={item => void updateItem(item, { favorite: !item.favorite })}
       tools={
         <>
+          {selectedItem?.revision && <button title="整理素材" aria-label="整理素材"
+            onClick={() => setOrganize([selectedItem])}><Tags /></button>}
           {selectedItem?.revision && (
             <button
               title="微调组件"
@@ -1009,14 +1074,19 @@ export function Gallery() {
             <main className="studio-gallery">
               <div className="library-mast">
                 <div className="library-heading">
-                  <h1>{trash ? "废纸篓" : category.id === "all" ? "组件库" : category.label}</h1>
+                  <h1>{trash ? "废纸篓" : category.id === "all" ? "画廊" : category.label}</h1>
                 </div>
                 {!nav.open && (
                   <CategorySwitcher rows={categoryRows} onSelect={handleSelectCategory} />
                 )}
               </div>
               <div className="library-bottom">
-                <nav ref={attachDockHover} className="library-dock" aria-label="组件库工具">
+                {batch.length > 0 && !trash && <div className="batch-tools">
+                  <button onClick={() => setPicked(new Set(filteredItems.map(item => item.id)))}>全选</button>
+                  <button onClick={() => setOrganize(batch)}>整理 {batch.length} 项</button>
+                  <button aria-label="取消多选" onClick={() => setPicked(new Set())}><X size={16}/></button>
+                </div>}
+                <nav ref={attachDockHover} className="library-dock" aria-label="画廊工具">
                   <button
                     aria-label="搜索"
                     title="搜索 Ctrl K"
@@ -1030,11 +1100,7 @@ export function Gallery() {
                     aria-label="只看收藏"
                     title="收藏"
                     aria-pressed={category.id === "favorites"}
-                    onClick={() =>
-                      handleSelectCategory(
-                        category.id === "favorites" ? categories[0] : categories[6],
-                      )
-                    }
+                    onClick={() => category.id === "favorites" ? returnToBrowse() : handleSelectCategory(categories[6])}
                   >
                     <Bookmark />
                   </button>
@@ -1054,8 +1120,16 @@ export function Gallery() {
                     title="废纸篓"
                     aria-pressed={trash}
                     onClick={() => {
-                      handleSelectCategory(categories[0]);
-                      setTrash(!trash);
+                      if (trash) return returnToBrowse();
+                      previousBrowse.current ??= {
+                        category, query: searchQuery, tech: techFilter, tier: tierFilter,
+                        sort: sortMode, scroll: scrollArea.current?.scrollTop ?? 0,
+                      };
+                      setCategory(categories[0]);
+                      clearFilters();
+                      setPanel(null);
+                      setPicked(new Set());
+                      setTrash(true);
                     }}
                   >
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
@@ -1112,7 +1186,11 @@ export function Gallery() {
                             className={cn("view-switch-btn", active && "is-active")}
                             whileTap={{ scale: 0.9 }}
                             transition={SPRING_BOUNCY}
-                            onClick={() => setViewMode(id)}
+                            onClick={() => {
+                              chosenView.current = true;
+                              setViewMode(id);
+                              void setting("galleryView",id).catch(error => reportFailure("偏好保存失败",error));
+                            }}
                             aria-label={label}
                             aria-pressed={active}
                             title={label}
@@ -1170,6 +1248,7 @@ export function Gallery() {
                         onChange={setSortMode}
                       />
                     </div>
+                    <Backup />
                   </div>
                 )}
               </div>
@@ -1178,15 +1257,16 @@ export function Gallery() {
                   <section className="paper-empty">{renderEmptyState()}</section>
                 ) : (
                   <motion.ul
-                    key={category.id}
+                    ref={windowed.grid} style={windowed.style} key={category.id}
                     className={cn("asset-grid", `is-${viewMode}`)}
                     initial={homeMode || reduced || passage ? false : { opacity: 0, y: 6 }}
                     animate={{ opacity: 1, y: 0 }}
                     transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
                   >
-                    {visibleItems.map((item, idx) => {
+                    {windowed.slots.map(idx => {
+                      const item = visibleItems[idx];
                       if (!isLibraryRecord(item)) {
-                        return <DefaultArtwork key="sample" list={viewMode === "list"}
+                        return <DefaultArtwork key="sample" style={windowed.placement(idx)} list={viewMode === "list"}
                           preview={() => {
                             cancelHover();
                             closePreview();
@@ -1207,7 +1287,8 @@ export function Gallery() {
                           : item.technology.slice(0, 3)
                       ).join(" · ");
                       return (
-                        <li key={item.id}
+                        <li key={item.id} style={windowed.placement(idx)} aria-setsize={visibleItems.length} aria-posinset={idx + 1}
+                          data-picked={picked.has(item.id) || undefined}
                           onPointerEnter={(event) => startCardHover(event, item)}
                           onPointerLeave={() => leaveCard(item)}
                         >
@@ -1220,8 +1301,12 @@ export function Gallery() {
                             whileHover={reduced || viewMode === "list" || manualPlaying ? undefined : { y: -2 }}
                             whileTap={reduced || playing ? undefined : { scale: 0.985 }}
                             transition={SPRING_BOUNCY}
-                            onClick={() => {
-                              if (!trash) handleSelectCard(item);
+                            onClick={(event) => {
+                              if (trash) return;
+                              if (event.ctrlKey || event.metaKey || picked.size) {
+                                cancelHover();
+                                togglePicked(item.id);
+                              } else handleSelectCard(item);
                             }}
                             onContextMenu={(event) => handleCardContextMenu(event, item)}
                           >
@@ -1259,6 +1344,7 @@ export function Gallery() {
                                       onChange={(event) => setCardDraftName(event.target.value)}
                                       onBlur={() => commitCardRename()}
                                       onKeyDown={(event) => {
+                                        if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                                         if (event.key === "Enter") {
                                           event.preventDefault();
                                           commitCardRename();
@@ -1284,12 +1370,10 @@ export function Gallery() {
                                     onKeyDown={(e) => {
                                       if (e.key === "Enter") e.currentTarget.click();
                                     }}
-                                    onDoubleClick={(event) => {
-                                      event.stopPropagation();
-                                      beginCardRename(item);
-                                    }}
                                     title={displayName}
                                   >
+                                    {item.kind === "外部资源库" && (item.originalUrl || item.notionUrl
+                                      ? <Link2 size={13} aria-label="链接"/> : <Image size={13} aria-label="图片"/>)}
                                     {displayName}
                                   </h3>
                                 )}
@@ -1326,7 +1410,7 @@ export function Gallery() {
                                         <button
                                           aria-label={item.favorite ? "取消收藏" : "收藏"}
                                           aria-pressed={item.favorite}
-                                          title="收藏"
+                                          title={item.favorite ? "取消收藏" : "收藏"}
                                           onClick={() =>
                                             updateItem(item, { favorite: !item.favorite })
                                           }
@@ -1380,6 +1464,11 @@ export function Gallery() {
           </motion.div>
         </>
       )}
+      {organize && <Organize items={organize} save={item => save(item)}
+        close={() => {setOrganize(undefined); setPicked(new Set());}}
+        remove={() => {setRemoveTarget(organize); setOrganize(undefined);}} />}
+      {editingCover && <CoverEditor file={editingCover.file} close={() => setEditingCover(undefined)}
+        save={cover => save({...editingCover.item,cover})} />}
       {confirmRemoval && <Sheet title="删除默认作品" close={()=>setConfirmRemoval(false)}>
         <div className="settings-body">
           <p>删除《{sampleArtwork.name}》后，穿越星空将直接进入画廊。</p>
@@ -1393,31 +1482,18 @@ export function Gallery() {
         </div>
       </Sheet>}
       {removeTarget && (
-        <Sheet title="移到废纸篓" close={() => setRemoveTarget(undefined)}>
+        <Sheet title="移到废纸篓" close={() => { if (!deleting) setRemoveTarget(undefined); }}>
           <div className="settings-body">
-            <p>{removeTarget.name}</p>
-            <button
-              className="studio-btn-outline"
-              onClick={() => {
-                void updateItem(removeTarget, { trashed: true }, true);
-                setRemoveTarget(undefined);
-              }}
-            >
+            <p data-studio-content="user">{removeTarget.length === 1 ? removeTarget[0].name : removeTarget.length + " 项素材"}</p>
+            <button className="studio-btn-outline" disabled={deleting} onClick={() => void removeItems(removeTarget,true)}>
               仅从本机移除
             </button>
-            <button
-              className="studio-btn-outline"
-              onClick={() => {
-                updateItem(removeTarget, { trashed: true });
-                setRemoveTarget(undefined);
-              }}
-            >
-              同步移到废纸篓
-            </button>
+            {store.sync.view.enabled && <button className="studio-btn-outline" disabled={deleting}
+              onClick={() => void removeItems(removeTarget,false)}>同步移到废纸篓</button>}
           </div>
         </Sheet>
       )}
-      {panel === "collect" && <Collect save={save} close={() => setPanel(null)} added={added} />}
+      {panel === "collect" && <Collect initialKind={category.label} save={save} close={() => setPanel(null)} added={added} />}
       {panel === "sync" && (
         <Suspense fallback={null}>
           <SyncPanel store={store} close={() => setPanel(null)} />
@@ -1447,10 +1523,7 @@ export function Gallery() {
           const file = event.target.files?.[0],
             target = coverTarget.current;
           event.target.value = "";
-          if (file && target)
-            void imageData(file)
-              .then((cover) => updateItem(target, { cover }))
-              .catch(handleError);
+          if (file && target) setEditingCover({item:target,file});
         }}
       />
       <StudioContextMenu
@@ -1469,6 +1542,14 @@ export function Gallery() {
       >
         {menuItem?.revision && !trash && (
           <>
+            <button role="menuitem" className="studio-context-item"
+              onClick={() => { setContextMenu(null); setOrganize([menuItem]); }}>
+              <Tags size={14}/>整理素材
+            </button>
+            <button role="menuitem" className="studio-context-item"
+              onClick={() => { setContextMenu(null); togglePicked(menuItem.id); }}>
+              <CheckSquare size={14}/>{picked.has(menuItem.id) ? "取消选择" : "多选"}
+            </button>
             <button
               role="menuitem"
               className="studio-context-item"
@@ -1523,7 +1604,7 @@ export function Gallery() {
               className="studio-context-item"
               onClick={() => {
                 setContextMenu(null);
-                if (store.sync.view.enabled) setRemoveTarget(menuItem);
+                if (store.sync.view.enabled) setRemoveTarget([menuItem]);
                 else void updateItem(menuItem, { trashed: true }, true);
               }}
             >

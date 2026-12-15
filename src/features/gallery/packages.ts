@@ -1,12 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
-import { unzipSync } from "fflate";
+import { checkName, limit, type Unpacked } from "./archive";
 import type { CatalogItem } from "./catalog";
 import { readVariantSnippet } from "./preview";
 
 export type Files = Record<string, string>;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder("utf-8", { fatal: true });
-const limit = 128 * 1024 * 1024;
 
 export function encode(bytes: Uint8Array) {
   let text = "";
@@ -25,13 +24,6 @@ async function descriptor(path: string, bytes: Uint8Array) {
     bytes: bytes.length,
     sha256: Array.from(new Uint8Array(digest), (x) => x.toString(16).padStart(2, "0")).join(""),
   };
-}
-function checkName(path: string) {
-  if (
-    path.length > 240 ||
-    !path.split("/").every((name) => /^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/.test(name))
-  )
-    throw new Error("文件名仅支持英文、数字、短横线、下划线和扩展名");
 }
 function normalizeHtml(html: string, path: string, files: Map<string, Uint8Array>) {
   const doc = new DOMParser().parseFromString(html, "text/html");
@@ -145,14 +137,16 @@ export async function importFiles(input: File[]): Promise<Files> {
   const first = input[0];
   if (input.length === 1 && first.name.toLowerCase().endsWith(".zip")) {
     if (first.size > limit) throw new Error("压缩包过大");
-    const content = unzipSync(new Uint8Array(await first.arrayBuffer()), {
-      filter: (file) => {
-        if (file.name.endsWith("/")) return false;
-        admit(file.name, file.originalSize);
-        return true;
-      },
-    });
-    for (const [name, bytes] of Object.entries(content)) files.set(name, bytes);
+    const worker = new Worker(new URL("./unpack.worker.ts", import.meta.url), { type:"module" });
+    try {
+      const result = await new Promise<Unpacked>((resolve,reject) => {
+        worker.onmessage = event => resolve(event.data);
+        worker.onerror = () => reject(new Error("解压失败"));
+        worker.postMessage(first);
+      });
+      if ("error" in result) throw Error(result.error);
+      for (const [name,bytes] of Object.entries(result.files)) files.set(name,bytes);
+    } finally { worker.terminate(); }
   } else if (input.length === 1 && !first.webkitRelativePath && /\.html?$/i.test(first.name)) {
     if (first.size > limit) throw new Error("HTML 文件过大");
     return packHtml(await first.text());

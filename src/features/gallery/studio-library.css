@@ -1028,3 +1028,17 @@
   .paper-stack { scale: .64; }
   .library-bottom { bottom: 9px; }
 }
+
+.asset-grid > li[data-picked] .asset-card-media {
+  outline: 2px solid var(--brick);
+  outline-offset: 2px;
+}
+.asset-card-text h3 > svg { display:inline-block; vertical-align:-1px; margin-right:5px; color:var(--studio-ink); }
+.batch-tools {
+  display:flex; align-items:center; gap:12px; position:absolute; bottom:calc(100% + 8px);
+  left:50%; transform:translateX(-50%); background:var(--panel); padding:7px 15px;
+  border-radius:16px; box-shadow:0 6px 22px #38251c24; white-space:nowrap; pointer-events:auto;
+}
+.batch-tools button { display:flex; align-items:center; padding:4px; font-size:13px; }
+.batch-tools button:nth-child(2) { color:var(--brick); font-weight:600; }
+.studio-context-menu { max-height:calc(100vh - 12px); overflow-y:auto; }

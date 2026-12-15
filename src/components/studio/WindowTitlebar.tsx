@@ -125,7 +125,7 @@ export function WindowTitlebar({
       {!homeMode && <div className="studio-titlebar-left">
         {agent && (
           <>
-            <button type="button" className="titlebar-tool-btn" aria-label={onAgentHome ? "返回 Agent 首页" : "组件库"} title={onAgentHome ? "返回 Agent 首页" : "返回组件库"} onClick={onAgentHome ?? onAgent}>
+            <button type="button" className="titlebar-tool-btn" aria-label={onAgentHome ? "返回 Agent 首页" : "画廊"} title={onAgentHome ? "返回 Agent 首页" : "返回画廊"} onClick={onAgentHome ?? onAgent}>
               <ArrowLeft size={16} />
             </button>
             <h1 aria-label="Agent">{agentTools}</h1>

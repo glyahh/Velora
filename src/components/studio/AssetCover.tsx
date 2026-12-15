@@ -1,4 +1,6 @@
-import { motion } from "motion/react";
+import { reportFailure } from "./StudioNotice";
+import { itemCover } from "@/features/gallery/catalog";
+import { motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useState } from "react";
 import { AssetSpecimenCover } from "@/components/studio/AssetSpecimenCover";
 import type { CatalogItem } from "@/features/gallery/catalog";
@@ -50,7 +52,8 @@ function pump() {
 }
 
 function LoadedCover({ item, displayName, index, large = false, canLoad }: AssetCoverProps) {
-  const versionKey = canLoad && !item.cover ? item.versionKey : null;
+  const reduced = useReducedMotion();
+  const versionKey = item.hasCover ? item.revision : canLoad && !item.cover ? item.versionKey : null;
   const [cover, setCover] = useState<{ versionKey: string; url: string } | null>(null);
 
   useEffect(() => {
@@ -58,9 +61,10 @@ function LoadedCover({ item, displayName, index, large = false, canLoad }: Asset
     let active = true;
     const read = () => {
       reading++;
-      void loadCover(item.id, versionKey).then(url => {
+      const request = item.hasCover ? itemCover(item, large) : loadCover(item.id, versionKey);
+      void request.then(url => {
         if (active && url) setCover({ versionKey, url });
-      }).finally(() => {
+      }).catch(error => { if (active) reportFailure("读取失败", error); }).finally(() => {
         reading--;
         pump();
       });
@@ -71,7 +75,7 @@ function LoadedCover({ item, displayName, index, large = false, canLoad }: Asset
       active = false;
       waiting.delete(read);
     };
-  }, [item.id, versionKey]);
+  }, [item.id, large, versionKey, item.hasCover]);
 
   if (item.cover)
     return (
@@ -84,13 +88,9 @@ function LoadedCover({ item, displayName, index, large = false, canLoad }: Asset
       <div className={cn("asset-real-cover", large && "is-large")}>
         <motion.img
           src={cover.url}
-          onLoad={(e) => {
-            const image = e.currentTarget;
-            if (image.naturalWidth > image.naturalHeight) image.style.objectPosition = "center top";
-          }}
           alt={displayName}
           draggable={false}
-          initial={{ opacity: 0, scale: 1.02 }}
+          initial={reduced ? false : { opacity: 0, scale: 1.02 }}
           animate={{ opacity: 1, scale: 1 }}
           transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
         />

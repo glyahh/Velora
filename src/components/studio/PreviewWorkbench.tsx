@@ -474,6 +474,7 @@ export function PreviewWorkbench({
                 onChange={(event) => setDraftTitle(event.target.value)}
                 onBlur={commitTitle}
                 onKeyDown={(event) => {
+                  if (event.nativeEvent.isComposing || event.keyCode === 229) return;
                   if (event.key === "Enter") {
                     event.preventDefault();
                     commitTitle();

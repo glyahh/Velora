@@ -52,13 +52,14 @@ export function ArtworkDetails({ dismiss }: { dismiss: () => void }) {
   );
 }
 
-export function DefaultArtwork({ list, remove, preview }: {
+export function DefaultArtwork({ list, remove, preview, style }: {
+  style?: React.CSSProperties;
   list: boolean;
   remove: () => void;
   preview: () => void;
 }) {
   return (
-    <li className="default-art">
+    <li className="default-art" style={style}>
       <div className={list ? "asset-card is-list" : "asset-card"} onClick={preview}>
         <button
           type="button"
@@ -117,7 +118,7 @@ export function StudioHome({
       aria-hidden={inactive || passage !== null}
     >
       {mountain && <link rel="preload" as="image" href={mountain} />}
-      <h1 className="sr-only">Personal Design Studio</h1>
+      <h1 className="sr-only">Velora</h1>
       <div className="portal-film" aria-hidden="true">
         <img className="portal-sky" src={sky} alt="" />
       </div>

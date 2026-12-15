@@ -1,6 +1,6 @@
 import { Copy, Pencil, Play, Square } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 
 export interface ContextMenuState {
   x: number;
@@ -49,8 +49,23 @@ export function StudioContextMenu({
     };
   }, [menu, onClose]);
 
-  const left = menu ? Math.min(menu.x, window.innerWidth - 172) : 0;
-  const top = menu ? Math.min(menu.y, window.innerHeight - 325) : 0;
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!menu || !node) return;
+    const place = () => {
+      node.style.left = Math.max(6, Math.min(menu.x, innerWidth - node.offsetWidth - 6)) + "px";
+      node.style.top = Math.max(6, Math.min(menu.y, innerHeight - node.offsetHeight - 6)) + "px";
+    };
+    place();
+    const resize = new ResizeObserver(place);
+    resize.observe(node);
+    window.addEventListener("resize", place);
+    node.querySelector<HTMLElement>('[role="menuitem"]')?.focus({preventScroll:true});
+    return () => {
+      window.removeEventListener("resize", place);
+      resize.disconnect();
+    };
+  }, [menu]);
 
   return (
     <AnimatePresence>
@@ -59,7 +74,14 @@ export function StudioContextMenu({
           ref={ref}
           role="menu"
           className="studio-context-menu"
-          style={{ left, top }}
+          onKeyDown={event => {
+            if (!["ArrowDown","ArrowUp","Home","End"].includes(event.key)) return;
+            const buttons = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]:not(:disabled)')];
+            const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
+            event.preventDefault();
+            buttons[event.key === "Home" ? 0 : event.key === "End" ? buttons.length - 1 :
+              (i + (event.key === "ArrowUp" ? -1 : 1) + buttons.length) % buttons.length]?.focus();
+          }}
           initial={{ opacity: 0, scale: 0.94, y: -4 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.94, y: -4 }}
