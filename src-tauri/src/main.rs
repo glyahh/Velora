@@ -280,7 +280,7 @@ fn main() -> tauri::Result<()> {
             let window =
                 WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
                     .disable_drag_drop_handler()
-                    .title("Personal Design Studio")
+                    .title("Velora")
                     .inner_size(1380.0, 860.0)
                     .min_inner_size(920.0, 580.0)
                     .decorations(false)
