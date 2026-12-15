@@ -85,11 +85,33 @@ async function videoFrames(file: File) {
     URL.revokeObjectURL(url);
   }
 }
+async function gifFrames(file: File) {
+  const decoder = new ImageDecoder({ type: file.type, data: await file.arrayBuffer() });
+  try {
+    await decoder.tracks.ready;
+    const count = decoder.tracks.selectedTrack?.frameCount ?? 0;
+    if (!count) throw Error("GIF 没有可读取的画面");
+    const frames: string[] = [], times: number[] = [];
+    const samples = Math.min(8, count);
+    for (let i = 0; i < samples; i++) {
+      const frameIndex = Math.round(i * (count - 1) / Math.max(1, samples - 1));
+      const { image } = await decoder.decode({ frameIndex });
+      try {
+        frames.push(renderImage(image, image.displayWidth, image.displayHeight));
+        times.push(Math.round(image.timestamp / 1000));
+      } finally { image.close(); }
+    }
+    return { frames, times };
+  } finally { decoder.close(); }
+}
+
 export async function referenceFromFile(file: File): Promise<Reference> {
   if (file.size > 64 * 1024 * 1024) throw new Error("请选择 64 MB 以内的片段");
   const label = file.name;
   if (file.type.startsWith("video/")) return { label, ...(await videoFrames(file)) };
   if (file.type.startsWith("image/")) {
+    if (file.type === "image/gif" && typeof ImageDecoder !== "undefined")
+      return { label, ...(await gifFrames(file)) };
     const image = new Image();
     image.src = await imageData(file);
     await image.decode();
@@ -114,4 +136,11 @@ export async function referenceFromUrl(url: string) {
     new File([new Uint8Array(decode(result.bytes))], new URL(url).hostname, { type: result.mime }),
   );
   return { ...ref, url };
+}
+
+export async function compactFrame(source: string) {
+  const image = new Image();
+  image.src = source;
+  await image.decode();
+  return renderImage(image, image.naturalWidth, image.naturalHeight);
 }

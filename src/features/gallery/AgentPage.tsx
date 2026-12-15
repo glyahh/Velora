@@ -1,7 +1,11 @@
+import { matchesSearch } from "./search";
+import { itemCover } from "./catalog";
+import { AssetCover } from "@/components/studio/AssetCover";
+import { PreferenceEditor, encodePreferences, readPreferences, FramePicker } from "./AgentInputs";
 import { reportFailure, reportSuccess } from "@/components/studio/StudioNotice";
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { blank, newSlot, readDeck, savePreference, useDraftStorage, type Draft, type Version } from "./drafts";
+import { blank, newSlot, readDeck, loadCard, savePreference, useDraftStorage, type Draft, type Version } from "./drafts";
 import { useGeneration } from "./generation";
 import {
   Archive,
@@ -10,6 +14,7 @@ import {
   CodeXml,
   Copy,
   Contrast,
+  Columns2,
   FileCode2,
   Layers,
   Images,
@@ -29,14 +34,14 @@ import { componentCode, freshItem, packHtml, type Files } from "./packages";
 import { TastePanel, useTaste } from "./taste/Taste";
 import { AgentLaunch } from "./AgentLaunch";
 import { AgentHorizon, entranceMs, horizonIntroMs } from "./AgentHorizon";
-import { DraftDeck, Attachments, canReference, cardName, collectReferences, type Card } from "./DraftDeck";
+import { DraftDeck, Attachments, cardName, collectReferences, type Card } from "./DraftDeck";
 import { useComposerLayout, useFocusPreview, withPreviewExit } from "./FocusPreview";
 import { Sheet } from "./LibraryTools";
 import { AgentExchange, draftMetadata, type AgentTurn, type LiveTurn, type TurnResult } from "./AgentConversation";
 import "./agent-workspace.css";
 import { AgentEngine, defaultEngine, normalizeEngine, engineChoice, type EngineConfig, type EngineCatalog } from "./AgentEngine";
 import { useAnnotations, annotationPrompt, captureArtwork } from "./AgentAnnotations";
-import { type Reference, referenceFromFile, referenceFromUrl } from "./reference";
+import { compactFrame, type Reference, referenceFromFile, referenceFromUrl } from "./reference";
 import { recentContext, runNative, type Generation } from "./nativeAgent";
 
 const AgentHistory = lazy(() => import("./AgentHistory").then((module) => ({ default: module.AgentHistory })));
@@ -49,6 +54,7 @@ type DraftPreview =
   | { version: Version; state: "failed" }
   | { version: Version; state: "loading" | "ready"; ticket: PreviewTicket; files: Files };
 type Panel =
+  | "sending"
   | "tools"
   | "tone"
   | "reference"
@@ -214,7 +220,7 @@ export function AgentPage({
   const [arriving, setArriving] = useState(() => document.documentElement.dataset.agentTransition === "open");
   const [loaded, setLoaded] = useState(false);
   const [changed, setChanged] = useState(false);
-  const { cards, setCards, empty, persist, flush, typing } = useDraftStorage(draft, slot, loaded && changed, beforeLeave);
+  const { cards, setCards, pageCards, page, pages, setPage, directory, setDirectory, loadingReferences, empty, persist, flush, typing, overflow, discardOverflow, discardWarning } = useDraftStorage(draft, slot, loaded && changed, beforeLeave);
   useEffect(() => {
     if (!arriving) return;
     if (!empty) { setArriving(false); return; }
@@ -287,7 +293,14 @@ export function AgentPage({
   }
   const taste = useTaste();
   const activeStyles = config.provider === "native" && !config.native?.preferences ? [] : taste.styles;
-  const [examples, setExamples] = useState<string[]>([]);
+  const [examples, setExamples] = useState<ReturnType<typeof readPreferences>>([]);
+  const [comparing, setComparing] = useState(false);
+  const sendPreferences = config.provider !== "native" || config.native?.preferences;
+  const instructions = sendPreferences ? [
+    ...examples.filter(entry => entry.enabled).map(entry => entry.text),
+    ...activeStyles.map(s => `审美偏好 · ${s.name}（本轮明确要求优先）：${s.instruction}`),
+    config.provider === "native" ? taste.hint : "",
+  ].filter(Boolean).join("\n") : "";
   const [remember, setRemember] = useState(false);
   const [includeFrame, setIncludeFrame] = useState(false);
   const [panel, setPanel] = useState<Panel>();
@@ -350,7 +363,7 @@ export function AgentPage({
   const { preview, loaded: previewLoaded, retry: retryPreview } = useDraftPreview(active);
   const previewState = active ? preview?.state ?? "loading" : undefined;
   const canSave = previewState === "ready";
-  const controlsDisabled = working || busy || !loaded || !ready || saving;
+  const controlsDisabled = working || busy || !loaded || !ready || saving || loadingReferences;
   const notes = active ? draft.annotations?.[active.id] ?? [] : [];
   const annotations = useAnnotations({
     notes,
@@ -365,15 +378,26 @@ export function AgentPage({
   const collectFile = useRef<HTMLInputElement>(null);
   const reference = draft.reference;
   const image = reference?.frames[point];
+  const original = draft.versions[0];
+  const compareVersion = original && original !== active && (!image || draft.mode === "tweak") ? original : undefined;
+  useEffect(() => {
+    if (!comparing) return;
+    const end = () => setComparing(false);
+    window.addEventListener("blur", end);
+    return () => window.removeEventListener("blur", end);
+  }, [comparing]);
   const extraFrame =
     includeFrame && captured && captured.id === active?.id ? captured.image : undefined;
-  const modelFrames = [...(reference?.frames ?? []), ...(extraFrame ? [extraFrame] : [])];
+  const frameIndices = draft.frameSelections?.current;
+  const selectedTimes = reference?.times.filter((_, i) => !frameIndices || frameIndices.includes(i)) ?? [];
+  const modelFrames = [...(reference?.frames.filter((_, i) => !frameIndices || frameIndices.includes(i)) ?? []), ...(extraFrame ? [extraFrame] : [])];
   const report = (e: unknown) => reportFailure("操作失败", e);
   function patch(change: Partial<Draft>) {
     setChanged(true);
     setDraft((d) => ({ ...d, ...change }));
   }
   function reset(next: Draft, dirty = true, key: DraftSlot = newSlot()) {
+    setComparing(false);
     setSlot(key);
     setChanged(dirty);
     setIndex(Math.max(0, next.versions.length - 1));
@@ -402,18 +426,25 @@ export function AgentPage({
       return;
     }
     const number = (draft.versions.at(-1)?.number ?? 0) + 1;
-    const version: Version = { html: source, brief, id: crypto.randomUUID(), number, operation: run ? "generated" : "edited" };
     const { name, summary: metadata } = draftMetadata(source);
     const summary = changeSummary ?? metadata;
+    const version: Version = { html: source, brief, id: crypto.randomUUID(), number,
+      summary: run ? summary : brief === "手动编辑" ? metadata : brief, operation: run ? "generated" : "edited" };
+    if (draft.versions.reduce((length, item) => length + item.html.length, source.length) > 10 * 1024 * 1024 &&
+        new Blob([JSON.stringify({ ...draft, versions: [...draft.versions, version] })]).size > 64 * 1024 * 1024) {
+      const error = new Error("历史版本已满，请另建草稿");
+      if (run) throw error;
+      return report(error);
+    }
     annotations.reset();
     setShowRef(false);
-    setIndex(Math.min(draft.versions.length, 9));
+    setIndex(draft.versions.length);
     setChanged(true);
     setDraft((previous) => ({
       ...previous, name: previous.name || name, brief: nextBrief, attachments: undefined,
-      versions: [...previous.versions, version].slice(-10),
+      versions: [...previous.versions, version],
       annotations: Object.fromEntries(Object.entries(previous.annotations ?? {}).filter(([id]) =>
-        (!run || id !== active?.id) && previous.versions.slice(-9).some(v => v.id === id)
+        !run || id !== active?.id
       )),
       turns: run ? previous.turns.map((turn) => turn.id === run.id
         ? { ...turn, activity: run.activity, phase: run.phase, result: { state: "ready", versionId: version.id, number, summary } } : turn) : previous.turns,
@@ -436,26 +467,25 @@ export function AgentPage({
     observer.observe(node.lastElementChild);
     return () => observer.disconnect();
   }, [busy, historyOpen]);
-  useEffect(() => {
-    if (focused || panel || !historyOpen && !annotations.open) return;
-    function closeTransient(event: KeyboardEvent) {
-      if (event.key !== "Escape" || event.isComposing || document.querySelector("dialog[open]")) return;
-      event.preventDefault();
-      if (annotations.open) {
-        annotations.escape();
-      } else if (historyOpen) {
-        setHistoryOpen(false);
-        historyHandle.current?.focus({ preventScroll: true });
-      }
+  const closeTransient = useEffectEvent((event: KeyboardEvent) => {
+    if (focused || panel || (!historyOpen && !annotations.open)) return;
+    if (event.key !== "Escape" || event.isComposing || document.querySelector("dialog[open]")) return;
+    event.preventDefault();
+    if (annotations.open) annotations.escape();
+    else {
+      setHistoryOpen(false);
+      historyHandle.current?.focus({ preventScroll: true });
     }
+  });
+  useEffect(() => {
     window.addEventListener("keydown", closeTransient);
     return () => window.removeEventListener("keydown", closeTransient);
-  }, [annotations, historyOpen, panel, focused]);
+  }, []);
   const [filter, setFilter] = useState("");
   const editable = items.filter(item => item.revision && item.versionKey && !item.trashed);
   const keyword = filter.trim().toLowerCase();
   const matches = keyword
-    ? editable.filter(item => [item.name, ...item.tags].join(" ").toLowerCase().includes(keyword))
+    ? editable.filter(item => matchesSearch(item, filter))
     : editable;
   function openGallery(mode: "import" | "choose") {
     setFilter("");
@@ -467,6 +497,8 @@ export function AgentPage({
     setWorking(true);
     try {
       if (!item.versionKey) {
+        const raw = await itemCover(item, true);
+        const cover = raw && raw.length > 3 * 1024 * 1024 ? await compactFrame(raw) : raw;
         if (!await flush() || current !== selection.current) return;
         reset({
           ...blank(),
@@ -474,7 +506,7 @@ export function AgentPage({
           reference: {
             label: item.name,
             url: item.originalUrl || undefined,
-            frames: item.cover ? [item.cover] : [],
+            frames: cover ? [cover] : [],
             times: [0],
           },
         });
@@ -494,14 +526,19 @@ export function AgentPage({
       if (selection.current !== current) return;
       const label = item.name + (variant ? " · " + variant.label : "");
       if (panel === "import") {
-        const existing = cards.find(({ draft }) => draft.gallery?.id === item.id &&
-          draft.gallery.variant === variant?.id && draft.reference?.source === code);
+        let existing: Card | undefined;
+        for (const entry of directory) {
+          if (entry.gallery !== item.id || entry.variant !== variant?.id) continue;
+          const candidate = cards.find(card => card.key === entry.key) ?? await loadCard(entry.key);
+          if (current !== selection.current) return;
+          if (candidate.draft.reference?.source === code) { existing = candidate; break; }
+        }
         if (existing) {
           if (!picks.includes(existing.key)) toggle(existing.key);
           setPanel(undefined);
         } else {
           await storeReference({ label, source: code, frames: [], times: [] }, current,
-            { id: item.id, variant: variant?.id, cover: item.cover || undefined });
+            { id: item.id, variant: variant?.id, cover: await itemCover(item, true) || undefined });
         }
         return;
       }
@@ -529,12 +566,15 @@ export function AgentPage({
   }
   useEffect(() => {
     let alive = true;
-    void Promise.all([readDeck(), readSetting("agent"), readSetting("examples")])
+    void Promise.all([readDeck(), readSetting("agent").catch(report), readSetting("examples").catch(report)])
       .then(([deck, prefs, saved]) => {
         if (!alive) return;
-        if (prefs) setConfig(normalizeEngine(JSON.parse(prefs)));
-        if (saved) setExamples(JSON.parse(saved));
-        setCards(deck.cards);
+        try { if (prefs) setConfig(normalizeEngine(JSON.parse(prefs))); }
+        catch (error) { reportFailure("读取失败", error); }
+        try { if (saved) setExamples(readPreferences(saved)); }
+        catch (error) { reportFailure("读取失败", error); }
+        setCards(deck.loaded);
+        setDirectory(deck.entries);
         reset({ ...blank(), brief: deck.brief }, false, deck.slot);
         setReady(true);
         if (input) void choose(input.item, input.variant);
@@ -601,7 +641,9 @@ export function AgentPage({
       annotations.reset();
       setShowRef(true);
       setPanel(undefined);
-      patch({ reference: ref, name: draft.name || ref.label });
+      const frameSelections = { ...draft.frameSelections };
+      delete frameSelections.current;
+      patch({ reference: ref, frameSelections, name: draft.name || ref.label });
     } catch (e) {
       report(e);
     } finally {
@@ -624,7 +666,8 @@ export function AgentPage({
     if (picks.length !== chosen.length) return report("引用已失效，请重新选择");
     let refs;
     try {
-      refs = collectReferences(chosen);
+      refs = collectReferences(chosen, draft.frameSelections);
+      if (new Blob([instructions]).size > 32000) throw Error("发送的偏好过长，请停用部分偏好");
       if (refs.images.length + modelFrames.length > 10) throw Error("最多发送 10 帧，请减少附件");
     } catch (error) { report(error); return; }
     const { label, ...engine } = engineChoice(config, catalog);
@@ -667,18 +710,13 @@ export function AgentPage({
           (extraFrame ? "\n最后一帧是当前草稿实拍，请定位与原参考的差异。" : "") +
           (reference?.frames.length
             ? "\n参考帧时间（毫秒）" +
-              reference.times.join(",") +
-              "，当前选中 " +
-              reference.times[point]
+              selectedTimes.join(",") +
+              (!frameIndices || frameIndices.includes(point) ? "，当前选中 " + reference.times[point] : "")
             : ""),
         source: active?.html ?? "",
         referenceSource: [reference?.source === active?.html ? undefined : reference?.source, refs.source].filter(Boolean).join("\n\n") || undefined,
         images: [...refs.images, ...modelFrames],
-        examples: [
-          ...examples,
-          ...activeStyles.map(s => `审美偏好 · ${s.name}（本轮明确要求优先）：${s.instruction}`),
-          native?.preferences ? taste.hint : "",
-        ].filter(Boolean).join("\n"),
+        examples: instructions,
       };
       const output = native
         ? await runNative(request, native, recentContext(draft.turns, native.scope, active?.number), job.signal, job.onPhase)
@@ -742,9 +780,9 @@ export function AgentPage({
         const annotations = turn?.input?.annotations?.map(note => note.text.trim()) ?? [];
         const brief = active.brief === annotations.length + " 处标注" ? "" : active.brief;
         const preference = [brief, ...annotations].filter(Boolean).join("，");
-        const next = [preference, ...examples.filter(x => x !== preference)].slice(0, 8);
+        const next = [{ text: preference, enabled: true }, ...examples.filter(x => x.text !== preference)];
         try {
-          await setting("examples", JSON.stringify(next));
+          await setting("examples", encodePreferences(next));
         } catch {
           added(item.id);
           reportFailure("偏好保存失败", "组件已保存，偏好保存失败");
@@ -752,7 +790,7 @@ export function AgentPage({
         }
       }
       added(item.id);
-      reportSuccess("已保存到组件库");
+      reportSuccess("已保存到画廊");
     } catch (e) {
       report(e);
     } finally {
@@ -809,6 +847,9 @@ export function AgentPage({
 
         >
           <div className="agent-stage" ref={stage} aria-busy={previewState === "loading"}>
+            {comparing && <div className="agent-compare-overlay">
+              {compareVersion ? <DraftCover version={compareVersion}/> : <img src={image} alt="原始参考"/>}
+            </div>}
             {image && showRef && <img src={image} alt="参考帧" />}
             {preview?.state === "failed" ? (
               <button type="button" className="agent-preview-retry" aria-label="重试预览" title="重试预览"
@@ -836,6 +877,25 @@ export function AgentPage({
             )}
             {canSave && !showRef && !busy && annotations.overlay}
           </div>
+          {canSave && !busy && !showRef && !annotations.open && !focused && (image || compareVersion) &&
+            <button type="button" className="agent-compare" aria-label="按住对照原稿" title="按住对照原稿"
+              aria-pressed={comparing}
+              onPointerDown={event => {
+                if (event.button !== 0) return;
+                event.currentTarget.setPointerCapture(event.pointerId);
+                setComparing(true);
+              }}
+              onLostPointerCapture={() => setComparing(false)}
+              onPointerCancel={() => setComparing(false)}
+              onPointerUp={() => setComparing(false)}
+              onKeyDown={event => {
+                if (event.key === " " || event.key === "Enter") {
+                  event.preventDefault();
+                  setComparing(true);
+                }
+              }}
+              onKeyUp={() => setComparing(false)}
+              onBlur={() => setComparing(false)}><Columns2 size={16}/></button>}
           {showRef && reference && reference.frames.length > 0 && (
             <div className="agent-reference tool-row frame-points">
               {reference.times.map((t, i) => (
@@ -874,11 +934,12 @@ export function AgentPage({
               <button className="agent-icon" type="button" disabled={controlsDisabled} aria-label="添加参考" aria-expanded={collect}
                 onClick={() => setCollect(!collect)}><Plus size={18}/></button>
               {collect && <div className="collect-menu" onClick={() => setCollect(false)}>
+                <button className="engine-choice" type="button" onClick={() => setPanel("sending")}><Layers/>本次发送内容</button>
                 <button className="engine-choice" type="button" onClick={() => setPanel("url")}><Link2/>网页或图片链接</button>
                 <button className="engine-choice" type="button" onClick={() => collectFile.current?.click()}><Paperclip/>图片、视频或文件</button>
                 <button className="engine-choice" type="button" onClick={() => setPanel("snippet")}><CodeXml/>文字与代码</button>
                 <button className="engine-choice" type="button" onClick={() => openGallery("import")}><Images/>从画廊导入</button>
-                {cards.some(c => c.key !== slot) && <button className="engine-choice" type="button" onClick={() => setPanel("library")}><Layers/>已有草稿</button>}
+                {directory.some(c => c.key !== slot) && <button className="engine-choice" type="button" onClick={() => setPanel("library")}><Layers/>已有草稿</button>}
               </div>}
             </div>
             <textarea
@@ -944,29 +1005,39 @@ export function AgentPage({
           onClick={() => setHistoryOpen(!historyOpen)}
         ><i aria-hidden="true" /></button>
       </div>
-      {empty && loaded && <AgentLaunch cards={cards} editable={editable} chosen={chosen} taste={taste} openTaste={() => setPanel("taste")}
+      {empty && loaded && <AgentLaunch cards={pageCards} editable={editable} chosen={chosen} taste={taste} openTaste={() => setPanel("taste")}
         disabled={controlsDisabled} typing={!!draft.brief} edit={item => void choose(item)}
         importFile={() => pickFile()} importCode={() => setPanel("snippet")} importGallery={() => openGallery("import")}
         suggest={(brief, key) => {
           patch({ brief, attachments: key && !picks.includes(key) ? [...picks, key] : draft.attachments });
           composer.current?.querySelector("textarea")?.focus();
         }}
-        deck={resumeOnClick => cards.length > 0 && <DraftDeck cards={cards} chosen={chosen}
+        deck={resumeOnClick => directory.length > 0 && <DraftDeck cards={pageCards} page={page} pages={pages} setPage={setPage} chosen={chosen}
           resumeOnClick={resumeOnClick} toggle={toggle} disabled={controlsDisabled}
           preview={entry => entry.versions.length ? <DraftCover version={entry.versions.at(-1)!}/> : null}
           resume={async card => {
             if (!await flush()) return;
-            const attachments = card.draft.attachments?.filter(id => cards.some(c => c.key === id));
-            reset({ ...card.draft, attachments }, false, card.key);
+            reset(card.draft, false, card.key);
           }}
           rename={(card, name) => void manage(card, { ...card.draft, name })}
           remove={card => void manage(card, null)} replace={pickFile}/>}
       />}
-      {panel && (
+      {overflow && !busy && <Sheet title="草稿超过保存上限" close={discardWarning}>
+        <div className="settings-body">
+          <p>上次保存的草稿仍在。可继续编辑，或放弃本次未保存的修改并返回首页。</p>
+          <button className="studio-btn-primary" onClick={discardWarning}>继续编辑</button>
+          <button className="studio-btn-outline" onClick={() => {
+            discardOverflow();
+            reset(blank(), false);
+          }}>放弃未保存的修改</button>
+        </div>
+      </Sheet>}
+      {panel && !overflow && (
         <Sheet key={panel}
           title={
             {
               tools: "工作区工具",
+              sending: "本次发送内容",
               tone: "色彩微调",
               reference: "参考资料",
               reset: "新建草稿",
@@ -1003,6 +1074,7 @@ export function AgentPage({
               {(reference || (captured && captured.id === active?.id)) &&
                 <button onClick={() => setPanel("reference")}><Layers />参考资料</button>}
               <button disabled={!taste.profile} onClick={() => setPanel("taste")}><Contrast />审美测试</button>
+              <button onClick={() => setPanel("sending")}><Layers />本次发送内容</button>
               <button onClick={() => setPanel("examples")}><SlidersVertical />制作偏好</button>
               <button disabled={!canSave} onClick={() => setPanel("publish")}><Archive />确认入库</button>
             </div>
@@ -1042,9 +1114,9 @@ export function AgentPage({
           )}
           {panel === "library" && (
             <div className="settings-body">
-              {cards.filter(c => c.key !== slot && canReference(c)).map(card =>
+              {directory.filter(c => c.key !== slot && c.usable).map((card, i) =>
                 <button key={card.key} className="studio-btn-outline" aria-pressed={picks.includes(card.key)}
-                  onClick={() => toggle(card.key)}>{picks.includes(card.key) && "✓ "}{cardName(card.draft)}</button>)}
+                  onClick={() => toggle(card.key)}>{picks.includes(card.key) && "✓ "}{card.name || "草稿 " + (i+1)}</button>)}
               <button className="studio-btn-primary" onClick={() => setPanel(undefined)}>完成</button>
             </div>
           )}
@@ -1126,7 +1198,7 @@ export function AgentPage({
                         className="gallery-choice" disabled={working}
                         onClick={() => void choose(item)}
                       >
-                        {item.cover ? <img src={item.cover} alt=""/> : <Images size={18}/>}
+                        <div className="agent-gallery-cover" aria-hidden="true"><AssetCover item={item} displayName={item.name} index={0} canLoad /></div>
                         <span data-studio-content="user">{item.name}</span>
                       </button>
                     ))}
@@ -1134,33 +1206,39 @@ export function AgentPage({
             </div>
           )}
           {panel === "taste" && <TastePanel taste={taste} />}
-          {panel === "examples" && (
-            <form
-              onSubmit={async (e) => {
-                e.preventDefault();
-                const entries = String(new FormData(e.currentTarget).get("preferences"))
-                  .split("\n")
-                  .filter(Boolean)
-                  .slice(0, 8);
-                try {
-                  await setting("examples", JSON.stringify(entries));
-                  setExamples(entries);
-                  reportSuccess("已保存制作偏好");
-                  setPanel(undefined);
-                } catch (e) {
-                  report(e);
-                }
-              }}
-            >
-              <textarea
-                name="preferences"
-                aria-label="制作偏好"
-                rows={6}
-                maxLength={6000}
-                defaultValue={examples.join("\n")}
-              />
-              <button className="studio-btn-primary">保存偏好</button>
-            </form>
+          {panel === "examples" && <PreferenceEditor initial={examples} save={async entries => {
+            try {
+              await setting("examples", encodePreferences(entries));
+              setExamples(entries);
+              reportSuccess("已保存制作偏好");
+              setPanel(undefined);
+            } catch (error) { report(error); }
+          }}/>}
+          {panel === "sending" && (
+            <div className="settings-body agent-sending">
+              <strong>{engineChoice(config, catalog).label}</strong>
+              {draft.brief && <pre data-studio-content="user">{draft.brief}</pre>}
+              {active && <details><summary>当前草稿 v{active.number} · 源码</summary><pre>{active.html}</pre></details>}
+              {notes.length > 0 && <pre>{annotationPrompt(notes)}</pre>}
+              {config.provider === "native" && config.native &&
+                <details><summary>对话上下文</summary><pre>{recentContext(draft.turns, config.native.scope, active?.number) || "无"}</pre></details>}
+              {reference && <div>
+                <span>{reference.label}</span>
+                {reference.source && reference.source !== active?.html && <details><summary>参考源码</summary><pre>{reference.source}</pre></details>}
+                {!!reference.frames.length && <FramePicker reference={reference} selected={frameIndices}
+                  change={current => patch({ frameSelections: { ...draft.frameSelections, current } })}/>}
+              </div>}
+              {chosen.map(({ key, draft: attachment }) => <div key={key}>
+                <span>{cardName(attachment)}</span>
+                {attachment.reference?.frames.length && !attachment.versions.length ?
+                  <FramePicker reference={attachment.reference} selected={draft.frameSelections?.[key]}
+                    change={indices => patch({ frameSelections: { ...draft.frameSelections, [key]: indices } })}/> :
+                  <details><summary>附件源码</summary><pre>{attachment.versions.at(-1)?.html || attachment.reference?.source}</pre></details>}
+              </div>)}
+              {extraFrame && <img src={extraFrame} alt="当前草稿实拍"/>}
+              <button className="studio-btn-outline" onClick={() => setPanel("examples")}>制作偏好 · {instructions ? "已启用" : "不发送"}</button>
+              {instructions && <pre>{instructions}</pre>}
+            </div>
           )}
           {panel === "publish" && (
             <form
@@ -1190,7 +1268,7 @@ export function AgentPage({
                 将本轮意见记为制作偏好
               </label>
               <button disabled={saving} className="studio-btn-primary">
-                另存到组件库
+                另存到画廊
               </button>
             </form>
           )}

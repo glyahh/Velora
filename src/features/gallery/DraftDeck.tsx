@@ -12,14 +12,15 @@ export function canReference({ draft }: Card) {
   return !!(draft.versions.length || draft.reference?.source || draft.reference?.frames.length);
 }
 
-export function collectReferences(cards: Card[]) {
+export function collectReferences(cards: Card[], selections?: Draft["frameSelections"]) {
   const images: string[] = [];
   const sources: string[] = [];
-  const labels = cards.map(({ draft }, index) => {
+  const labels = cards.map(({ draft, key }, index) => {
     const label = `附件 ${index + 1} · ${cardName(draft)}`;
     const code = draft.versions.at(-1)?.html || draft.reference?.source;
     if (code) sources.push(label + "\n" + code);
-    const frames = draft.versions.length ? [] : draft.reference?.frames ?? [];
+    const frames = draft.versions.length ? [] : draft.reference?.frames.filter((_, i) =>
+      !selections?.[key] || selections[key].includes(i)) ?? [];
     const first = images.length + 1;
     images.push(...frames);
     if (!code && !frames.length) throw Error("此草稿暂无可引用的内容");
@@ -48,7 +49,8 @@ export function Attachments({ chosen, toggle, disabled }: Selection) {
   </div>;
 }
 
-export function DraftDeck({ cards, chosen, toggle, disabled, preview, resume, rename, remove, replace, resumeOnClick }: Selection & {
+export function DraftDeck({ cards, chosen, toggle, disabled, preview, resume, rename, remove, replace, resumeOnClick, page, pages, setPage }: Selection & {
+  page: number; pages: number; setPage: (page: number) => void;
   resumeOnClick: boolean;
   cards: Card[];
   preview: (draft: Draft) => ReactNode;
@@ -57,12 +59,10 @@ export function DraftDeck({ cards, chosen, toggle, disabled, preview, resume, re
   remove: (card: Card) => void;
   replace: (card: Card) => void;
 }) {
-  const [page, setPage] = useState(0);
   const [menu, setMenu] = useState<DraftSlot>();
   const [dialog, setDialog] = useState<"rename" | "remove">();
   const root = useRef<HTMLElement>(null);
-  const offset = Math.min(page, Math.floor((cards.length - 1) / 3)) * 3;
-  const visible = cards.slice(offset, offset + 3).reverse();
+  const visible = cards.slice().reverse();
   const current = cards.find(c => c.key === menu);
   function close() { setMenu(undefined); setDialog(undefined); }
   return <>
@@ -97,9 +97,9 @@ export function DraftDeck({ cards, chosen, toggle, disabled, preview, resume, re
           </div>}
         </div>;
       })}
-      {cards.length > 3 && <div className="draft-pages">
-        <button aria-label="上一组草稿" disabled={!offset} onClick={() => { close(); setPage(offset/3-1); }}><ChevronLeft/></button>
-        <button aria-label="下一组草稿" disabled={offset+3>=cards.length} onClick={() => { close(); setPage(offset/3+1); }}><ChevronRight/></button>
+      {pages > 1 && <div className="draft-pages">
+        <button aria-label="上一组草稿" disabled={disabled || !page} onClick={() => { close(); setPage(page-1); }}><ChevronLeft/></button>
+        <button aria-label="下一组草稿" disabled={disabled || page+1>=pages} onClick={() => { close(); setPage(page+1); }}><ChevronRight/></button>
       </div>}
     </section>
     {current && dialog && <Sheet title={dialog === "rename" ? "重命名" : "删除草稿"} close={close}>

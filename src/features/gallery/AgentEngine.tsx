@@ -240,7 +240,7 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
   const query = manualModel.toLowerCase();
   const requiresModel = tool.id === "local" || tool.id === "cloud" || !!tool.custom;
   const defaults = requiresModel || tool.id === "native" ? [] : [""];
-  const modelChoices = [...new Set([...defaults, ...tool.models, ...(detected ?? []), model])]
+  const modelChoices = [...new Set([...(model ? [model] : []), ...(detected ?? []), ...defaults, ...tool.models])]
     .filter(value => {
       if (!value && requiresModel) return false;
       return value.toLowerCase().includes(query) || modelLabel(tool, value).toLowerCase().includes(query);
