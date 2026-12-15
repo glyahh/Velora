@@ -1,4 +1,4 @@
-import { reportFailure } from "@/components/studio/FailureNotice";
+import { reportFailure, reportSuccess } from "@/components/studio/StudioNotice";
 import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { blank, newSlot, readDeck, savePreference, useDraftStorage, type Draft, type Version } from "./drafts";
@@ -26,7 +26,7 @@ import { copyText } from "@/components/studio/PreviewWorkbench";
 import { type CatalogItem, type DraftSlot, type SaveItem, readSetting, setting } from "./catalog";
 import { type AssetVariant, type PreviewTicket, openDraftPreview, readAssetDetails, releasePreview } from "./preview";
 import { componentCode, freshItem, packHtml, type Files } from "./packages";
-import { TasteInvite, TastePanel, useTaste } from "./taste/Taste";
+import { TastePanel, useTaste } from "./taste/Taste";
 import { AgentLaunch } from "./AgentLaunch";
 import { AgentHorizon, entranceMs, horizonIntroMs } from "./AgentHorizon";
 import { DraftDeck, Attachments, canReference, cardName, collectReferences, type Card } from "./DraftDeck";
@@ -237,7 +237,10 @@ export function AgentPage({
     } finally {
       setWorking(false);
     }
-    if (!next && picks.includes(card.key)) toggle(card.key);
+    if (!next) {
+      if (picks.includes(card.key)) toggle(card.key);
+      reportSuccess("已删除草稿");
+    }
   }
   function pickFile(target?: Card) {
     replacement.current = target;
@@ -283,6 +286,7 @@ export function AgentPage({
     savePreference("agent", JSON.stringify(next));
   }
   const taste = useTaste();
+  const activeStyles = config.provider === "native" && !config.native?.preferences ? [] : taste.styles;
   const [examples, setExamples] = useState<string[]>([]);
   const [remember, setRemember] = useState(false);
   const [includeFrame, setIncludeFrame] = useState(false);
@@ -292,7 +296,6 @@ export function AgentPage({
   const { live, begin, stop } = useGeneration();
   const [point, setPoint] = useState(0);
   const [captured, setCaptured] = useState<{ id: string; image: string }>();
-  const [status, setStatus] = useState("");
   const [review, setReview] = useState("");
   const busy = Boolean(live);
   const composer = useRef<HTMLFormElement>(null);
@@ -373,7 +376,6 @@ export function AgentPage({
   function reset(next: Draft, dirty = true, key: DraftSlot = newSlot()) {
     setSlot(key);
     setChanged(dirty);
-    setStatus("");
     setIndex(Math.max(0, next.versions.length - 1));
     setHistoryOpen(false);
     followConversation.current = true;
@@ -389,7 +391,6 @@ export function AgentPage({
   }
   function selectVersion(next: number) {
     if (next === index) return retryPreview();
-    setStatus("");
     setIndex(next);
     setReview("");
     annotations.reset();
@@ -417,7 +418,6 @@ export function AgentPage({
       turns: run ? previous.turns.map((turn) => turn.id === run.id
         ? { ...turn, activity: run.activity, phase: run.phase, result: { state: "ready", versionId: version.id, number, summary } } : turn) : previous.turns,
     }));
-    setStatus("");
     setReview("");
     setPanel((current) => current === "tone" ? current : undefined);
   }
@@ -615,7 +615,7 @@ export function AgentPage({
       const result = await captureArtwork(frame);
       setCaptured({ id: active.id, image: result });
       setIncludeFrame(false);
-      setStatus("已保存当前帧");
+      reportSuccess("已保存当前帧");
     } catch (e) {
       report(e);
     }
@@ -640,7 +640,6 @@ export function AgentPage({
     if (empty) savePreference("composer", "");
     followConversation.current = true;
     setHistoryOpen(false);
-    setStatus("");
     annotations.reset();
     const turn: AgentTurn = {
       id,
@@ -677,7 +676,7 @@ export function AgentPage({
         images: [...refs.images, ...modelFrames],
         examples: [
           ...examples,
-          ...taste.styles.map(s => `审美偏好 · ${s.name}（本轮明确要求优先）：${s.instruction}`),
+          ...activeStyles.map(s => `审美偏好 · ${s.name}（本轮明确要求优先）：${s.instruction}`),
           native?.preferences ? taste.hint : "",
         ].filter(Boolean).join("\n"),
       };
@@ -737,17 +736,23 @@ export function AgentPage({
       };
       if (!await flush()) return;
       await save(item, preview.files);
+      setPanel(undefined);
       if (remember && active.brief) {
         const turn = draft.turns.find(t => t.result.state === "ready" && t.result.versionId === active.id);
         const annotations = turn?.input?.annotations?.map(note => note.text.trim()) ?? [];
         const brief = active.brief === annotations.length + " 处标注" ? "" : active.brief;
         const preference = [brief, ...annotations].filter(Boolean).join("，");
         const next = [preference, ...examples.filter(x => x !== preference)].slice(0, 8);
-        await setting("examples", JSON.stringify(next)).catch(() =>
-          reportFailure("保存失败", "组件已保存，偏好保存失败"),
-        );
+        try {
+          await setting("examples", JSON.stringify(next));
+        } catch {
+          added(item.id);
+          reportFailure("偏好保存失败", "组件已保存，偏好保存失败");
+          return;
+        }
       }
       added(item.id);
+      reportSuccess("已保存到组件库");
     } catch (e) {
       report(e);
     } finally {
@@ -879,7 +884,7 @@ export function AgentPage({
             <textarea
               rows={1}
               aria-label="制作要求"
-              placeholder={empty && taste.styles.length ? "发送消息 · " + taste.styles.map(style => style.name).join("、") : "发送消息"}
+              placeholder={empty && activeStyles.length ? "发送消息 · " + activeStyles.map(style => style.name).join("、") : "发送消息"}
               disabled={controlsDisabled}
               value={busy ? "" : draft.brief}
               onChange={(event) => { typing.current = true; patch({ brief: event.target.value }); }}
@@ -914,7 +919,7 @@ export function AgentPage({
             </div>
           </form>
           <span className="agent-sr" role="status">
-            {working ? "正在读取参考" : status || (canSave && !busy ? "草稿 v" + active.number + " 可试用" : "")}
+            {working ? "正在读取参考" : canSave && !busy ? "草稿 v" + active.number + " 可试用" : ""}
           </span>
         </section>
         {historyOpen && (
@@ -935,11 +940,11 @@ export function AgentPage({
           title={historyOpen ? "关闭历史版本" : "历史版本"}
           aria-expanded={historyOpen}
           aria-controls={historyOpen ? "agent-history" : undefined}
-          disabled={!draft.versions.length}
+          hidden={!draft.versions.length}
           onClick={() => setHistoryOpen(!historyOpen)}
         ><i aria-hidden="true" /></button>
       </div>
-      {empty && loaded && <AgentLaunch cards={cards} editable={editable} chosen={chosen} taste={taste}
+      {empty && loaded && <AgentLaunch cards={cards} editable={editable} chosen={chosen} taste={taste} openTaste={() => setPanel("taste")}
         disabled={controlsDisabled} typing={!!draft.brief} edit={item => void choose(item)}
         importFile={() => pickFile()} importCode={() => setPanel("snippet")} importGallery={() => openGallery("import")}
         suggest={(brief, key) => {
@@ -957,9 +962,6 @@ export function AgentPage({
           rename={(card, name) => void manage(card, { ...card.draft, name })}
           remove={card => void manage(card, null)} replace={pickFile}/>}
       />}
-      {taste.invite && !panel && !controlsDisabled && !historyOpen && !annotations.editing && !draft.brief && (
-        <TasteInvite dismiss={taste.dismiss} open={() => { taste.dismiss(); setPanel("taste"); }} />
-      )}
       {panel && (
         <Sheet key={panel}
           title={
@@ -1000,7 +1002,7 @@ export function AgentPage({
               <button onClick={() => setPanel("url")}><Link2 />参考链接</button>
               {(reference || (captured && captured.id === active?.id)) &&
                 <button onClick={() => setPanel("reference")}><Layers />参考资料</button>}
-              <button disabled={!taste.profile} onClick={() => { taste.dismiss(); setPanel("taste"); }}><Contrast />审美测试</button>
+              <button disabled={!taste.profile} onClick={() => setPanel("taste")}><Contrast />审美测试</button>
               <button onClick={() => setPanel("examples")}><SlidersVertical />制作偏好</button>
               <button disabled={!canSave} onClick={() => setPanel("publish")}><Archive />确认入库</button>
             </div>
@@ -1098,7 +1100,7 @@ export function AgentPage({
           )}
           {panel === "source" && (
             <div className="settings-body">
-              <button className="studio-btn-outline" type="button" aria-label="复制草稿" title="复制草稿" onClick={() => active && void copyText(active.html).then(() => setStatus("已复制")).catch(report)}><Copy size={17} /></button>
+              <button className="studio-btn-outline" type="button" aria-label="复制草稿" title="复制草稿" onClick={() => active && void copyText(active.html).then(() => reportSuccess("已复制")).catch(error => reportFailure("复制失败", error))}><Copy size={17} /></button>
               <pre>{active?.html}</pre>
             </div>
           )}
@@ -1143,6 +1145,7 @@ export function AgentPage({
                 try {
                   await setting("examples", JSON.stringify(entries));
                   setExamples(entries);
+                  reportSuccess("已保存制作偏好");
                   setPanel(undefined);
                 } catch (e) {
                   report(e);

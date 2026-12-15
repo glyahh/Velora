@@ -1,4 +1,4 @@
-import { reportFailure } from "@/components/studio/FailureNotice";
+import { reportFailure } from "@/components/studio/StudioNotice";
 import { invoke } from "@tauri-apps/api/core";
 import {
   ArrowLeft, Box, Check, ChevronDown, ChevronRight, Cloud, FileTerminal, Laptop, Plus,

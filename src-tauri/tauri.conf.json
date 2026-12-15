@@ -18,6 +18,7 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
+    "resources": ["THIRD_PARTY_NOTICES.md"],
     "icon": ["icons/app.png", "icons/app.ico"],
     "windows": {
       "webviewInstallMode": { "type": "downloadBootstrapper", "silent": true },

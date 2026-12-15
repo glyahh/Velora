@@ -389,7 +389,10 @@ fn draft_slot(key: &str) -> bool {
 }
 
 fn client_setting(key: &str) -> bool {
-    matches!(key, "agent" | "draft" | "examples" | "taste" | "composer") || draft_slot(key)
+    matches!(
+        key,
+        "agent" | "draft" | "examples" | "taste" | "composer" | "entryArtworkRemoved"
+    ) || draft_slot(key)
 }
 
 #[tauri::command]

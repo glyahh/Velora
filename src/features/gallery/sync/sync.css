@@ -4,20 +4,13 @@
   --line: var(--studio-border);
   --paper: var(--panel);
   --muted: #746f66;
-  width: min(464px, calc(100vw - 28px));
+  width: min(474px, calc(100vw - 28px));
   overflow-x: hidden;
   overflow-y: auto;
   color: var(--ink);
   font-size: 14px;
   line-height: normal;
-  box-shadow:
-    0 22px 68px -22px #3025164a,
-    0 4px 12px -5px #30251610;
   animation: sync-enter 230ms var(--ease-swiss);
-}
-.studio-library dialog.sync-panel::backdrop {
-  background: rgba(46, 40, 31, 0.225);
-  backdrop-filter: blur(4.5px);
 }
 .sync-panel {
   & svg {
@@ -73,7 +66,8 @@
     align-items: center;
     height: 116px;
     background: #f6f4ef;
-    border-radius: 7px;
+    border-radius: 14px;
+    box-shadow: inset 0 2px 4px #57463219, 0 1px 1px white;
     isolation: isolate;
     overflow: hidden;
   }
@@ -216,7 +210,7 @@
     display: flow-root;
   }
   & .heading {
-    height: 76px;
+    height: 78px;
     justify-content: flex-start;
     gap: 8px;
   }

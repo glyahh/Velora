@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Contrast, RotateCcw, X } from "lucide-react";
-import { reportFailure } from "@/components/studio/FailureNotice";
+import { RotateCcw } from "lucide-react";
+import { reportFailure } from "@/components/studio/StudioNotice";
 import { readSetting, setting } from "../catalog";
 import { axes, Sample } from "./samples";
 import { answer, count, current, newSession, parseSession, result, type Session } from "./session";
@@ -34,17 +34,13 @@ function preferences(session: Session) {
 
 export function useTaste() {
   const [profile, setProfile] = useState<Profile>();
-  const [invite, setInvite] = useState(false);
   const [saving, setSaving] = useState(false);
   const lock = useRef(false);
   useEffect(() => {
     let active = true;
-    readSetting("taste").then(async text => {
-      if (!active) return;
-      if (text === null) await setting("taste", JSON.stringify(empty));
+    readSetting("taste").then(text => {
       if (!active) return;
       setProfile(text === null ? empty : restore(text));
-      setInvite(text === null);
     }).catch(error => {
       if (active) reportFailure("读取失败", String(error));
     });
@@ -72,18 +68,10 @@ export function useTaste() {
 
   const summary = profile?.completed && preferences(profile.completed).join("、");
   return {
-    profile, saving, save, invite,
+    profile, saving, save,
     styles: stylePresets.filter(s => profile?.styles?.includes(s.id)),
-    dismiss: () => setInvite(false),
     hint: summary ? "审美倾向（当前要求和手动偏好优先）：" + summary : "",
   };
-}
-
-export function TasteInvite({ open, dismiss }: { open: () => void; dismiss: () => void }) {
-  return <div className="taste-invite">
-    <button type="button" onClick={open}><Contrast size={16} />审美测试</button>
-    <button type="button" onClick={dismiss} aria-label="跳过审美测试" title="跳过"><X size={15} /></button>
-  </div>;
 }
 
 function Pair({ session, vote }: { session: Session; vote: (next: Session) => void }) {

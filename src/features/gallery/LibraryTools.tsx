@@ -1,4 +1,4 @@
-import { reportFailure } from "@/components/studio/FailureNotice";
+import { reportFailure, reportSuccess } from "@/components/studio/StudioNotice";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Archive, CodeXml, FileUp, Folder, Link2, X } from "lucide-react";
 import type { SaveItem } from "./catalog";
@@ -62,29 +62,31 @@ export function Collect({
 }) {
   const [mode, choose] = useState<(typeof inputs)[number]["key"]>("link");
   const [busy, setBusy] = useState(false);
-  const folder = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    folder.current?.setAttribute("webkitdirectory", "");
-  }, [mode]);
   async function submit(form: HTMLFormElement) {
     if (busy) return;
     setBusy(true);
     try {
       const data = new FormData(form);
       const name = String(data.get("name") || "").trim();
-      const content = String(data.get("content") || "").trim();
+      const content = String(data.get(mode) || "").trim();
       const files = data
-        .getAll("files")
+        .getAll(mode)
         .filter((file): file is File => file instanceof File && file.size > 0);
       const first = files[0];
       const image = mode === "file" && first?.type.startsWith("image/");
       const link = mode === "link";
-      if (link && !/^https?:\/\//i.test(content)) throw new Error("请填写 http 或 https 链接");
-      if ((mode === "file" || mode === "folder") && !first) throw new Error("请选择文件");
+      const url = link ? URL.parse(content) : null;
+      if (link && (!url || !/^https?:\/\//i.test(content) || !url.hostname)) {
+        return reportFailure("请输入有效的链接", "请填写 http 或 https 链接");
+      }
+      if (mode === "code" && !content) return reportFailure("请输入代码");
+      if ((mode === "file" || mode === "folder") && !first) {
+        return reportFailure(mode === "file" ? "请选择文件" : "请选择文件夹");
+      }
       const label =
         name ||
-        (link
-          ? new URL(content).hostname
+        (url
+          ? url.hostname
           : first?.webkitRelativePath.split("/")[0] || first?.name || "新组件");
       const item = freshItem(label, link || image ? "外部资源库" : "组件", link ? content : null);
       if (image) item.cover = await imageData(first);
@@ -96,6 +98,7 @@ export function Collect({
             : await importFiles(files);
       await save(item, pack);
       added(item.id);
+      reportSuccess("已保存到组件库");
     } catch (e) {
       reportFailure("保存失败", e);
     } finally {
@@ -104,7 +107,7 @@ export function Collect({
   }
   return (
     <Sheet title="收集素材" close={close}>
-      <form className="collect-form"
+      <form className="collect-form" noValidate
         onSubmit={(e) => {
           e.preventDefault();
           void submit(e.currentTarget);
@@ -127,22 +130,12 @@ export function Collect({
             </button>
           ))}
         </div>
-        {mode === "link" ? (
-          <input name="content" aria-label="参考链接" placeholder="https://…" type="url" required />
-        ) : mode === "code" ? (
-          <textarea name="content" aria-label="HTML 源码" rows={7} placeholder="HTML" required />
-        ) : (
-          <input
-            key={mode}
-            name="files"
-            aria-label={mode === "file" ? "收集文件" : "收集文件夹"}
-            type="file"
-            required
-            multiple={mode === "folder"}
-            ref={mode === "folder" ? folder : undefined}
-            accept={mode === "file" ? ".html,.htm,.zip,.png,.webp,.jpeg,.jpg,.gif" : undefined}
-          />
-        )}
+        <input hidden={mode !== "link"} name="link" aria-label="参考链接" placeholder="https://…" type="url" />
+        <textarea hidden={mode !== "code"} name="code" aria-label="HTML 源码" rows={5} placeholder="HTML" />
+        <input hidden={mode !== "file"} type="file" name="file" aria-label="收集文件"
+          accept=".html,.htm,.zip,.png,.webp,.jpeg,.jpg,.gif" />
+        <input hidden={mode !== "folder"} type="file" name="folder" aria-label="收集文件夹"
+          multiple ref={node => { node?.setAttribute("webkitdirectory", ""); }} />
         <input name="name" maxLength={120} aria-label="名称" placeholder="名称（可选）" />
         <button className="studio-btn-primary" disabled={busy}>
           <Archive size={15} />

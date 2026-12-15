@@ -1,4 +1,4 @@
-import { reportFailure } from "@/components/studio/FailureNotice";
+import { reportFailure } from "@/components/studio/StudioNotice";
 import { invoke } from "@tauri-apps/api/core";
 import {
   Check,
@@ -13,6 +13,7 @@ import {
   FolderCheck,
   Monitor,
   RefreshCw,
+  X,
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { CatalogItem, useCatalog } from "../catalog";
@@ -119,10 +120,11 @@ type Props = {
   pending: boolean;
   perform: (action: () => Promise<unknown>) => Promise<void>;
   choose: () => void;
+  close: () => void;
   local: CatalogItem[];
 };
 
-export function Status({ store, pending, perform, choose, local }: Props) {
+export function Status({ store, pending, perform, choose, close, local }: Props) {
   const {
     sync: { view, read, accept },
     reload,
@@ -174,6 +176,7 @@ export function Status({ store, pending, perform, choose, local }: Props) {
             <span className="knob" />
           </span>
         </button>
+        <button className="ico close" aria-label="关闭" disabled={pending} onClick={close}><X /></button>
       </div>
       <div className="bridge" aria-hidden="true">
         <div className="endpoint">

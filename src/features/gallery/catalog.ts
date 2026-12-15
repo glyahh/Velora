@@ -1,4 +1,4 @@
-import { reportFailure } from "@/components/studio/FailureNotice";
+import { reportFailure } from "@/components/studio/StudioNotice";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { useSync } from "./sync/state";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -39,7 +39,7 @@ export type SaveItem = (
   localOnly?: boolean,
 ) => Promise<void>;
 export type DraftSlot = "draft" | `draft:${string}`;
-type ReadableSetting = DraftSlot | "agent" | "examples" | "taste" | "composer";
+type ReadableSetting = DraftSlot | "agent" | "examples" | "taste" | "composer" | "entryArtworkRemoved";
 export function setting(key: ReadableSetting, value: string) {
   if (!isTauri()) {
     if (!value && key.startsWith("draft:")) localStorage.removeItem("studio." + key);

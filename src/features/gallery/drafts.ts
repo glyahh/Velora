@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { reportFailure } from "@/components/studio/FailureNotice";
+import { reportFailure } from "@/components/studio/StudioNotice";
 import { readSetting, setting, type DraftSlot } from "./catalog";
 import { draftMetadata, type AgentTurn } from "./AgentConversation";
 import type { Annotation } from "./AgentAnnotations";

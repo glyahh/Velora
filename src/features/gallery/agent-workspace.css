@@ -446,7 +446,7 @@
 .agent-history-handle i { background: var(--agent-muted); width: 4px; height: 43px; border-radius: 12px; }
 .agent-history-handle[aria-expanded="true"] i { background: var(--studio-accent); }
 .agent-history-handle:hover:not(:disabled) i { animation: agent-handle .43s var(--ease-swiss) both; }
-.agent-history-handle:disabled i { opacity: .36; }
+.agent-history-handle[hidden] { display: none; }
 @keyframes agent-handle { 38% { transform: translateX(-3px) scaleY(1.13); } }
 .agent-sr {
   position: absolute;

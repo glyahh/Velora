@@ -1,4 +1,4 @@
-import { reportFailure } from "@/components/studio/FailureNotice";
+import { reportFailure } from "@/components/studio/StudioNotice";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import {
   ArrowLeft,
@@ -186,6 +186,7 @@ export function SyncPanel({
       case "status":
         return (
           <Status
+            close={close}
             store={store}
             pending={pending}
             perform={perform}

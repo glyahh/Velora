@@ -1,6 +1,6 @@
 import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { FailureNotice, reportFailure } from "@/components/studio/FailureNotice";
+import { StudioNotice, reportFailure, reportSuccess } from "@/components/studio/StudioNotice";
 import {
   Blend,
   Bookmark,
@@ -29,7 +29,7 @@ import {
   Star,
   X,
 } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import {
   lazy,
   Suspense,
@@ -52,11 +52,11 @@ import {
   PreviewWorkbench,
 } from "@/components/studio/PreviewWorkbench";
 import { StudioContextMenu, type ContextMenuState } from "@/components/studio/StudioContextMenu";
-import { StudioHome, type HomeEntry } from "@/components/studio/StudioHome";
+import { StudioHome, ArtworkDetails, DefaultArtwork, sampleArtwork, type Passage, type HomeEntry } from "@/components/studio/StudioHome";
 import { StudioSelect } from "@/components/studio/StudioSelect";
 import { WindowTitlebar } from "@/components/studio/WindowTitlebar";
 import { cn } from "@/lib/utils";
-import { useCatalog, type CatalogItem } from "./catalog";
+import { useCatalog, readSetting, setting, type CatalogItem } from "./catalog";
 import { useNavigation, useStudioRoute } from "./navigation";
 import { componentCode, readFiles, decode } from "./packages";
 import { Collect, imageData, Sheet } from "./LibraryTools";
@@ -121,7 +121,15 @@ const SPRING_BOUNCY = {
   mass: 0.7,
 };
 
-function belongsToCategory(item: CatalogItem, category: Category) {
+// Only library records can reach preview sessions, storage and sync.
+type GalleryItem = CatalogItem | typeof sampleArtwork;
+
+function isLibraryRecord(item: GalleryItem): item is CatalogItem {
+  return "id" in item;
+}
+
+function belongsToCategory(item: GalleryItem, category: Category) {
+  if (!isLibraryRecord(item)) return category.id === "all";
   switch (category.id) {
     case "external":
       return item.kind === category.label || item.status === "仅参考";
@@ -142,8 +150,8 @@ function canPreviewItem(item: CatalogItem) {
   return item.versionKey !== null && item.status !== "仅参考" && item.kind !== "外部资源库";
 }
 
-function compareRecentlyEdited(a: CatalogItem, b: CatalogItem) {
-  return b.lastEdited.localeCompare(a.lastEdited);
+function compareRecentlyEdited(a: GalleryItem, b: GalleryItem) {
+  return (b.lastEdited ?? "").localeCompare(a.lastEdited ?? "");
 }
 
 type AssetDetails = {
@@ -318,6 +326,7 @@ export function Gallery() {
   const [trash, setTrash] = useState(false);
   const { view, navigate, beforeLeave } = useStudioRoute();
   const homeMode = view === "home";
+  const [homeVisited, setHomeVisited] = useState(homeMode);
   const [entry, setEntry] = useState<HomeEntry>(() =>
     isTauri() ? "preparing" : "launch",
   );
@@ -336,24 +345,35 @@ export function Gallery() {
   }, []);
 
   useEffect(() => {
-    if (!homeMode) setEntry("home");
+    if (homeMode) setHomeVisited(true);
+    else setEntry("home");
   }, [homeMode]);
 
+  const [passage,setPassage]=useState<Passage>(null);
+  const finishPassage=useCallback(()=>setPassage(null),[]);
+  const [defaultArt, setDefaultArt] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void readSetting("entryArtworkRemoved").then(
+      value => { if (live) setDefaultArt(sampleArtwork.available && value !== "1"); },
+      error => { if (live) reportFailure("读取失败", error); },
+    );
+    return () => { live = false; };
+  }, []);
+  const [confirmRemoval,setConfirmRemoval]=useState(false);
+  useEffect(()=>{
+   if(store.hasError || view==="agent" || (view==="home" && passage==="in") || (view==="library" && passage==="out")) finishPassage();
+  },[view,passage,finishPassage,store.hasError]);
   const agent = view === "agent";
   useEffect(warmHorizon, []);
   const [agentInput, setAgentInput] = useState<AgentInput>();
-  const [lightbox, setLightbox] = useState(false);
-  const [toast, setToast] = useState("");
+  const [detailKind, setDetailKind] = useState<"record" | "sample" | null>(null);
+  const lightbox = detailKind !== null;
   const dialog = useRef<HTMLDialogElement>(null);
   const coverInput = useRef<HTMLInputElement>(null);
   const coverTarget = useRef<CatalogItem | null>(null);
   const [sourceView, setSourceView] = useState<string>();
   const [removeTarget, setRemoveTarget] = useState<CatalogItem>();
-  useEffect(() => {
-    if (!toast) return;
-    const timer = setTimeout(() => setToast(""), 2600);
-    return () => clearTimeout(timer);
-  }, [toast]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [assetDetails, setAssetDetails] = useState<AssetDetails | null>(null);
   const [variantChoice, setVariantChoice] = useState<{ asset: AssetRef; id: string } | null>(null);
@@ -375,8 +395,7 @@ export function Gallery() {
     homeMode || agent || lightbox || Boolean(panel || contextMenu || sourceView),
   );
   const sidebarCollapsed = !nav.open;
-  const [inspectorCollapsed, setInspectorCollapsed] = useState(true);
-  const [inspectorWidth, setInspectorWidth] = useState(392);
+  const reduced = useReducedMotion();
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const cardRenameInputRef = useRef<HTMLInputElement>(null);
@@ -396,11 +415,16 @@ export function Gallery() {
     setCategory(next);
     setTechFilter("all");
     setTierFilter("all");
+    if (homeMode && !reduced && !store.hasError) setPassage("in");
     void navigate("library");
-  }, [navigate]);
+  }, [navigate, homeMode, reduced, store.hasError]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Enter" && event.target === document.body && homeMode && !passage && !event.isComposing && !event.repeat && !document.querySelector("dialog[open]")) {
+        handleSelectCategory(categories[0]);
+        return;
+      }
       if (event.key === "Escape" && !event.isComposing && !document.querySelector("dialog[open]")) {
         setPanel(null);
         if (agent && !event.defaultPrevented && !event.repeat &&
@@ -413,14 +437,14 @@ export function Gallery() {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         if (agent || document.querySelector("dialog[open]")) return;
-        if (homeMode) handleSelectCategory(categories[0]);
+        if (homeMode) { handleSelectCategory(categories[0]); setPassage(null); }
         setPanel("search");
         searchInputRef.current?.focus();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [homeMode, agent, handleSelectCategory, navigate]);
+  }, [homeMode, agent, handleSelectCategory, navigate, passage]);
 
   const handleRenameAsset = (original: CatalogItem, nextName: string) => {
     if (!library?.items.some(row => row.id === original.id && row.revision === original.revision)) {
@@ -429,7 +453,7 @@ export function Gallery() {
     }
     const name = nextName.trim();
     if (name && name !== original.name) {
-      void save({ ...original, name }).catch(handleError);
+      void updateItem(original, { name });
     }
   };
 
@@ -450,9 +474,16 @@ export function Gallery() {
     [library?.items, trash],
   );
   const handleError = (e: unknown) => reportFailure("操作失败", e);
-  const toggleItem = (item: CatalogItem, changes: Partial<CatalogItem>) => {
-    void save({ ...item, ...changes }).catch(handleError);
-  };
+  async function updateItem(item: CatalogItem, changes: Partial<CatalogItem>, localOnly = false) {
+    try {
+      await save({ ...item, ...changes }, undefined, localOnly);
+      if (changes.trashed) reportSuccess(localOnly ? "已从本机移除" : "已移到废纸篓");
+      else if (changes.trashed === false) reportSuccess("已恢复素材");
+      else if (changes.cover) reportSuccess("已更新封面");
+    } catch (error) {
+      reportFailure("保存失败", error);
+    }
+  }
 
   useEffect(() => {
     if (trash || agent || window.matchMedia(REDUCED_MOTION_QUERY).matches)
@@ -466,10 +497,14 @@ export function Gallery() {
     }
   }, [activeItems, agent, trash]);
 
+  const galleryItems = useMemo<GalleryItem[]>(() =>
+    defaultArt && !trash && !store.hasError ? [...activeItems, sampleArtwork] : activeItems,
+    [activeItems, defaultArt, trash, store.hasError],
+  );
   const categoryCounts = useMemo(() => categories.map(entry => ({
     entry,
-    count: activeItems.filter(item => belongsToCategory(item, entry)).length,
-  })), [activeItems]);
+    count: galleryItems.filter(item => belongsToCategory(item, entry)).length,
+  })), [galleryItems]);
   const categoryRows = categoryCounts.map(({ entry, count }) => ({
     entry,
     count,
@@ -477,8 +512,8 @@ export function Gallery() {
   }));
 
   const categoryItems = useMemo(
-    () => activeItems.filter((item) => belongsToCategory(item, category)),
-    [activeItems, category],
+    () => galleryItems.filter((item) => belongsToCategory(item, category)),
+    [galleryItems, category],
   );
 
   const availableTech = useMemo(() => {
@@ -489,16 +524,17 @@ export function Gallery() {
     return [...set].sort((a, b) => a.localeCompare(b, "en"));
   }, [categoryItems]);
 
-  const filteredItems = useMemo(() => {
+  const visibleItems = useMemo(() => {
     const keyword = searchQuery.trim().toLowerCase();
     return categoryItems
       .filter((item) => {
         if (techFilter !== "all" && !item.technology.includes(techFilter)) {
           return false;
         }
-        if (tierFilter === "official" && !isOfficial(item)) return false;
-        if (tierFilter === "candidate" && (isOfficial(item) || item.kind === "外部资源库")) {
-          return false;
+        if (tierFilter !== "all") {
+          if (!isLibraryRecord(item)) return false;
+          if (tierFilter === "official" && !isOfficial(item)) return false;
+          if (tierFilter === "candidate" && (isOfficial(item) || item.kind === "外部资源库")) return false;
         }
         if (!keyword) return true;
         return (
@@ -520,6 +556,10 @@ export function Gallery() {
       });
   }, [categoryItems, searchQuery, techFilter, tierFilter, sortMode]);
 
+  const filteredItems = useMemo(
+    () => visibleItems.filter(isLibraryRecord),
+    [visibleItems],
+  );
   const selectedIndex = useMemo(
     () => filteredItems.findIndex((item) => item.id === selectedId),
     [filteredItems, selectedId],
@@ -565,12 +605,12 @@ export function Gallery() {
       : undefined;
 
   const libraryVisible = view === "library" && !trash;
-  const cardsVisible = libraryVisible && viewMode !== "list";
+  const cardsVisible = libraryVisible && !lightbox;
   const {
     cardPreview, workbenchPreview, manualPreview, play, stop: closePreview,
     startHover, cancelHover, leaveCard, cardMediaRef,
   } = usePreviewPlayback({
-    filteredItems, selected: selectedItem, cardsVisible, workbenchVisible: libraryVisible && !inspectorCollapsed,
+    filteredItems, selected: selectedItem, cardsVisible, workbenchVisible: libraryVisible && detailKind === "record",
   });
 
   useLayoutEffect(() => {
@@ -595,9 +635,8 @@ export function Gallery() {
 
   const startCardHover = (event: ReactPointerEvent<HTMLLIElement>, item: CatalogItem) => {
     if (
-      !cardsVisible ||
+      !cardsVisible || viewMode === "list" ||
       (panel && panel !== "search") ||
-      lightbox ||
       event.pointerType !== "mouse" ||
       event.buttons !== 0 ||
       contextMenu ||
@@ -620,7 +659,7 @@ export function Gallery() {
   ) => {
     if (trash || !item.versionKey) return;
     setSelectedId(item.id);
-    if (slot === "workbench" && inspectorCollapsed) setInspectorCollapsed(false);
+    if (slot === "workbench") setDetailKind("record");
     play({ asset: { id: item.id, versionKey: item.versionKey }, slot, variantId });
     cancelHover();
   };
@@ -634,18 +673,15 @@ export function Gallery() {
     showPreview(selectedItem, manualPreview?.intent.slot === "card" ? "card" : "workbench", variant.id);
   };
 
-  const handleEnterFromHome = (categoryId: string, initialQuery?: string) => {
-    const found = categories.find((entry) => entry.id === categoryId) ?? categories[0];
-    handleSelectCategory(found, initialQuery);
+  const handleEnterFromHome = (query: string) => {
+    handleSelectCategory(categories[0], query);
   };
 
   const handleSelectCard = (item: CatalogItem) => {
     cancelHover();
-    if (selectedId !== item.id && manualPreview) {
-      closePreview();
-    }
+    closePreview();
     setSelectedId(item.id);
-    if (inspectorCollapsed) setInspectorCollapsed(false);
+    setDetailKind("record");
   };
 
   const handleCardContextMenu = (event: ReactMouseEvent<HTMLElement>, item: CatalogItem) => {
@@ -662,36 +698,6 @@ export function Gallery() {
     });
   };
 
-  const startResize = (event: ReactPointerEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    const startX = event.clientX;
-    const startWidth = inspectorWidth;
-
-    const onMove = (moveEvent: PointerEvent) => {
-      const delta = startX - moveEvent.clientX;
-      const clamped = Math.max(
-        340,
-        Math.min(680, window.innerWidth - (nav.pin ? 224 : 0) - 330, startWidth + delta),
-      );
-      setInspectorWidth(clamped);
-    };
-
-    const onUp = () => {
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      document.body.classList.remove("is-resizing");
-    };
-
-    document.body.classList.add("is-resizing");
-    window.addEventListener("pointermove", onMove);
-    window.addEventListener("pointerup", onUp);
-  };
-
-  const homeCategories = useMemo(
-    () => categoryCounts.map(({ entry, count }) => ({ ...entry, count })),
-    [categoryCounts],
-  );
-
   function clearFilters() {
     setSearchQuery("");
     setTechFilter("all");
@@ -706,7 +712,11 @@ export function Gallery() {
     }
     if (!library && isTauri()) return <span role="status">加载中…</span>;
     if (hasFilters) {
-      return <button type="button" className="studio-btn-outline" onClick={clearFilters}>清除筛选</button>;
+      return <div className="empty-search">
+        <div className="search-papers" aria-hidden="true"><i/><i/><span><Search /></span></div>
+        <strong>{searchQuery.trim() ? "没有找到「" + searchQuery.trim() + "」" : "没有匹配的素材"}</strong>
+        <button type="button" onClick={() => {clearFilters(); setPanel(null);}}>清除筛选</button>
+      </div>;
     }
     if (trash) return <span role="img" aria-label="废纸篓为空"><StackedCards /></span>;
     if (category.id === "favorites") {
@@ -731,8 +741,7 @@ export function Gallery() {
   const menuItem = contextMenu && filteredItems.find(item => item.id === contextMenu.itemId);
   const exitPreview = useCallback(() => {
     closePreview();
-    setLightbox(false);
-    setInspectorCollapsed(true);
+    setDetailKind(null);
   }, [closePreview]);
   useLayoutEffect(() => {
     if (view !== "library") {
@@ -744,20 +753,25 @@ export function Gallery() {
     if (view !== "agent") setAgentInput(undefined);
     if (view === "home") setTrash(false);
   }, [view, exitPreview, cancelHover]);
+  const showDetails = useCallback((node: HTMLDialogElement | null) => {
+    if (!node) return;
+    dialog.current = node;
+    node.showModal();
+    return () => {
+      dialog.current = null;
+      node.close();
+    };
+  }, []);
+  const detailItem = detailKind === "sample"
+    ? visibleItems.find(item => item === sampleArtwork)
+    : selectedItem;
   useEffect(() => {
-    if (!lightbox) return;
-    const node = dialog.current;
-    node?.showModal();
-    return () => node?.close();
-  }, [lightbox]);
-  useEffect(() => {
-    if (lightbox && !selectedItem) exitPreview();
-  }, [selectedItem, lightbox, exitPreview]);
+    if (lightbox && !detailItem) exitPreview();
+  }, [detailItem, lightbox, exitPreview]);
   function added(id: string) {
     handleSelectCategory(categories[0]);
     setSortMode("recent");
     setSelectedId(id);
-    setToast("已保存到组件库");
   }
   function edit(item?: CatalogItem) {
     const variant = item?.id === selectedId ? selectedVariant : undefined;
@@ -773,8 +787,6 @@ export function Gallery() {
       const chosen = item.id === selectedId ? selectedVariant : undefined;
       if (!chosen && (await readAssetDetails({ id: item.id, versionKey: item.versionKey })).length) {
         handleSelectCard(item);
-        setLightbox(true);
-        showPreview(item);
         return;
       }
       const code = await componentCode(item, chosen?.id);
@@ -784,7 +796,7 @@ export function Gallery() {
       }
       await copyText(code);
     }
-    setToast("已复制");
+    reportSuccess("已复制");
   }
   async function exportPack(item: CatalogItem) {
     const files = await readFiles(item);
@@ -798,7 +810,7 @@ export function Gallery() {
       reader.readAsDataURL(new Blob([new Uint8Array(bytes)]));
     });
     const path = await invoke<string>("export_package", { encoded });
-    setToast("已导出到 " + path);
+    reportSuccess("已导出到下载目录", path);
   }
   const workbench = (
     <PreviewWorkbench
@@ -819,6 +831,46 @@ export function Gallery() {
       onOpenPreview={showPreview}
       onClosePreview={closePreview}
       onRename={handleRenameAsset}
+      onDismiss={exitPreview}
+      onFavorite={item => void updateItem(item, { favorite: !item.favorite })}
+      tools={
+        <>
+          {selectedItem?.revision && (
+            <button
+              title="微调组件"
+              aria-label="微调组件"
+              onClick={() => edit(selectedItem)}
+            >
+              <WandSparkles />
+            </button>
+          )}
+          {selectedItem?.versionKey && (
+            <button
+              title={variants.length && !selectedVariant ? "先选择款式" : "复制代码"}
+              disabled={!!variants.length && !selectedVariant}
+              aria-label="复制代码"
+              onClick={() => void readCode(selectedItem).catch(handleError)}
+            >
+              <Copy />
+            </button>
+          )}
+          {selectedItem?.revision && workbenchPreview?.kind === "ready" && (
+            <button
+              aria-label="用当前帧做封面"
+              title="用当前帧做封面"
+              onClick={() => {
+                const frame = dialog.current?.querySelector("iframe");
+                if (frame)
+                  void captureFrame(frame)
+                    .then((cover) => updateItem(selectedItem, { cover }))
+                    .catch(handleError);
+              }}
+            >
+              <Image />
+            </button>
+          )}
+        </>
+      }
     />
   );
   const titlebar = (agentTools?: ReactNode, workName?: string, onHome?: () => void, previewControl?: ReactNode) => (
@@ -828,7 +880,6 @@ export function Gallery() {
         previewControl={previewControl}
         workName={workName}
         sidebarCollapsed={sidebarCollapsed}
-        inspectorCollapsed={inspectorCollapsed}
         homeMode={homeMode}
         pinned={nav.pin}
         agent={agent}
@@ -841,25 +892,17 @@ export function Gallery() {
           else edit();
         }}
         onToggleSidebar={() => {
-          if (homeMode) handleSelectCategory(categories[0]);
-          nav.setPinned(homeMode || !nav.pin);
-        }}
-        onToggleInspector={() => {
-          if (homeMode) handleSelectCategory(categories[0]);
-          setInspectorCollapsed((value) => !value);
+          nav.setPinned(!nav.pin);
         }}
         onToggleHome={() => {
-          if (homeMode) {
-            handleSelectCategory(categories[0]);
-            return;
-          }
+          if(!reduced) setPassage("out");
           void navigate("home");
         }}
       />
   );
   return (
-    <div className="studio-shell studio-library">
-      <FailureNotice />
+    <div className="studio-shell studio-library" data-passage={passage??undefined}>
+      <StudioNotice />
       {!agent && titlebar()}
       {agent ? (
         <AgentPage
@@ -871,502 +914,468 @@ export function Gallery() {
           added={added}
         />
       ) : (
-        <AnimatePresence mode="wait">
-          {homeMode ? (
-            <StudioHome
-              key="studio-home"
-              entry={entry}
-              categories={homeCategories}
-              onEnterCategory={handleEnterFromHome}
-            />
-          ) : (
-            <motion.div
-              key="studio-workspace"
-              className="studio-workspace"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-              style={{
-                gridTemplateColumns: [
-                  nav.pin ? "var(--library-sidebar-width)" : "0px",
-                  "minmax(0, 1fr)",
-                  inspectorCollapsed || lightbox ? "0px" : `1px ${inspectorWidth}px`,
-                ].join(" "),
-              }}
+        <>
+          {(homeMode || homeVisited || passage) && (
+            <StudioHome entry={entry} inactive={!homeMode && !passage} passage={passage}
+              onDone={finishPassage} onEnter={handleEnterFromHome} />
+          )}
+          {/* Paint the gallery behind the opaque home before the first flight.
+              Keep it out of navigation and hit testing until the route changes. */}
+          <motion.div
+            key="studio-workspace"
+            inert={homeMode}
+            aria-hidden={homeMode || undefined}
+            className="studio-workspace"
+            initial={homeMode || passage || reduced ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            style={{
+              gridTemplateColumns: [
+                nav.pin ? "var(--library-sidebar-width)" : "0px",
+                "minmax(0, 1fr)",
+              ].join(" "),
+            }}
+          >
+            <aside
+              id="library-navigation"
+              ref={nav.panel}
+              inert={sidebarCollapsed}
+              className={cn(
+                "studio-sidebar",
+                !nav.pin && "side-overlay",
+                !nav.pin && sidebarCollapsed && "is-collapsed",
+              )}
+              aria-hidden={sidebarCollapsed || undefined}
             >
-              <aside
-                id="library-navigation"
-                ref={nav.panel}
-                inert={sidebarCollapsed}
-                className={cn(
-                  "studio-sidebar",
-                  !nav.pin && "side-overlay",
-                  sidebarCollapsed && "is-collapsed",
+              <nav className="studio-nav" aria-label="素材分类">
+                {categoryRows.map(({ entry, count, active }) => (
+                  <motion.button
+                    key={entry.id}
+                    type="button"
+                    className={cn("studio-nav-item", active && "is-active")}
+                    data-category={entry.id}
+                    aria-label={entry.label}
+                    aria-current={active ? "page" : undefined}
+                    whileTap={{ scale: 0.98 }}
+                    transition={SPRING_BOUNCY}
+                    onClick={() => handleSelectCategory(entry)}
+                  >
+                    {active && (
+                      <motion.span
+                        layoutId="nav-active-pill"
+                        className="studio-nav-pill"
+                        transition={SPRING_BOUNCY}
+                      />
+                    )}
+                    <span className="studio-nav-icon">
+                      <entry.Icon size={15} strokeWidth={1.7} aria-hidden="true" />
+                    </span>
+                    <span className="studio-nav-label">{entry.label}</span>
+                    <span className="studio-nav-count" aria-hidden="true">
+                      {count}
+                    </span>
+                  </motion.button>
+                ))}
+              </nav>
+
+              {!isTauri() && (
+                <div className="studio-sidebar-footer">
+                  <div className="studio-cloud-status" role="status" data-state="local">
+                    <CloudOff size={14} aria-hidden="true" />
+                    <span>未连接云端</span>
+                  </div>
+                </div>
+              )}
+            </aside>
+
+            <main className="studio-gallery">
+              <div className="library-mast">
+                <div className="library-heading">
+                  <h1>{trash ? "废纸篓" : category.id === "all" ? "组件库" : category.label}</h1>
+                </div>
+                {!nav.open && (
+                  <CategorySwitcher rows={categoryRows} onSelect={handleSelectCategory} />
                 )}
-                aria-hidden={sidebarCollapsed || undefined}
-              >
-                <nav className="studio-nav" aria-label="素材分类">
-                  {categoryRows.map(({ entry, count, active }) => (
-                    <motion.button
-                      key={entry.id}
-                      type="button"
-                      className={cn("studio-nav-item", active && "is-active")}
-                      data-category={entry.id}
-                      aria-label={entry.label}
-                      aria-current={active ? "page" : undefined}
-                      whileTap={{ scale: 0.98 }}
-                      transition={SPRING_BOUNCY}
-                      onClick={() => handleSelectCategory(entry)}
-                    >
-                      {active && (
-                        <motion.span
-                          layoutId="nav-active-pill"
-                          className="studio-nav-pill"
-                          transition={SPRING_BOUNCY}
-                        />
-                      )}
-                      <span className="studio-nav-icon">
-                        <entry.Icon size={15} strokeWidth={1.7} aria-hidden="true" />
-                      </span>
-                      <span className="studio-nav-label">{entry.label}</span>
-                      <span className="studio-nav-count" aria-hidden="true">
-                        {count}
-                      </span>
-                    </motion.button>
-                  ))}
+              </div>
+              <div className="library-bottom">
+                <nav ref={attachDockHover} className="library-dock" aria-label="组件库工具">
+                  <button
+                    aria-label="搜索"
+                    title="搜索 Ctrl K"
+                    aria-expanded={panel === "search"}
+                    aria-pressed={panel === "search" || !!searchQuery.trim()}
+                    onClick={() => setPanel(panel === "search" ? null : "search")}
+                  >
+                    <Search />
+                  </button>
+                  <button
+                    aria-label="只看收藏"
+                    title="收藏"
+                    aria-pressed={category.id === "favorites"}
+                    onClick={() =>
+                      handleSelectCategory(
+                        category.id === "favorites" ? categories[0] : categories[6],
+                      )
+                    }
+                  >
+                    <Bookmark />
+                  </button>
+                  <button
+                    aria-label="筛选和排序"
+                    title="筛选和排序"
+                    aria-expanded={panel === "filters"}
+                    aria-pressed={panel === "filters" || techFilter !== "all" || tierFilter !== "all"}
+                    onClick={() => setPanel(panel === "filters" ? null : "filters")}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                      <path className="dock-sliders" d="M3 5H10 M14 5H21 M14 3V7 M3 12H8 M12 12H21 M8 10V14 M3 19H12 M16 19H21 M16 17V21" />
+                    </svg>
+                  </button>
+                  <button
+                    aria-label="废纸篓"
+                    title="废纸篓"
+                    aria-pressed={trash}
+                    onClick={() => {
+                      handleSelectCategory(categories[0]);
+                      setTrash(!trash);
+                    }}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
+                      <path d="M10 11v6 M14 11v6 M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
+                      <path className="dock-lid" d="M3 6h18 M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                    </svg>
+                  </button>
+                  <button
+                    aria-label="收集素材"
+                    title="收集素材"
+                    className="collect-button"
+                    onClick={() => setPanel("collect")}
+                  >
+                    <Plus />
+                  </button>
                 </nav>
-
-                {!isTauri() && (
-                  <div className="studio-sidebar-footer">
-                    <div className="studio-cloud-status" role="status" data-state="local">
-                      <CloudOff size={14} aria-hidden="true" />
-                      <span>未连接云端</span>
-                    </div>
+                {(panel === "search" || (!panel && searchQuery.trim())) && (
+                  <div className="gallery-topbar" data-compact={panel !== "search"}>
+                    {panel === "search" ? (
+                      <label className="gallery-search">
+                        <Search size={16} aria-hidden="true" />
+                        <input
+                          ref={searchInputRef}
+                          autoFocus
+                          type="search"
+                          value={searchQuery}
+                          onChange={event => setSearchQuery(event.target.value)}
+                          onKeyDown={event => {
+                            if (event.key === "Enter" && !event.nativeEvent.isComposing) setPanel(null);
+                          }}
+                          placeholder="搜索素材"
+                          aria-label="搜索素材"
+                        />
+                      </label>
+                    ) : (
+                      <button className="search-keyword" type="button" onClick={() => setPanel("search")}>
+                        <Search size={16} aria-hidden="true" /><span>{searchQuery.trim()}</span>
+                      </button>
+                    )}
+                    <button type="button" className="gallery-search-clear" aria-label="清除搜索"
+                      onClick={() => {setSearchQuery(""); setPanel(null);}}>
+                      <X size={15} aria-hidden="true" />
+                    </button>
                   </div>
                 )}
-              </aside>
-
-              <main className="studio-gallery">
-                <div className="library-mast">
-                  <div className="library-heading">
-                    <h1>{trash ? "废纸篓" : category.id === "all" ? "组件库" : category.label}</h1>
-                  </div>
-                  {!nav.open && (
-                    <CategorySwitcher rows={categoryRows} onSelect={handleSelectCategory} />
-                  )}
-                </div>
-                <div className="library-bottom">
-                  <nav ref={attachDockHover} className="library-dock" aria-label="组件库工具">
-                    <button
-                      aria-label="搜索"
-                      title="搜索 Ctrl K"
-                      aria-pressed={panel === "search"}
-                      onClick={() => setPanel(panel === "search" ? null : "search")}
-                    >
-                      <Search />
-                    </button>
-                    <button
-                      aria-label="只看收藏"
-                      title="收藏"
-                      aria-pressed={category.id === "favorites"}
-                      onClick={() =>
-                        handleSelectCategory(
-                          category.id === "favorites" ? categories[0] : categories[6],
-                        )
-                      }
-                    >
-                      <Bookmark />
-                    </button>
-                    <button
-                      aria-label="筛选和排序"
-                      title="筛选和排序"
-                      aria-pressed={panel === "filters"}
-                      onClick={() => setPanel(panel === "filters" ? null : "filters")}
-                    >
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                        <path className="dock-sliders" d="M3 5H10 M14 5H21 M14 3V7 M3 12H8 M12 12H21 M8 10V14 M3 19H12 M16 19H21 M16 17V21" />
-                      </svg>
-                    </button>
-                    <button
-                      aria-label="废纸篓"
-                      title="废纸篓"
-                      aria-pressed={trash}
-                      onClick={() => {
-                        handleSelectCategory(categories[0]);
-                        setTrash(!trash);
-                      }}
-                    >
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">
-                        <path d="M10 11v6 M14 11v6 M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" />
-                        <path className="dock-lid" d="M3 6h18 M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                      </svg>
-                    </button>
-                    <button
-                      aria-label="收集素材"
-                      title="收集素材"
-                      className="collect-button"
-                      onClick={() => setPanel("collect")}
-                    >
-                      <Plus />
-                    </button>
-                  </nav>
-                  {panel === "search" && (
-                    <>
-                      <div className="gallery-topbar">
-                        <label className="gallery-search">
-                          <Search size={14} strokeWidth={1.7} aria-hidden="true" />
-                          <input
-                            ref={searchInputRef}
-                            autoFocus
-                            type="search"
-                            value={searchQuery}
-                            onChange={(event) => setSearchQuery(event.target.value)}
-                            placeholder="搜索"
-                            aria-label="搜索素材"
-                          />
-                          {searchQuery && (
-                            <button
-                              type="button"
-                              className="gallery-search-clear"
-                              onClick={() => setSearchQuery("")}
-                              aria-label="清空"
-                            >
-                              <X size={13} strokeWidth={1.8} aria-hidden="true" />
-                            </button>
-                          )}
-                        </label>
-                      </div>
-                    </>
-                  )}
-                  {panel === "filters" && (
-                    <div className="library-filter-menu">
-                      <div className="gallery-view-switch" role="group" aria-label="视图">
-                        {viewModes.map(({ id, label, Icon }) => {
-                          const active = viewMode === id;
-                          return (
-                            <motion.button
-                              key={id}
-                              type="button"
-                              className={cn("view-switch-btn", active && "is-active")}
-                              whileTap={{ scale: 0.9 }}
-                              transition={SPRING_BOUNCY}
-                              onClick={() => setViewMode(id)}
-                              aria-label={label}
-                              title={label}
-                            >
-                              {active && (
-                                <motion.span
-                                  layoutId="view-mode-thumb"
-                                  className="view-switch-thumb"
-                                  transition={SPRING_BOUNCY}
-                                />
-                              )}
-                              <Icon size={15} strokeWidth={1.7} aria-hidden="true" />
-                            </motion.button>
-                          );
-                        })}
-                      </div>
-                      <div className="gallery-filters">
-                        <div className="gallery-filter-pills">
-                          {category.id !== "external" && (
-                            <StudioSelect
-                              value={tierFilter}
-                              options={tierOptions}
-                              ariaLabel="状态筛选"
-                              onChange={setTierFilter}
-                            />
-                          )}
-
-                          {availableTech.length > 0 && (
-                            <StudioSelect
-                              value={techFilter}
-                              options={techOptions}
-                              ariaLabel="技术栈筛选"
-                              onChange={setTechFilter}
-                            />
-                          )}
-
-                          {hasFilters && (
-                            <button
-                              type="button"
-                              className="filter-reset-btn"
-                              onClick={clearFilters}
-                            >
-                              重置
-                            </button>
-                          )}
-                        </div>
-
-                        <StudioSelect
-                          value={sortMode}
-                          options={sortOptions}
-                          ariaLabel="排序"
-                          variant="plain"
-                          align="right"
-                          onChange={setSortMode}
-                        />
-                      </div>
-                    </div>
-                  )}
-                </div>
-                <div className="gallery-scroll">
-                  {filteredItems.length === 0 ? (
-                    <section className="paper-empty">{renderEmptyState()}</section>
-                  ) : (
-                    <motion.ul
-                      key={`${category.id}-${viewMode}`}
-                      className={cn("asset-grid", `is-${viewMode}`)}
-                      initial={{ opacity: 0, y: 6 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                    >
-                      {filteredItems.map((item, idx) => {
-                        const selected = item.id === selectedId;
-                        const displayName = item.name;
-                        const isRenaming = renamingCardId === item.id;
-                        const playing = cardPreview && matchesAsset(item, cardPreview.intent.asset) ? cardPreview : null;
-                        const manualPlaying = playing?.intent.slot === "card" ? playing : null;
-                        const isHoverPlaying = playing?.intent.slot === "hover";
-                        const subtitle = (
-                          category.id === "all" || category.id === "favorites"
-                            ? [item.kind, ...item.technology.slice(0, 2)]
-                            : item.technology.slice(0, 3)
-                        ).join(" · ");
+                {panel === "filters" && (
+                  <div className="library-filter-menu">
+                    <div className="gallery-view-switch" role="group" aria-label="视图">
+                      {viewModes.map(({ id, label, Icon }) => {
+                        const active = viewMode === id;
                         return (
-                          <li
-                            key={item.id}
-                            onPointerEnter={(event) => startCardHover(event, item)}
-                            onPointerLeave={() => leaveCard(item)}
+                          <motion.button
+                            key={id}
+                            type="button"
+                            className={cn("view-switch-btn", active && "is-active")}
+                            whileTap={{ scale: 0.9 }}
+                            transition={SPRING_BOUNCY}
+                            onClick={() => setViewMode(id)}
+                            aria-label={label}
+                            aria-pressed={active}
+                            title={label}
                           >
-                            <motion.article
-                              className={cn(
-                                "asset-card",
-                                selected && "is-selected",
-                                viewMode === "list" && "is-list",
-                              )}
-                              whileHover={{ y: viewMode === "list" || manualPlaying ? 0 : -2 }}
-                              whileTap={playing ? undefined : { scale: 0.985 }}
-                              transition={SPRING_BOUNCY}
-                              onClick={() => {
-                                if (trash) return;
-                                if (isHoverPlaying) {
-                                  showPreview(item, "card");
-                                } else {
-                                  handleSelectCard(item);
-                                  setLightbox(true);
-                                  if (canPreviewItem(item)) showPreview(item);
-                                }
-                              }}
-                              onContextMenu={(event) => handleCardContextMenu(event, item)}
-                            >
-                              {viewMode !== "list" && (
-                                <div
-                                  className="asset-card-media"
-                                  ref={playing ? cardMediaRef : undefined}
-                                >
-                                  {(!playing || isHoverPlaying) && (
-                                    <AssetCover
-                                      item={item}
-                                      displayName={displayName}
-                                      index={idx}
-                                      canLoad={!!library}
-                                    />
-                                  )}
-                                  {playing && <CardPreview preview={playing} title={displayName} />}
-                                </div>
-                              )}
-
-                              <div className="asset-card-meta">
-                                <div className="asset-card-text">
-                                  {isRenaming ? (
-                                    <div
-                                      className="card-rename-row"
-                                      onClick={(event) => event.stopPropagation()}
-                                    >
-                                      <input
-                                        ref={cardRenameInputRef}
-                                        type="text"
-                                        value={cardDraftName}
-                                        maxLength={120}
-                                        aria-label="重命名素材"
-                                        onChange={(event) => setCardDraftName(event.target.value)}
-                                        onBlur={() => commitCardRename()}
-                                        onKeyDown={(event) => {
-                                          if (event.key === "Enter") {
-                                            event.preventDefault();
-                                            commitCardRename();
-                                          } else if (event.key === "Escape") {
-                                            event.preventDefault();
-                                            setRenamingCard(null);
-                                          }
-                                        }}
-                                      />
-                                      <button
-                                        type="button"
-                                        className="card-rename-confirm"
-                                        aria-label="保存"
-                                        onMouseDown={(event) => event.preventDefault()}
-                                        onClick={() => commitCardRename()}
-                                      >
-                                        <Check size={12} strokeWidth={2} aria-hidden="true" />
-                                      </button>
-                                    </div>
-                                  ) : (
-                                    <h3
-                                      tabIndex={0}
-                                      onKeyDown={(e) => {
-                                        if (e.key === "Enter") e.currentTarget.click();
-                                      }}
-                                      onDoubleClick={(event) => {
-                                        event.stopPropagation();
-                                        beginCardRename(item);
-                                      }}
-                                      title={displayName}
-                                    >
-                                      {displayName}
-                                    </h3>
-                                  )}
-                                  <p>{subtitle}</p>
-                                </div>
-
-                                {!isRenaming && (
-                                  <div
-                                    className="asset-card-right"
-                                    onClick={(e) => e.stopPropagation()}
-                                  >
-                                    {trash ? (
-                                      <button
-                                        aria-label="恢复"
-                                        onClick={() => toggleItem(item, { trashed: false })}
-                                      >
-                                        <RotateCcw />
-                                      </button>
-                                    ) : (
-                                      <>
-                                        {viewMode !== "list" &&
-                                          canPreviewItem(item) && (
-                                            <button
-                                              aria-label={manualPlaying ? "停止" : "试用"}
-                                              title={manualPlaying ? "停止" : "试用"}
-                                              onClick={() => {
-                                                if (manualPlaying) closePreview();
-                                                else showPreview(item, "card");
-                                              }}
-                                            >
-                                              {manualPlaying ? <Square /> : <Play />}
-                                            </button>
-                                          )}
-                                        {item.revision && (
-                                          <button
-                                            aria-label={item.favorite ? "取消收藏" : "收藏"}
-                                            aria-pressed={item.favorite}
-                                            title="收藏"
-                                            onClick={() =>
-                                              toggleItem(item, { favorite: !item.favorite })
-                                            }
-                                          >
-                                            <Bookmark
-                                              fill={item.favorite ? "currentColor" : "none"}
-                                            />
-                                          </button>
-                                        )}
-                                        {(item.versionKey || item.originalUrl) && (
-                                          <button
-                                            aria-label="复制"
-                                            title="复制"
-                                            onClick={() => void readCode(item).catch(handleError)}
-                                          >
-                                            <Copy />
-                                          </button>
-                                        )}
-                                        <button
-                                          title="更多操作"
-                                          aria-label="更多操作"
-                                          onClick={(event) => handleCardContextMenu(event, item)}
-                                        >
-                                          <Ellipsis />
-                                        </button>
-                                      </>
-                                    )}
-                                  </div>
-                                )}
-                              </div>
-                            </motion.article>
-                          </li>
+                            {active && (
+                              <motion.span
+                                layoutId="view-mode-thumb"
+                                className="view-switch-thumb"
+                                transition={SPRING_BOUNCY}
+                              />
+                            )}
+                            <Icon size={15} strokeWidth={1.7} aria-hidden="true" />
+                            {label}
+                          </motion.button>
                         );
                       })}
-                    </motion.ul>
-                  )}
-                </div>
-              </main>
+                    </div>
+                    <div className="gallery-filters">
+                      <div className="gallery-filter-pills">
+                        {category.id !== "external" && (
+                          <StudioSelect
+                            value={tierFilter}
+                            options={tierOptions}
+                            ariaLabel="状态筛选"
+                            onChange={setTierFilter}
+                          />
+                        )}
 
-              {!inspectorCollapsed && !lightbox && (
-                <div
-                  className="studio-resizer"
-                  role="separator"
-                  aria-orientation="vertical"
-                  aria-label="调整预览宽度"
-                  onPointerDown={startResize}
-                />
-              )}
+                        {availableTech.length > 0 && (
+                          <StudioSelect
+                            value={techFilter}
+                            options={techOptions}
+                            ariaLabel="技术栈筛选"
+                            onChange={setTechFilter}
+                          />
+                        )}
 
-              {!inspectorCollapsed && !lightbox && workbench}
-              {lightbox && (
-                <dialog
-                  className="detail-lightbox"
-                  ref={dialog}
-                  aria-label="组件详情"
-                  onCancel={exitPreview}
-                >
-                  <div className="detail-actions">
-                    <strong>{selectedItem && selectedItem.name}</strong>
-                    {selectedItem?.revision && (
-                      <button
-                        title="微调组件"
-                        aria-label="微调组件"
-                        onClick={() => edit(selectedItem)}
-                      >
-                        <WandSparkles />
-                      </button>
-                    )}
-                    {selectedItem?.versionKey && (
-                      <button
-                        title={variants.length && !selectedVariant ? "先选择款式" : "复制代码"}
-                        disabled={!!variants.length && !selectedVariant}
-                        aria-label="复制代码"
-                        onClick={() => void readCode(selectedItem).catch(handleError)}
-                      >
-                        <Copy />
-                      </button>
-                    )}
-                    {selectedItem?.revision && workbenchPreview?.kind === "ready" && (
-                      <button
-                        aria-label="用当前帧做封面"
-                        title="用当前帧做封面"
-                        onClick={() => {
-                          const frame = dialog.current?.querySelector("iframe");
-                          if (frame)
-                            void captureFrame(frame)
-                              .then((cover) => save({ ...selectedItem, cover }))
-                              .then(() => setToast("已更新封面"))
-                              .catch(handleError);
-                        }}
-                      >
-                        <Image />
-                      </button>
-                    )}
-                    <button title="关闭" aria-label="关闭详情" onClick={exitPreview}>
-                      <X />
-                    </button>
+                        {hasFilters && (
+                          <button
+                            type="button"
+                            className="filter-reset-btn"
+                            onClick={clearFilters}
+                          >
+                            重置
+                          </button>
+                        )}
+                      </div>
+
+                      <StudioSelect
+                        value={sortMode}
+                        options={sortOptions}
+                        ariaLabel="排序"
+                        variant="plain"
+                        align="right"
+                        onChange={setSortMode}
+                      />
+                    </div>
                   </div>
-                  {workbench}
-                </dialog>
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
+                )}
+              </div>
+              <div className="gallery-scroll">
+                {visibleItems.length === 0 ? (
+                  <section className="paper-empty">{renderEmptyState()}</section>
+                ) : (
+                  <motion.ul
+                    key={category.id}
+                    className={cn("asset-grid", `is-${viewMode}`)}
+                    initial={homeMode || reduced || passage ? false : { opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  >
+                    {visibleItems.map((item, idx) => {
+                      if (!isLibraryRecord(item)) {
+                        return <DefaultArtwork key="sample" list={viewMode === "list"}
+                          preview={() => {
+                            cancelHover();
+                            closePreview();
+                            setDetailKind("sample");
+                          }}
+                          remove={() => setConfirmRemoval(true)}
+                        />;
+                      }
+                      const selected = item.id === selectedId;
+                      const displayName = item.name;
+                      const isRenaming = renamingCardId === item.id;
+                      const playing = cardPreview && matchesAsset(item, cardPreview.intent.asset) ? cardPreview : null;
+                      const manualPlaying = playing?.intent.slot === "card" ? playing : null;
+                      const isHoverPlaying = playing?.intent.slot === "hover";
+                      const subtitle = (
+                        category.id === "all" || category.id === "favorites"
+                          ? [item.kind, ...item.technology.slice(0, 2)]
+                          : item.technology.slice(0, 3)
+                      ).join(" · ");
+                      return (
+                        <li key={item.id}
+                          onPointerEnter={(event) => startCardHover(event, item)}
+                          onPointerLeave={() => leaveCard(item)}
+                        >
+                          <motion.article
+                            className={cn(
+                              "asset-card",
+                              selected && "is-selected",
+                              viewMode === "list" && "is-list",
+                            )}
+                            whileHover={reduced || viewMode === "list" || manualPlaying ? undefined : { y: -2 }}
+                            whileTap={reduced || playing ? undefined : { scale: 0.985 }}
+                            transition={SPRING_BOUNCY}
+                            onClick={() => {
+                              if (!trash) handleSelectCard(item);
+                            }}
+                            onContextMenu={(event) => handleCardContextMenu(event, item)}
+                          >
+                            <motion.div
+                              layout={!reduced}
+                              layoutDependency={viewMode}
+                              transition={{ layout: { duration: .46, ease: [.22, 1, .36, 1] } }}
+                              className="asset-card-media"
+                              ref={playing ? cardMediaRef : undefined}
+                            >
+                                {(!playing || isHoverPlaying) && (
+                                  <AssetCover
+                                    item={item}
+                                    displayName={displayName}
+                                    index={idx}
+                                    canLoad={!!library}
+                                  />
+                                )}
+                                {playing && <CardPreview preview={playing} title={displayName} />}
+                            </motion.div>
+
+                            <div className="asset-card-meta">
+                              <div className="asset-card-text">
+                                {isRenaming ? (
+                                  <div
+                                    className="card-rename-row"
+                                    onClick={(event) => event.stopPropagation()}
+                                  >
+                                    <input
+                                      ref={cardRenameInputRef}
+                                      type="text"
+                                      value={cardDraftName}
+                                      maxLength={120}
+                                      aria-label="重命名素材"
+                                      onChange={(event) => setCardDraftName(event.target.value)}
+                                      onBlur={() => commitCardRename()}
+                                      onKeyDown={(event) => {
+                                        if (event.key === "Enter") {
+                                          event.preventDefault();
+                                          commitCardRename();
+                                        } else if (event.key === "Escape") {
+                                          event.preventDefault();
+                                          setRenamingCard(null);
+                                        }
+                                      }}
+                                    />
+                                    <button
+                                      type="button"
+                                      className="card-rename-confirm"
+                                      aria-label="保存"
+                                      onMouseDown={(event) => event.preventDefault()}
+                                      onClick={() => commitCardRename()}
+                                    >
+                                      <Check size={12} strokeWidth={2} aria-hidden="true" />
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <h3
+                                    tabIndex={0}
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Enter") e.currentTarget.click();
+                                    }}
+                                    onDoubleClick={(event) => {
+                                      event.stopPropagation();
+                                      beginCardRename(item);
+                                    }}
+                                    title={displayName}
+                                  >
+                                    {displayName}
+                                  </h3>
+                                )}
+                                <p>{subtitle}</p>
+                              </div>
+
+                              {!isRenaming && (
+                                <div
+                                  className="asset-card-right"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  {trash ? (
+                                    <button
+                                      aria-label="恢复"
+                                      onClick={() => updateItem(item, { trashed: false })}
+                                    >
+                                      <RotateCcw />
+                                    </button>
+                                  ) : (
+                                    <>
+                                      {canPreviewItem(item) && (
+                                          <button
+                                            aria-label={manualPlaying ? "停止" : "试用"}
+                                            title={manualPlaying ? "停止" : "试用"}
+                                            onClick={() => {
+                                              if (manualPlaying) closePreview();
+                                              else showPreview(item, "card");
+                                            }}
+                                          >
+                                            {manualPlaying ? <Square /> : <Play />}
+                                          </button>
+                                        )}
+                                      {item.revision && (
+                                        <button
+                                          aria-label={item.favorite ? "取消收藏" : "收藏"}
+                                          aria-pressed={item.favorite}
+                                          title="收藏"
+                                          onClick={() =>
+                                            updateItem(item, { favorite: !item.favorite })
+                                          }
+                                        >
+                                          <Bookmark
+                                            fill={item.favorite ? "currentColor" : "none"}
+                                          />
+                                        </button>
+                                      )}
+                                      {(item.versionKey || item.originalUrl) && (
+                                        <button
+                                          aria-label="复制"
+                                          title="复制"
+                                          onClick={() => void readCode(item).catch(handleError)}
+                                        >
+                                          <Copy />
+                                        </button>
+                                      )}
+                                      <button
+                                        title="更多操作"
+                                        aria-label="更多操作"
+                                        onClick={(event) => handleCardContextMenu(event, item)}
+                                      >
+                                        <Ellipsis />
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          </motion.article>
+                        </li>
+                      );
+                    })}
+                  </motion.ul>
+                )}
+              </div>
+            </main>
+
+            {lightbox && detailItem && (
+              <dialog
+                className="detail-lightbox"
+                ref={showDetails}
+                aria-label={detailKind === "sample" ? "素材详情" : "组件详情"}
+                onCancel={exitPreview}
+                onClick={event => { if (event.target === event.currentTarget) exitPreview(); }}
+              >
+                {detailKind === "sample" ? <ArtworkDetails dismiss={exitPreview} /> : workbench}
+              </dialog>
+            )}
+          </motion.div>
+        </>
       )}
+      {confirmRemoval && <Sheet title="删除默认作品" close={()=>setConfirmRemoval(false)}>
+        <div className="settings-body">
+          <p>删除《{sampleArtwork.name}》后，穿越星空将直接进入画廊。</p>
+          <button className="studio-btn-primary" onClick={async () => {
+            try {
+              await setting("entryArtworkRemoved", "1");
+              setDefaultArt(false);
+              setConfirmRemoval(false);
+            }catch(error){reportFailure("偏好保存失败",error)}
+          }}>确认删除</button>
+        </div>
+      </Sheet>}
       {removeTarget && (
         <Sheet title="移到废纸篓" close={() => setRemoveTarget(undefined)}>
           <div className="settings-body">
@@ -1374,7 +1383,7 @@ export function Gallery() {
             <button
               className="studio-btn-outline"
               onClick={() => {
-                void save({ ...removeTarget, trashed: true }, undefined, true).catch(handleError);
+                void updateItem(removeTarget, { trashed: true }, true);
                 setRemoveTarget(undefined);
               }}
             >
@@ -1383,7 +1392,7 @@ export function Gallery() {
             <button
               className="studio-btn-outline"
               onClick={() => {
-                toggleItem(removeTarget, { trashed: true });
+                updateItem(removeTarget, { trashed: true });
                 setRemoveTarget(undefined);
               }}
             >
@@ -1398,11 +1407,6 @@ export function Gallery() {
           <SyncPanel store={store} close={() => setPanel(null)} />
         </Suspense>
       )}
-      {toast && (
-        <div className="library-toast" role="status">
-          {toast}
-        </div>
-      )}
       {sourceView !== undefined && (
         <Sheet title="组件代码" close={() => setSourceView(undefined)}>
           <pre>{sourceView}</pre>
@@ -1410,7 +1414,7 @@ export function Gallery() {
             className="studio-btn-primary"
             onClick={() =>
               void copyText(sourceView)
-                .then(() => setToast("已复制"))
+                .then(() => reportSuccess("已复制"))
                 .catch(handleError)
             }
           >
@@ -1429,7 +1433,7 @@ export function Gallery() {
           event.target.value = "";
           if (file && target)
             void imageData(file)
-              .then((cover) => toggleItem(target, { cover }))
+              .then((cover) => updateItem(target, { cover }))
               .catch(handleError);
         }}
       />
@@ -1443,7 +1447,8 @@ export function Gallery() {
           if (!menuItem) return;
           const variant = menuItem.id === selectedItem?.id ? selectedVariant : undefined;
           void copyText(buildAgentInstruction(menuItem, menuItem.name, assetsRepository, variant))
-            .catch(() => undefined);
+            .then(() => reportSuccess("已复制"))
+            .catch(error => reportFailure("复制失败", error));
         }}
       >
         {menuItem?.revision && !trash && (
@@ -1503,7 +1508,7 @@ export function Gallery() {
               onClick={() => {
                 setContextMenu(null);
                 if (store.sync.view.enabled) setRemoveTarget(menuItem);
-                else void save({ ...menuItem, trashed: true }, undefined, true).catch(handleError);
+                else void updateItem(menuItem, { trashed: true }, true);
               }}
             >
               <Trash2 size={14} />

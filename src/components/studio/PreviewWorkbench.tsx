@@ -1,4 +1,4 @@
-import { reportFailure } from "./FailureNotice";
+import { reportFailure } from "./StudioNotice";
 import {
   Check,
   Copy,
@@ -10,12 +10,12 @@ import {
   RotateCcw,
   Smartphone,
   Square,
-  Star,
+  Bookmark,
   Tablet,
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AssetCover } from "@/components/studio/AssetCover";
 import { GlyphBackground } from "@/components/ui/backgrounds-glyph";
 import type { CatalogItem } from "@/features/gallery/catalog";
@@ -45,6 +45,9 @@ interface PreviewWorkbenchProps {
   onRetryDetails: () => void;
   onOpenPreview: (item: CatalogItem) => void;
   onClosePreview: () => void;
+  onDismiss: () => void;
+  onFavorite: (item: CatalogItem) => void;
+  tools: ReactNode;
   onRename: (original: CatalogItem, nextName: string) => void;
 }
 
@@ -141,6 +144,40 @@ export function PreviewFrame({
   );
 }
 
+export function CoverZoom({ children }: { children: ReactNode }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const view = useRef<HTMLDialogElement>(null);
+  function zoom(open: boolean) {
+    const dialog = view.current!;
+    if (open) dialog.showModal();
+    const image = dialog.firstElementChild!;
+    const from = button.current!.getBoundingClientRect();
+    const to = image.getBoundingClientRect();
+    const small = {
+      transform: `translate(${from.left - to.left}px, ${from.top - to.top}px) scale(${from.width / to.width}, ${from.height / to.height})`,
+      borderRadius: "13px",
+    };
+    const options = {
+      duration: matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : open ? 520 : 430,
+      easing: "cubic-bezier(.22,1,.36,1)",
+      direction: open ? "normal" as const : "reverse" as const,
+    };
+    dialog.animate([{ backgroundColor: "transparent" }, { backgroundColor: "var(--studio-ink)" }], options);
+    const transition = image.animate([small, { transform: "none", borderRadius: "0px" }], options);
+    if (!open) transition.onfinish = () => dialog.close();
+  }
+  return <>
+    <button type="button" className="stage-idle" aria-label="全屏看图" ref={button} onClick={() => zoom(true)}>
+      {children}
+    </button>
+    <dialog className="cover-zoom" ref={view} aria-label="全屏看图"
+      onCancel={event => { event.preventDefault(); event.stopPropagation(); zoom(false); }}
+      onClick={event => { event.stopPropagation(); zoom(false); }}>
+      <div className="cover-zoom-art">{children}</div>
+    </dialog>
+  </>;
+}
+
 export function PreviewWorkbench({
   item,
   displayName,
@@ -156,6 +193,9 @@ export function PreviewWorkbench({
   onOpenPreview,
   onClosePreview,
   onRename,
+  onDismiss,
+  onFavorite,
+  tools,
 }: PreviewWorkbenchProps) {
   const [viewport, setViewport] = useState<ViewportMode>("desktop");
   const [replayKey, setReplayKey] = useState(0);
@@ -238,7 +278,7 @@ export function PreviewWorkbench({
   useEffect(() => {
     if (!fullscreen) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setFullscreen(false);
+      if (event.key === "Escape") { event.preventDefault(); setFullscreen(false); }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -248,11 +288,6 @@ export function PreviewWorkbench({
     () => (item ? buildAgentInstruction(item, displayName, assetsRepository, selectedVariant) : ""),
     [item, displayName, assetsRepository, selectedVariant],
   );
-  const instructionLines = useMemo(
-    () => (instruction ? instruction.split("\n") : []),
-    [instruction],
-  );
-
   const handleCopy = (key: string, text: string) => {
     const request = ++copyRequest.current;
     window.clearTimeout(copyTimer.current);
@@ -377,21 +412,11 @@ export function PreviewWorkbench({
     </div>
   );
 
+  const cover = <AssetCover item={item} displayName={displayName} index={itemIndex} large canLoad={canPreview} />;
   const renderFrame = () => {
     if (!previewMatchesItem || !preview) {
       return (
-        <div
-          className={cn("stage-idle", canPreview && "is-clickable")}
-          onClick={canPreview ? () => onOpenPreview(item) : undefined}
-        >
-          <AssetCover
-            item={item}
-            displayName={displayName}
-            index={itemIndex}
-            large
-            canLoad={canPreview}
-          />
-        </div>
+        <CoverZoom>{cover}</CoverZoom>
       );
     }
 
@@ -437,6 +462,73 @@ export function PreviewWorkbench({
   return (
     <>
       <aside className="workbench" aria-label="素材预览">
+        <div className="workbench-title-row">
+          {editingTitle ? (
+            <div className="workbench-title-editor">
+              <input
+                ref={titleInputRef}
+                type="text"
+                value={draftTitle}
+                maxLength={120}
+                aria-label="编辑素材名称"
+                onChange={(event) => setDraftTitle(event.target.value)}
+                onBlur={commitTitle}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    commitTitle();
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    setEditingTitle(null);
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="title-edit-action"
+                aria-label="保存名称"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={commitTitle}
+              >
+                <Check size={14} strokeWidth={2} aria-hidden="true" />
+              </button>
+            </div>
+          ) : (
+            <>
+              <h2
+                className="workbench-title-text"
+                onDoubleClick={beginEditTitle}
+              >
+                {displayName}
+              </h2>
+              <div className="workbench-title-tools">
+                <motion.button
+                  type="button"
+                  className="workbench-edit-btn"
+                  whileHover={{ scale: 1.1 }}
+                  whileTap={{ scale: 0.9 }}
+                  transition={SPRING_BOUNCY}
+                  onClick={beginEditTitle}
+                  aria-label="重命名素材"
+                  title="重命名"
+                >
+                  <Pencil size={13} strokeWidth={1.7} aria-hidden="true" />
+                </motion.button>
+                {item.revision && <button type="button" aria-label={item.favorite ? "取消收藏" : "收藏"}
+                  className="workbench-edit-btn" aria-pressed={item.favorite} onClick={() => onFavorite(item)}>
+                  <Bookmark size={16} fill={item.favorite ? "currentColor" : "none"}/>
+                </button>}
+                <button type="button" className="workbench-edit-btn" aria-label="关闭详情" onClick={onDismiss}>
+                  <X size={17}/>
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className="workbench-subtitle">
+          {[item.kind, ...item.technology.slice(0, 2), item.license && shortLicense(item.license)].filter(Boolean).join("  ·  ")}
+        </div>
         <div className="workbench-stage-wrap">
           <div
             className={cn("workbench-stage", showingFullscreen && "fullscreen-overlay")}
@@ -524,72 +616,8 @@ export function PreviewWorkbench({
             </button>
           )}
           <div className="workbench-head">
-            <div className="workbench-title-row">
-              {editingTitle ? (
-                <div className="workbench-title-editor">
-                  <input
-                    ref={titleInputRef}
-                    type="text"
-                    value={draftTitle}
-                    maxLength={120}
-                    aria-label="编辑素材名称"
-                    onChange={(event) => setDraftTitle(event.target.value)}
-                    onBlur={commitTitle}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        event.preventDefault();
-                        commitTitle();
-                      } else if (event.key === "Escape") {
-                        event.preventDefault();
-                        setEditingTitle(null);
-                      }
-                    }}
-                  />
-                  <button
-                    type="button"
-                    className="title-edit-action"
-                    aria-label="保存名称"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={commitTitle}
-                  >
-                    <Check size={14} strokeWidth={2} aria-hidden="true" />
-                  </button>
-                </div>
-              ) : (
-                <>
-                  <h2
-                    className="workbench-title-text"
-                    onDoubleClick={beginEditTitle}
-                  >
-                    {displayName}
-                  </h2>
-                  <div className="workbench-title-tools">
-                    <motion.button
-                      type="button"
-                      className="workbench-edit-btn"
-                      whileHover={{ scale: 1.1 }}
-                      whileTap={{ scale: 0.9 }}
-                      transition={SPRING_BOUNCY}
-                      onClick={beginEditTitle}
-                      aria-label="重命名素材"
-                      title="重命名"
-                    >
-                      <Pencil size={13} strokeWidth={1.7} aria-hidden="true" />
-                    </motion.button>
-                    {item.favorite && (
-                      <Star
-                        size={15}
-                        strokeWidth={1.7}
-                        className="workbench-fav-icon"
-                        aria-label="已收藏"
-                      />
-                    )}
-                  </div>
-                </>
-              )}
-            </div>
-
             <div className="workbench-head-actions">
+              <div className="detail-actions">{tools}</div>
               {canPreview && (
                 <motion.button
                   type="button"
@@ -602,7 +630,7 @@ export function PreviewWorkbench({
                   {previewMatchesItem
                     ? <Square size={11} strokeWidth={1.9} aria-hidden="true" />
                     : <Play size={12} strokeWidth={1.9} aria-hidden="true" />}
-                  <span>{previewMatchesItem ? "停止" : "预览"}</span>
+                  <span>{previewMatchesItem ? "停止" : "试用"}</span>
                 </motion.button>
               )}
               <motion.button
@@ -632,37 +660,6 @@ export function PreviewWorkbench({
             </div>
           </div>
 
-          <dl className="workbench-specs">
-            <div>
-              <dt>类型</dt>
-              <dd>{item.kind}</dd>
-            </div>
-            <div>
-              <dt>状态</dt>
-              <dd>{item.status}</dd>
-            </div>
-            <div>
-              <dt>授权</dt>
-              <dd title={item.license || undefined}>
-                {shortLicense(item.license)}
-              </dd>
-            </div>
-            <div>
-              <dt>更新</dt>
-              <dd>{formatDate(item.lastEdited)}</dd>
-            </div>
-          </dl>
-
-          {item.tags.length > 0 && (
-            <div className="workbench-chips">
-              {item.tags.map((tag) => (
-                <span key={`tag-${tag}`} className="studio-chip is-muted">
-                  {tag}
-                </span>
-              ))}
-            </div>
-          )}
-
           <div className="workbench-tabs" role="tablist" aria-label="详情">
             {detailTabs.map((entry) => {
               const active = tab === entry.id;
@@ -686,38 +683,11 @@ export function PreviewWorkbench({
                 </button>
               );
             })}
-            <motion.button
-              type="button"
-              className="workbench-tab-copy"
-              whileHover={{ scale: 1.08 }}
-              whileTap={{ scale: 0.9 }}
-              transition={SPRING_BOUNCY}
-              onClick={() => handleCopy("tab-copy", instruction)}
-              aria-label="复制指令"
-              title="复制"
-            >
-              {copiedKey === "tab-copy" ? (
-                <Check size={13} strokeWidth={2} aria-hidden="true" />
-              ) : (
-                <Copy size={13} strokeWidth={1.7} aria-hidden="true" />
-              )}
-            </motion.button>
           </div>
 
           <div className="workbench-tab-panel" role="tabpanel">
             {tab === "prompt" && (
-              <div className="code-frame">
-                <ol className="code-lines">
-                  {instructionLines.map((line, idx) => (
-                    <li key={idx}>
-                      <span className="code-gutter" aria-hidden="true">
-                        {idx + 1}
-                      </span>
-                      <code>{line}</code>
-                    </li>
-                  ))}
-                </ol>
-              </div>
+              <div className="detail-instruction">{instruction}</div>
             )}
 
             {tab === "files" && (
@@ -745,10 +715,36 @@ export function PreviewWorkbench({
 
             {tab === "source" && (
               <div className="detail-list">
-                <div className="detail-row">
-                  <span>授权</span>
-                  <span>{shortLicense(item.license)}</span>
-                </div>
+                <dl className="workbench-specs">
+                  <div>
+                    <dt>类型</dt>
+                    <dd>{item.kind}</dd>
+                  </div>
+                  <div>
+                    <dt>状态</dt>
+                    <dd>{item.status}</dd>
+                  </div>
+                  <div>
+                    <dt>授权</dt>
+                    <dd title={item.license || undefined}>
+                      {shortLicense(item.license)}
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>更新</dt>
+                    <dd>{formatDate(item.lastEdited)}</dd>
+                  </div>
+                </dl>
+
+                {item.tags.length > 0 && (
+                  <div className="workbench-chips">
+                    {item.tags.map((tag) => (
+                      <span key={`tag-${tag}`} className="studio-chip is-muted">
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
                 {item.rating !== null && (
                   <div className="detail-row">
                     <span>评分</span>

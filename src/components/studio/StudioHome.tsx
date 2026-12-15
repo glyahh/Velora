@@ -1,123 +1,159 @@
-import { ArrowRight, Search, type LucideIcon } from "lucide-react";
-import { motion } from "motion/react";
-import { useState, type FormEvent } from "react";
+import { ArrowRight, Search, Trash2, X } from "lucide-react";
+import { useLayoutEffect, useRef } from "react";
+import { CoverZoom } from "./PreviewWorkbench";
 import { GlyphBackground } from "@/components/ui/backgrounds-glyph";
-
-export interface HomeCategoryEntry {
-  id: string;
-  label: string;
-  count: number;
-  Icon: LucideIcon;
-}
+import { mount } from "./portal/controller";
+import { mountain, sky } from "./portal/artwork";
+import "./portal/home.css";
 
 export type HomeEntry = "preparing" | "launch" | "home";
+export type Passage = "in" | "out" | null;
 
-interface StudioHomeProps {
-  entry: HomeEntry;
-  categories: HomeCategoryEntry[];
-  onEnterCategory: (categoryId: string, initialQuery?: string) => void;
-}
 
-const SPRING_SNAPPY = {
-  type: "spring" as const,
-  stiffness: 480,
-  damping: 26,
-  mass: 0.72,
+export const sampleArtwork = {
+  available: Boolean(mountain),
+  name: "落基山脉 · 兰德峰",
+  kind: "示例素材",
+  tags: ["山景", "风景", "油画"],
+  technology: [] as string[],
+  lastEdited: "",
+  rating: null,
 };
 
-export function StudioHome({ entry, categories, onEnterCategory }: StudioHomeProps) {
-  const [query, setQuery] = useState("");
-  const launching = entry !== "home";
-
-  const handleSubmit = (event: FormEvent) => {
-    event.preventDefault();
-    onEnterCategory("all", query.trim());
-  };
-
+export function ArtworkDetails({ dismiss }: { dismiss: () => void }) {
   return (
-    <motion.section
+    <aside className="workbench" aria-label="素材预览">
+      <div className="workbench-title-row">
+        <h2 className="workbench-title-text">{sampleArtwork.name}</h2>
+        <div className="workbench-title-tools">
+          <button type="button" className="workbench-edit-btn" aria-label="关闭详情" onClick={dismiss}>
+            <X size={17} />
+          </button>
+        </div>
+      </div>
+      <div className="workbench-subtitle">{sampleArtwork.kind}</div>
+      <div className="workbench-stage-wrap">
+        <div className="workbench-stage">
+          <div className="workbench-frame-wrap">
+            <CoverZoom>
+              <div className="asset-real-cover">
+                <img src={mountain} alt={sampleArtwork.name} />
+              </div>
+            </CoverZoom>
+          </div>
+        </div>
+      </div>
+      <div className="workbench-body">
+        <div className="workbench-chips">
+          {sampleArtwork.tags.map(tag => <span className="studio-chip" key={tag}>{tag}</span>)}
+        </div>
+      </div>
+    </aside>
+  );
+}
+
+export function DefaultArtwork({ list, remove, preview }: {
+  list: boolean;
+  remove: () => void;
+  preview: () => void;
+}) {
+  return (
+    <li className="default-art">
+      <div className={list ? "asset-card is-list" : "asset-card"} onClick={preview}>
+        <button
+          type="button"
+          className="asset-card-media default-cover"
+          aria-label={`查看${sampleArtwork.name}`}
+        >
+          <img src={mountain} alt={sampleArtwork.name} />
+        </button>
+        <div className="asset-card-meta">
+          <div className="asset-card-text">
+            <h3>{sampleArtwork.name}</h3>
+            <p>{sampleArtwork.kind}</p>
+          </div>
+          <div className="asset-card-right">
+            <button type="button" title="删除默认作品" aria-label="删除默认作品" onClick={event => { event.stopPropagation(); remove(); }}>
+              <Trash2 />
+            </button>
+          </div>
+        </div>
+      </div>
+    </li>
+  );
+}
+
+export function StudioHome({
+  entry,
+  inactive,
+  passage,
+  onEnter,
+  onDone,
+}: {
+  entry: HomeEntry;
+  inactive: boolean;
+  passage: Passage;
+  onEnter: (value: string) => void;
+  onDone: () => void;
+}) {
+  const host = useRef<HTMLElement>(null);
+  const renderer = useRef<ReturnType<typeof mount> | null>(null);
+  useLayoutEffect(() => {
+    const scene = mount(host.current!);
+    renderer.current = scene;
+    return () => scene.dispose();
+  }, []);
+  useLayoutEffect(() => {
+    renderer.current?.transition(passage, onDone);
+  }, [inactive, passage, onDone]);
+  return (
+    <section
+      ref={host}
       className="studio-home"
       data-entry={entry}
       aria-label="欢迎页"
-      initial={launching ? false : { opacity: 0 }}
-      animate={{ opacity: 1 }}
-      exit={{ opacity: 0 }}
-      transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+      data-inactive={inactive || undefined}
+      inert={inactive || passage !== null}
+      aria-hidden={inactive || passage !== null}
     >
+      {mountain && <link rel="preload" as="image" href={mountain} />}
+      <h1 className="sr-only">Personal Design Studio</h1>
+      <div className="portal-film" aria-hidden="true">
+        <img className="portal-sky" src={sky} alt="" />
+      </div>
       <GlyphBackground
+        paused={inactive || passage !== null}
         className="studio-home-canvas"
-        glowColor="#4a4741"
+        glowColor="#90acca"
         shapeColor="#b85648"
         fontSize={11}
-        rest={0.03}
-        haze={0.22}
+        rest={0.035}
+        haze={0.12}
         hoverInk={0.46}
       >
-        <div className="studio-home-grid">
-          <div className="studio-home-hero">
-            <h1 className="studio-home-title">
-              Personal
-              <br />
-              Design Studio
-            </h1>
-
-            <form className="studio-home-search" onSubmit={handleSubmit}>
-              <Search size={15} strokeWidth={1.7} aria-hidden="true" />
-              <input
-                type="search"
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="搜索"
-                aria-label="搜索素材"
-              />
-              <motion.button
-                type="submit"
-                className="studio-btn-primary"
-                data-enter-gallery="true"
-                whileHover={{ scale: 1.02 }}
-                whileTap={{ scale: 0.96 }}
-                transition={SPRING_SNAPPY}
-              >
-                <span>进入</span>
-                <ArrowRight size={14} strokeWidth={1.8} aria-hidden="true" />
-              </motion.button>
-            </form>
-          </div>
-
-          <div
-            className="studio-home-index"
-            role="navigation"
-            aria-label="分类入口"
-          >
-            {categories.map((entry, index) => (
-              <motion.button
-                key={entry.id}
-                type="button"
-                className="studio-home-tile"
-                data-home-category={entry.id}
-                onClick={() => onEnterCategory(entry.id)}
-                initial={launching ? false : { opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                whileHover={{ y: -2 }}
-                whileTap={{ scale: 0.975 }}
-                transition={{
-                  ...SPRING_SNAPPY,
-                  opacity: {
-                    duration: 0.2,
-                    delay: Math.min(index * 0.02, 0.14),
-                  },
-                }}
-              >
-                <span className="studio-home-tile-main">
-                  <entry.Icon size={15} strokeWidth={1.7} aria-hidden="true" />
-                  <span>{entry.label}</span>
-                </span>
-                <span className="studio-home-tile-count">{entry.count}</span>
-              </motion.button>
-            ))}
-          </div>
-        </div>
+        <form
+          className="portal-search"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onEnter(
+              String(
+                new FormData(event.currentTarget).get("query") ?? "",
+              ).trim(),
+            );
+          }}
+        >
+          <Search size={17} aria-hidden="true" />
+          <input
+            name="query"
+            type="search"
+            aria-label="搜索素材"
+            autoComplete="off"
+          />
+          <button type="submit" data-enter-gallery="true" aria-label="进入">
+            <ArrowRight size={22} />
+          </button>
+        </form>
       </GlyphBackground>
-    </motion.section>
+    </section>
   );
 }

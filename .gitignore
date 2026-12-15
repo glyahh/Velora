@@ -75,7 +75,7 @@
 !/src/components/studio/
 !/src/components/studio/AssetCover.tsx
 !/src/components/studio/AssetSpecimenCover.tsx
-!/src/components/studio/FailureNotice.tsx
+!/src/components/studio/StudioNotice.tsx
 !/src/components/studio/PreviewWorkbench.tsx
 !/src/components/studio/StudioContextMenu.tsx
 !/src/components/studio/StudioHome.tsx
@@ -150,3 +150,11 @@
 !/src/features/gallery/taste/session/
 !/src/features/gallery/taste/session/index.ts
 !/src/features/gallery/taste/taste.css
+
+!/src/components/studio/portal/
+!/src/components/studio/portal/*.js
+!/src/components/studio/portal/controller.d.ts
+!/src/components/studio/portal/home.css
+!/src/components/studio/portal/artwork.ts
+!/src-tauri/THIRD_PARTY_NOTICES.md
+# Local portal images are intentionally omitted from Git.
