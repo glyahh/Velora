@@ -79,24 +79,32 @@ jobs:
               if ($p.MainWindowHandle -ne 0) {break}
             }
             if ($p.MainWindowHandle -eq 0) {throw 'Native window never appeared'}
-            $win = [Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
+            $pidMatch = New-Object Windows.Automation.PropertyCondition ([Windows.Automation.AutomationElement]::ProcessIdProperty),$p.Id
+            $win = $null
+            for ($k=0; $k -lt 20 -and !$win; $k++) {
+              $windows = [Windows.Automation.AutomationElement]::RootElement.FindAll([Windows.Automation.TreeScope]::Children,$pidMatch)
+              $win = $windows | Where-Object { $_.Current.Name -notlike '*-siw' -and $_.Current.BoundingRectangle.Width -gt 150 } | Select-Object -First 1
+              if (!$win) { Start-Sleep -Milliseconds 500 }
+            }
+            if (!$win) { throw 'Only helper window visible to native accessibility' }
+            $handle = [IntPtr]$win.Current.NativeWindowHandle
             Write-Host "Native window title: $($win.Current.Name)"
             for ($i=0; $i -lt 16; $i++) {
               $nodes = @(Els $win)
-              $home = $nodes | Where-Object {$_.Current.Name -in @('进入','Enter')} | Select-Object -First 1
-              if ($home) {break}
+              $entryButton = $nodes | Where-Object {$_.Current.Name -in @('进入','Enter')} | Select-Object -First 1
+              if ($entryButton) {break}
               Start-Sleep -Milliseconds 500
             }
             Dump $nodes
-            Snap 'velora-launch' $win $p.MainWindowHandle
-            if (!$home) {throw 'No gallery entry button exposed to Windows accessibility'}
-            $action = $home.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
+            Snap 'velora-launch' $win $handle
+            if (!$entryButton) {throw 'No gallery entry button exposed to Windows accessibility'}
+            $action = $entryButton.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern)
             $action.Invoke()
             Start-Sleep -Seconds 3
             $nodes = @(Els $win)
             Write-Host 'Gallery after invoking native Enter button:'
             Dump $nodes
-            Snap 'velora-gallery' $win $p.MainWindowHandle
+            Snap 'velora-gallery' $win $handle
             if ($nodes | Where-Object {$_.Current.Name -in @('进入','Enter')}) {throw 'Gallery entry remained visible'}
             $search = $nodes | Where-Object {$_.Current.ControlType -eq [Windows.Automation.ControlType]::Edit -and $_.Current.Name -match '搜索|Search'}
             if (!$search) {throw 'Gallery search field could not be verified by accessibility'}
