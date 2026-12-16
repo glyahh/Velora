@@ -49,17 +49,18 @@ export function PreferenceEditor({ initial, save }: {
   </form>;
 }
 
-export function FramePicker({ reference, selected, change }: {
-  reference: Reference;
-  selected?: number[];
-  change: (indices: number[]) => void;
-}) {
-  const indices = selected ?? reference.frames.map((_, i) => i);
-  return <div className="agent-frame-picker" role="group" aria-label={reference.label}>
+type FrameAction =
+  | { selected?: number[]; change: (indices: number[]) => void }
+  | { point: number; preview: (index: number) => void };
+
+export function FramePicker({ reference, ...action }: { reference: Reference } & FrameAction) {
+  const preview = "preview" in action;
+  const indices = preview ? [action.point] : action.selected ?? reference.frames.map((_, i) => i);
+  return <div className="agent-frame-picker" role="group" aria-label={preview ? "选择对照帧" : reference.label}>
     {reference.frames.map((frame, i) => {
       const on = indices.includes(i);
-      return <button type="button" key={i} aria-pressed={on} disabled={on && indices.length === 1}
-        onClick={() => change(on ? indices.filter(x => x !== i) : [...indices, i])}>
+      return <button type="button" key={i} aria-pressed={on} disabled={!preview && on && indices.length === 1}
+        onClick={() => preview ? action.preview(i) : action.change(on ? indices.filter(x => x !== i) : [...indices, i])}>
         <img src={frame} alt={"第 " + (i + 1) + " 帧"}/>
         {(reference.times[i] / 1000).toFixed(2)}s
       </button>;

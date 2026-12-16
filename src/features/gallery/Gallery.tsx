@@ -991,6 +991,7 @@ export function Gallery() {
           titlebar={titlebar}
           items={library?.items ?? []}
           beforeLeave={beforeLeave}
+          refreshLibrary={refresh}
           input={agentInput}
           save={save}
           added={added}

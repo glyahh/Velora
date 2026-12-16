@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 
 type FailureSummary =
-  | "文件夹读取失败" | "附件读取失败"
+  | "识别失败" | "拆分失败" | "文件夹读取失败" | "附件读取失败"
   | "X 媒体未读取，尚未发送" | "链接未读取，尚未发送" | "模型请求失败" | "模型授权失败" | "连接失败" | "同步未完成" | "等待联网" | "读取失败" | "保存失败"
   | "预览失败" | "复制失败" | "操作失败" | "请输入制作要求" | "素材已更新"
   | "偏好保存失败" | "请输入有效的链接" | "请输入代码" | "请选择文件" | "请选择文件夹";

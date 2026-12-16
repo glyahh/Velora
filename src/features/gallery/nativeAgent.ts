@@ -10,7 +10,7 @@ export type NativeSettings = {
   preferences: boolean;
   scope: string;
 };
-export type Generation = string | { answer: string } | { html: string; summary: string };
+export type Generation = string | { studioAction: "extract" | "save"; version: number | null } | { answer: string } | { html: string; summary: string };
 type Task = { id: string; source: string; brief: string; examples: string };
 type Check = "script" | "empty" | "layout" | "switch" | "offline" | "unchanged";
 export type NativePhase = "checking" | "repairing";
@@ -110,7 +110,7 @@ function inspectSize(url: string, token: string, width: number, signal: AbortSig
   });
 }
 
-async function validate(html: string, signal: AbortSignal) {
+export async function validate(html: string, signal: AbortSignal) {
   const token = crypto.randomUUID();
   const doc = new DOMParser().parseFromString(html, "text/html");
   const probe = doc.createElement("script");
@@ -138,7 +138,7 @@ export async function runNative(
     signal.throwIfAborted();
     const output = await invoke<Generation>("generate_component", { request: payload, native: { ...native, repair } });
     signal.throwIfAborted();
-    if (typeof output !== "string" && "answer" in output) {
+    if (typeof output !== "string" && ("answer" in output || "studioAction" in output)) {
       if (repair) throw new Error("修复未生成作品，原稿已保留");
       return output;
     }

@@ -305,7 +305,11 @@ pub(super) fn frame_paths(workdir: &Path, images: &[String]) -> Result<Vec<PathB
         .collect()
 }
 
-pub(super) async fn run(req: &Request, window: &tauri::WebviewWindow) -> Result<String> {
+pub(super) async fn run(
+    req: &Request,
+    window: &tauri::WebviewWindow,
+    split: Option<&super::extraction::Extraction>,
+) -> Result<String> {
     let name = match req.provider {
         Provider::Claude => "Claude Code",
         Provider::Gemini => "Gemini CLI",
@@ -321,7 +325,7 @@ pub(super) async fn run(req: &Request, window: &tauri::WebviewWindow) -> Result<
         .ok_or_else(|| format!("找不到 {name}，请检查安装或命令路径"))?;
     let dir = tempfile::tempdir().map_err(|_| "无法建立任务目录")?;
     let mut cmd = cli.command(dir.path());
-    let mut brief = prompt(req);
+    let mut brief = split.map_or_else(|| prompt(req), |task| task.prompt(req));
     match req.provider {
         Provider::Claude => {
             cmd.args([

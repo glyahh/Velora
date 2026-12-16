@@ -1,3 +1,6 @@
+import { AgentExtraction } from "./AgentExtraction";
+import { createExtraction, type Piece } from "./extraction";
+import { BookmarkPlus, Scissors } from "lucide-react";
 import { displayTitle, inlineLinks, linkParts, resource, taskFrom, taskUrls, separateLinks } from "./resourceLinks";
 import { matchesSearch } from "./search";
 import { itemCover } from "./catalog";
@@ -6,7 +9,7 @@ import { PreferenceEditor, encodePreferences, readPreferences, FramePicker } fro
 import { reportFailure, reportSuccess } from "@/components/studio/StudioNotice";
 import { lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { blank, newSlot, readDeck, loadCard, savePreference, useDraftStorage, type Draft, type Version } from "./drafts";
+import { blank, newSlot, readDeck, restoreComposer, loadCard, savePreference, useDraftStorage, type Draft, type Version } from "./drafts";
 import { useGeneration } from "./generation";
 import {
   Archive,
@@ -208,7 +211,9 @@ export function AgentPage({
   added,
   titlebar,
   beforeLeave,
+  refreshLibrary,
 }: {
+  refreshLibrary: () => void;
   beforeLeave: React.RefObject<(() => Promise<boolean>) | null>;
   items: CatalogItem[];
   input?: AgentInput;
@@ -295,9 +300,10 @@ export function AgentPage({
   }
   async function home() {
     if (busy || working || saving) return;
+    if (extracting) { setExtracting(undefined); return; }
     setWorking(true);
     try {
-      if (await flush()) reset({ ...blank(), brief: (await readSetting("composer")) ?? "" }, false);
+      if (await flush()) reset(restoreComposer(await readSetting("composer")), false);
     } catch (error) { report(error); }
     finally { setWorking(false); }
   }
@@ -362,6 +368,9 @@ export function AgentPage({
       media.removeEventListener("change", finish);
     };
   }, [launch, entering]);
+  const [extracting, setExtracting] = useState<{ id: string; initial: string; session: ReturnType<typeof createExtraction> }>();
+  const [requested, setRequested] = useState<{ id: string; action: "extract" | "save"; brief: string }>();
+  const bookmark = useRef<HTMLButtonElement>(null);
   const [saving, setSaving] = useState(false);
   const [working, setWorking] = useState(false);
   const [showRef, setShowRef] = useState(false);
@@ -380,7 +389,7 @@ export function AgentPage({
   const { preview, loaded: previewLoaded, retry: retryPreview } = useDraftPreview(active);
   const previewState = active ? preview?.state ?? "loading" : undefined;
   const canSave = previewState === "ready";
-  const controlsDisabled = working || busy || !loaded || !ready || saving || loadingReferences;
+  const controlsDisabled = !!extracting || working || busy || !loaded || !ready || saving || loadingReferences;
   const notes = active ? draft.annotations?.[active.id] ?? [] : [];
   const annotations = useAnnotations({
     notes,
@@ -389,7 +398,7 @@ export function AgentPage({
     disabled: controlsDisabled,
     showArtwork: () => setShowRef(false),
   });
-  const { control, focused } = useFocusPreview(stage, canSave && !busy && !showRef && !annotations.open && !panel);
+  const { control, focused } = useFocusPreview(stage, canSave && !extracting && !busy && !showRef && !annotations.open && !panel);
   const expanded = useComposerLayout(composer, busy ? "" : draft.brief, !busy && chosen.length > 0);
   const [collect, setCollect] = useState(false);
   const collectFile = useRef<HTMLInputElement>(null);
@@ -462,6 +471,8 @@ export function AgentPage({
   }
   function reset(next: Draft, dirty = true, key: DraftSlot = newSlot()) {
     clearLinkRead();
+    setRequested(undefined);
+    setExtracting(undefined);
     setComparing(false);
     setSlot(key);
     setChanged(dirty);
@@ -469,7 +480,7 @@ export function AgentPage({
     setHistoryOpen(false);
     followConversation.current = true;
     conversationOffset.current = 0;
-    setShowRef(!next.versions.length && Boolean(next.reference?.frames.length));
+    setShowRef(false);
     annotations.reset();
     setDraft(next);
     setPoint(0);
@@ -480,8 +491,11 @@ export function AgentPage({
   }
   function selectVersion(next: number) {
     if (next === index) return retryPreview();
+    setRequested(undefined);
+    setExtracting(undefined);
     setIndex(next);
     setReview("");
+    setShowRef(false);
     annotations.reset();
   }
   function append(source: string, brief: string, nextBrief = "", run?: LiveTurn, changeSummary?: string) {
@@ -648,7 +662,7 @@ export function AgentPage({
           const {name,brief,url,kind} = incoming;
           const parsed=separateLinks(brief,[url,...("more" in incoming ? incoming.more ?? [] : [])]);
           reset({...blank(), name:displayTitle(name,parsed.urls),brief:inlineLinks(url+" "+brief).trim(),linkTask:taskFrom(parsed.urls,kind)},false);
-        } else reset({ ...blank(), brief: deck.brief }, false, deck.slot);
+        } else reset(deck.initial, false, deck.slot);
         setReady(true);
         if (!incoming && input && "item" in input) void choose(input.item, input.variant);
       })
@@ -712,7 +726,7 @@ export function AgentPage({
       setPoint(0);
       setReview("");
       annotations.reset();
-      setShowRef(true);
+      setShowRef(false);
       setPanel(undefined);
       const frameSelections = { ...draft.frameSelections };
       delete frameSelections.current;
@@ -780,7 +794,7 @@ export function AgentPage({
   async function generate() {
     let sourceRef=reference;
     let frames=modelFrames;
-    if (draft.linkTask && !reference && !(linkError && chosen.length)) {
+    if (draft.linkTask && !reference) {
       sourceRef=preparedLink.current ?? await readLinks();
       if(!sourceRef) return;
       frames=sourceRef.frames;
@@ -802,8 +816,8 @@ export function AgentPage({
     if (empty && composer.current && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       setLaunch({ id, rect: composer.current.getBoundingClientRect() });
     }
-    if (empty && !draft.linkTask) savePreference("composer", "");
-    if (draft.linkTask && sourceRef?.frames.length) setShowRef(true);
+    if (empty && (!draft.linkTask || changed || !incoming)) savePreference("composer", "");
+    setShowRef(false);
     followConversation.current = true;
     setHistoryOpen(false);
     annotations.reset();
@@ -849,6 +863,18 @@ export function AgentPage({
       if (!run) return;
       if (run.stopping) throw new Error("已取消生成");
       if (typeof output === "string") append(output, turn.brief, "", run);
+      else if ("studioAction" in output) {
+        const target = output.version == null ? index : draft.versions.findIndex(v => v.number === output.version);
+        const selectedVersion = draft.versions[target];
+        if (!selectedVersion) throw Error("没有找到指定的草稿版本");
+        const answer = output.studioAction === "save"
+          ? "请确认另存草稿 v" + selectedVersion.number
+          : "已选草稿 v" + selectedVersion.number + "，可在原画标记后识别。";
+        setDraft(previous => ({ ...previous, brief: "", turns: previous.turns.map(entry =>
+          entry.id === id ? { ...entry, activity: run.activity, phase: run.phase, result: { state: "answered", answer } } : entry) }));
+        selectVersion(target);
+        setRequested({ id: selectedVersion.id, action: output.studioAction, brief: turn.brief });
+      }
       else if ("html" in output) append(output.html, turn.brief, "", run, output.summary);
       else {
         const { activity } = run;
@@ -886,6 +912,38 @@ export function AgentPage({
       return;
     }
     void generate();
+  }
+  function startExtraction(initial: string) {
+    const frame = stage.current?.querySelector<HTMLIFrameElement>("iframe[title='草稿预览']");
+    if (!active || !frame || !canSave) return;
+    const session = createExtraction(active, engineChoice(config, catalog), config.native, frame);
+    annotations.reset();
+    setCollect(false);
+    setComparing(false);
+    setShowRef(false);
+    setHistoryOpen(false);
+    setExtracting({ id: active.id, initial, session });
+  }
+  useEffect(() => {
+    if (!requested || controlsDisabled || requested.id !== active?.id || !canSave) return;
+    setRequested(undefined);
+    if (requested.action === "save") setPanel("publish");
+    else startExtraction(requested.brief);
+  }, [requested, active, controlsDisabled, canSave]);
+
+  async function publishPieces(pieces: Piece[]) {
+    if (!extracting || saving || extracting.id !== active?.id) throw Error("请重新确认当前作品");
+    setSaving(true);
+    try {
+      if (!await flush()) throw Error("原稿保存失败，拆分结果仍可重试");
+      const saved = await extracting.session.persist(pieces);
+      refreshLibrary();
+      setExtracting(undefined);
+      added(saved[0].id);
+      reportSuccess("已保存到画廊");
+    } finally {
+      setSaving(false);
+    }
   }
   async function publish(name: string, checked: boolean) {
     if (saving || !active || preview?.state !== "ready") return;
@@ -939,10 +997,36 @@ export function AgentPage({
           aria-haspopup="dialog" disabled={controlsDisabled} onClick={() => setPanel("tools")}>
           Agent
         </button>,
-        (draft.mode === "tweak" ? workTitle.replace(/ · 微调$/, "") : workTitle) || (active ? "草稿 v" + active.number : ""),
+        !active ? "" : (draft.mode === "tweak" ? workTitle.replace(/ · 微调$/, "") : workTitle) || "草稿 v" + active.number,
         !empty && loaded && !busy ? home : undefined,
-        control,
+        <>
+          {active && !focused && <button type="button" ref={bookmark} className="titlebar-tool-btn"
+            aria-label="保存到画廊" title={"保存到画廊 · v" + active.number}
+            disabled={!canSave || controlsDisabled || annotations.open || showRef} popoverTarget="agent-save-menu">
+            <BookmarkPlus size={16}/>
+          </button>}
+          {control}
+        </>,
       )}
+      {active && <div id="agent-save-menu" popover="auto" className="agent-save-menu"
+        onToggle={() => {
+          const rect = bookmark.current?.getBoundingClientRect();
+          if (rect) {
+            const menu = document.getElementById("agent-save-menu");
+            if (!menu) return;
+            menu.style.right = Math.max(8, window.innerWidth - rect.right) + "px";
+            menu.style.top = rect.bottom + 6 + "px";
+          }
+        }}>
+        <button type="button" disabled={controlsDisabled || !canSave} onClick={e => {
+          e.currentTarget.parentElement?.hidePopover();
+          setPanel("publish");
+        }}><Archive size={16}/>保存整版</button>
+        <button type="button" disabled={controlsDisabled || !canSave} onClick={e => {
+          e.currentTarget.parentElement?.hidePopover();
+          startExtraction(instruction);
+        }}><Scissors size={16}/>拆分组件</button>
+      </div>}
       <div className="agent-columns" data-history={historyOpen} data-chat={draft.turns.length > 0}>
         <section
           ref={conversation}
@@ -970,11 +1054,11 @@ export function AgentPage({
           ))}
         </section>
         <section
-          className="agent-output"
+          className="agent-output" data-extracting={!!extracting || undefined}
           aria-label="作品画布"
 
         >
-          <div className="agent-stage" ref={stage} aria-busy={previewState === "loading"}>
+          <div className="agent-stage" ref={stage} data-resting={!active && !empty && !showRef || undefined} aria-busy={previewState === "loading"}>
             {comparing && <div className="agent-compare-overlay">
               {compareVersion ? <DraftCover version={compareVersion}/> : <img src={image} alt="原始参考"/>}
             </div>}
@@ -994,22 +1078,10 @@ export function AgentPage({
                 inert={!canSave}
                 onLoad={previewLoaded}
               />
-            ) : draft.linkTask && !active && !image ? (
-              <div className="reference-stage"><Link2/><strong>{workTitle || resource(draft.linkTask.url)?.label || "参考"}</strong>
-                <span>{busy ? "正在制作" : ""}</span>
-              </div>
-            ) : !active && !empty && (
-              <button
-                disabled={controlsDisabled}
-                aria-label="选择参考"
-                onClick={() => pickFile()}
-              >
-                <Paperclip size={34} />
-              </button>
-            )}
+            ) : null}
             {canSave && !showRef && !busy && annotations.overlay}
           </div>
-          {canSave && !busy && !showRef && !annotations.open && !focused && (image || compareVersion) &&
+          {!extracting && canSave && !busy && !showRef && !annotations.open && !focused && (image || compareVersion) &&
             <button type="button" className="agent-compare" aria-label="按住对照原稿" title="按住对照原稿"
               aria-pressed={comparing}
               onPointerDown={event => {
@@ -1028,17 +1100,20 @@ export function AgentPage({
               }}
               onKeyUp={() => setComparing(false)}
               onBlur={() => setComparing(false)}><Columns2 size={16}/></button>}
-          {showRef && reference && reference.frames.length > 0 && (
-            <div className="agent-reference tool-row frame-points">
-              {reference.times.map((t, i) => (
-                <button key={i} aria-pressed={point === i} onClick={() => setPoint(i)}>{(t / 1000).toFixed(2)}s</button>
-              ))}
-              <button className="agent-icon" type="button" aria-label="收起参考" title="收起参考"
-                onClick={() => setShowRef(false)}><X size={15} /></button>
-            </div>
+          {showRef && image && (
+            <button type="button" className="agent-close-reference" aria-label="收起参考" title="收起参考"
+              onClick={() => setShowRef(false)}><X size={16} /></button>
           )}
           {!busy && annotations.chips}
-          <form ref={composer} inert={focused} data-expanded={expanded || !!draft.linkTask} className="composer agent-composer" onSubmit={(event) => {event.preventDefault();submit();}}>
+          {extracting && active && stage.current && <AgentExtraction key={extracting.id}
+            stage={stage.current} version={active.number} initial={extracting.initial}
+            engine={extracting.session.engine} locate={extracting.session.locate}
+            extract={extracting.session.extract} publish={publishPieces}
+            close={() => {
+              setExtracting(undefined);
+              requestAnimationFrame(() => bookmark.current?.focus());
+            }}/>}
+          <form ref={composer} hidden={!!extracting} inert={focused || !!extracting} data-expanded={expanded || !!draft.linkTask} className="composer agent-composer" onSubmit={(event) => {event.preventDefault();submit();}}>
             <input
               type="file"
               ref={file}
@@ -1144,7 +1219,7 @@ export function AgentPage({
           title={historyOpen ? "关闭历史版本" : "历史版本"}
           aria-expanded={historyOpen}
           aria-controls={historyOpen ? "agent-history" : undefined}
-          hidden={!draft.versions.length}
+          hidden={!draft.versions.length || !!extracting}
           onClick={() => setHistoryOpen(!historyOpen)}
         ><i aria-hidden="true" /></button>
       </div>
@@ -1233,11 +1308,19 @@ export function AgentPage({
                   <span>{reference.label}</span>
                   {image && <button aria-pressed={showRef} onClick={() => {
                     annotations.reset(); setShowRef(!showRef); setPanel(undefined);
-                  }}>对照</button>}
+                  }}>{showRef ? "收起对照" : "对照"}</button>}
                   <button aria-label="移除参考" onClick={() => {
                     patch({ reference: undefined }); setShowRef(false); setReview(""); setPanel(undefined);
                   }}><X size={16} /></button>
                 </div>
+              )}
+              {reference && reference.frames.length > 1 && (
+                <FramePicker reference={reference} point={point} preview={i => {
+                  setPoint(i);
+                  annotations.reset();
+                  setShowRef(true);
+                  setPanel(undefined);
+                }}/>
               )}
               {captured && captured.id === active?.id && (
                 <label className="check-label">
@@ -1395,7 +1478,7 @@ export function AgentPage({
                 void publish(String(form.get("name")).trim(), form.has("checked"));
               }}
             >
-              {active && <div className="publish-cover">
+              {active && <div className="publish-cover" aria-label={"草稿 v" + active.number}><span className="publish-version">v{active.number}</span>
                 {captured?.id===active.id ? <img src={captured.image} alt="当前帧封面"/> : <DraftCover version={active}/>}
               </div>}
               <label>

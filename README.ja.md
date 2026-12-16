@@ -3,11 +3,11 @@
 
 <p align="center"><img src="media/cover.png" width="100%" alt="Velora"></p>
 
-<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.4.0/Velora-0.4.0-Windows-x64-setup.exe"><img src="media/windows-ja.svg" width="264" alt="Windows 版を入手 0.4.0"></a></p>
+<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.4.1/Velora-0.4.1-Windows-x64-setup.exe"><img src="media/windows-ja.svg" width="264" alt="Windows 版を入手 0.4.1"></a></p>
 
 <p align="center"><sub>Windows 用のデザイン素材集。気になる UI を集め、オフラインで動きを試し、Agent と一緒に細部を仕上げられます。</sub></p>
 
-<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.4.0">更新内容</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">過去のバージョン</a></sub></p>
+<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.4.1">更新内容</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">過去のバージョン</a></sub></p>
 
 <p align="center"><a href="#gallery"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ja-tab0-gold.svg"><img src="media/ja-tab0.svg" width="31%" alt="ギャラリー"></picture></a> <a href="#sync"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ja-tab1-gold.svg"><img src="media/ja-tab1.svg" width="31%" alt="クラウド同期"></picture></a> <a href="#agent"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ja-tab2-gold.svg"><img src="media/ja-tab2.svg" width="31%" alt="Agent"></picture></a></p>
 
@@ -47,7 +47,7 @@
 
 <p align="center"><img src="media/agent.png" width="100%" alt="鉛筆画、水彩画、金彩で描いたチューリップ"></p>
 
-<p>過去の稿を見返して比べられます。第5稿の作業中でも、手元の稿を変えずに第2稿だけをギャラリーに保存できます。</p>
+<p>過去の稿を見返して比べられます。第5稿の作業中でも、手元の稿を変えずに第2稿だけをギャラリーに保存できます。稿の一部を選んで単独で試し、再利用できるコンポーネントとして保存できます。</p>
 
 </details>
 
@@ -61,7 +61,7 @@
 
 <p><strong>Windows 10 / 11 x64</strong><br>Microsoft Edge WebView2 Runtime が必要です。</p>
 
-<p><a href="https://github.com/glyahh/Velora/releases/download/v0.4.0/Velora-0.4.0-Windows-x64-setup.exe">インストーラー</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.4.0/Velora-0.4.0-Windows-x64-setup.exe.sha256">チェックサム</a></p>
+<p><a href="https://github.com/glyahh/Velora/releases/download/v0.4.1/Velora-0.4.1-Windows-x64-setup.exe">インストーラー</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.4.1/Velora-0.4.1-Windows-x64-setup.exe.sha256">チェックサム</a></p>
 
 <p><strong>初回インストール</strong>　インストーラーを実行し、インストール先を選びます。</p>
 
@@ -71,7 +71,7 @@
 
 <p><strong>ダウンロードの確認</strong>　両方のファイルを同じフォルダーに保存し、そこで PowerShell を開いて次のコマンドを実行します。結果が <code>True</code> ならチェックサムは一致しています。<code>False</code> なら両方のファイルをダウンロードし直して再確認してください。</p>
 
-<pre><code>$file = 'Velora-0.4.0-Windows-x64-setup.exe'
+<pre><code>$file = 'Velora-0.4.1-Windows-x64-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected</code></pre>
 

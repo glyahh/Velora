@@ -1,5 +1,12 @@
 # Changes
 
+## [Velora 0.4.1](https://github.com/glyahh/Velora/releases/tag/v0.4.1)
+
+- Save a draft version from the Agent toolbar, or select parts to preview and save as separate components.
+- Answer follow-up questions and correct the selection before saving. The original draft stays intact.
+- Review imported links and model settings before sending. Retry unavailable references without losing your instructions.
+- Drag a folder into the gallery import dialog. Open reference frames and timestamps only when needed.
+
 ## [Velora 0.4.0](https://github.com/glyahh/Velora/releases/tag/v0.4.0)
 
 Personal Design Studio is now Velora. The Windows app keeps your existing library and settings in place.

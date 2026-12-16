@@ -12,6 +12,7 @@ struct Session<'a> {
     output: BufReader<ChildStdout>,
     text: String,
     session_id: String,
+    extracting: bool,
 }
 
 impl Session<'_> {
@@ -57,6 +58,9 @@ impl Session<'_> {
                     && message["params"]["sessionId"] == self.session_id
                 {
                     let update = &message["params"]["update"];
+                    if self.extracting && update["sessionUpdate"] == "tool_call" {
+                        return Err("拆分时禁止调用工具，已停止".into());
+                    }
                     if update["sessionUpdate"] == "agent_message_chunk" {
                         let text = update["content"]["text"].as_str().unwrap_or_default();
                         if self.text.len() + text.len() > MAX_RESPONSE {
@@ -86,7 +90,11 @@ impl Session<'_> {
     }
 }
 
-pub(super) async fn run(req: &Request, window: &tauri::WebviewWindow) -> Result<String> {
+pub(super) async fn run(
+    req: &Request,
+    window: &tauri::WebviewWindow,
+    split: Option<&super::extraction::Extraction>,
+) -> Result<String> {
     let cli = agent_cli::resolve(req.provider, req.command.as_deref())
         .ok_or("找不到 Antigravity CLI，请检查 agy 路径")?;
     let dir = tempfile::tempdir().map_err(|_| "无法建立临时目录")?;
@@ -101,6 +109,7 @@ pub(super) async fn run(req: &Request, window: &tauri::WebviewWindow) -> Result<
         output: BufReader::new(child.stdout.take().ok_or("无法读取回复")?),
         text: String::new(),
         session_id: String::new(),
+        extracting: split.is_some(),
     };
     let info = client
         .call(
@@ -144,7 +153,8 @@ pub(super) async fn run(req: &Request, window: &tauri::WebviewWindow) -> Result<
             )
             .await?;
     }
-    let mut parts = vec![json!({"type":"text","text":prompt(req)})];
+    let mut parts =
+        vec![json!({"type":"text","text":split.map_or_else(||prompt(req),|task|task.prompt(req))})];
     for image in &req.images {
         let data = image_data(image)?;
         let mime = image[5..].split(';').next().ok_or("参考图无效")?;

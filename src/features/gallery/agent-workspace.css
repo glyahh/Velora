@@ -330,9 +330,7 @@
   pointer-events: none;
   transform: translate(-50%, -50%);
 }
-.agent-output .agent-reference > *,
 .agent-output .check-label { color: var(--agent-muted); }
-.agent-output .agent-reference button:hover { background: var(--agent-surface); color: var(--studio-bg); }
 .agent-output .composer.agent-composer {
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr) auto;
@@ -615,10 +613,29 @@
  width:min(620px,calc(100vw - 46px)); top:70dvh; transform:translate(-50%,-50%);
  padding:7px 10px; max-height:55dvh;
 }
-.reference-stage {display:grid;align-content:center;justify-items:center;gap:12px;width:100%;height:100%;
- background:linear-gradient(#1716157a,#171615c9),url("./horizon.webp") center 35% / cover;color:var(--studio-bg)}
-.reference-stage strong {max-width:90%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:18px}
-.reference-stage span {opacity:.8}
+.agent-output .agent-stage[data-resting] { background:transparent; }
+.agent-stage[data-resting]::before {
+  content:"";
+  position:absolute;
+  inset:0;
+  pointer-events:none;
+  background:url("./horizon.webp") center 35% / cover no-repeat;
+  opacity:.36;
+  mask-image:radial-gradient(ellipse 50% 47% at 50% 47%, black 14%, transparent);
+}
+.agent-output .agent-close-reference {
+  position:absolute;
+  top:12px;
+  right:24px;
+  display:grid;
+  place-items:center;
+  width:32px;
+  height:32px;
+  border-radius:50%;
+  color:var(--studio-bg);
+  background:#171615a6;
+}
+.agent-output .agent-close-reference:hover { background:var(--studio-ink); }
 
 .agent-output .agent-composer:has(.link-tray) > .brief-field {grid-row:2;}
 .agent-output .agent-composer:has(.link-tray) :is(.agent-collect,.engine,.agent-compose-actions) {grid-row:3;}

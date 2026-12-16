@@ -318,15 +318,6 @@ impl Runtime {
         Ok(self.view.clone())
     }
 }
-#[cfg(test)]
-pub(crate) fn save_local(
-    lib: &Library,
-    entry: Entry,
-    expected: Option<&str>,
-    local_only: bool,
-) -> Result<()> {
-    save_local_with_image(lib, entry, expected, local_only, None)
-}
 pub(crate) fn save_local_with_image(
     lib: &Library,
     entry: Entry,
@@ -367,12 +358,26 @@ pub(crate) fn save_local_with_image(
         }
         Ok(())
     })?;
+    wake_after_save(lib, &mut st);
+    Ok(())
+}
+pub(crate) fn with_new_components<T>(
+    lib: &Library,
+    save: impl FnOnce(Option<String>) -> Result<(T, bool)>,
+) -> Result<T> {
+    let mut st = lib.sync.state()?;
+    let (result, created) = save(st.control.binding.as_ref().map(Binding::scope))?;
+    if created {
+        wake_after_save(lib, &mut st);
+    }
+    Ok(result)
+}
+fn wake_after_save(lib: &Library, st: &mut Runtime) {
     if st.control.enabled {
         st.view.phase = "checking";
         st.view.seq += 1;
         lib.sync.wake.notify_one();
     }
-    Ok(())
 }
 fn open_url(url: &str) -> Result<()> {
     use std::os::windows::process::CommandExt;
