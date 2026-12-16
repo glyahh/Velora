@@ -9,6 +9,7 @@ fn main() {
         "save_draft_brief",
         "read_library",
         "save_record",
+        "save_components",
         "read_package",
         "preview_draft",
         "save_setting",

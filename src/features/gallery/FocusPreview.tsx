@@ -1,3 +1,4 @@
+import { installSceneProbe } from "./extractionScene";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Maximize } from "lucide-react";
 import "./focus-preview.css";
@@ -5,7 +6,8 @@ import "./focus-preview.css";
 export function withPreviewExit(html: string) {
   const doc = new DOMParser().parseFromString(html, "text/html");
   const bridge = doc.createElement("script");
-  bridge.textContent = `(() => {
+  bridge.textContent = `(${installSceneProbe.toString()})();
+  (() => {
     const exit = () => parent.postMessage("studio:exit-focus", "*");
     addEventListener("keydown", e => {
       if (e.isTrusted && e.key === "Escape" && !e.isComposing) exit();

@@ -1,3 +1,4 @@
+.studio-agent .agent-output:has(> .agent-close-reference) { position:relative; }
 .studio-agent[data-art] .agent-output {
   position: relative;
   justify-content: flex-end;
@@ -8,7 +9,7 @@
   inset: 0 10px 0 11px;
   margin: 0;
 }
-.studio-agent[data-art] .agent-output > :is(.agent-note-strip,.agent-reference) {
+.studio-agent[data-art] .agent-output > .agent-note-strip {
   position: relative;
   background: #171615cc;
   border-radius: 18px;

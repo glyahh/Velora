@@ -30,6 +30,7 @@
     "allow-save-draft-brief",
     "allow-read-library",
     "allow-save-record",
+    "allow-save-components",
     "allow-read-package",
     "allow-preview-draft",
     "allow-save-setting",

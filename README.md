@@ -3,11 +3,11 @@
 
 <p align="center"><img src="media/cover.png" width="100%" alt="Velora"></p>
 
-<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.4.0/Velora-0.4.0-Windows-x64-setup.exe"><img src="media/windows-en.svg" width="264" alt="Windows download 0.4.0"></a></p>
+<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.4.1/Velora-0.4.1-Windows-x64-setup.exe"><img src="media/windows-en.svg" width="264" alt="Windows download 0.4.1"></a></p>
 
 <p align="center"><sub>A local-first design studio for Windows. Collect UI references, try interactions offline, and refine your work with Agent.</sub></p>
 
-<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.4.0">Release notes</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">All releases</a></sub></p>
+<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.4.1">Release notes</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">All releases</a></sub></p>
 
 <p align="center"><a href="#gallery"><picture><source media="(prefers-color-scheme: dark)" srcset="media/en-tab0-gold.svg"><img src="media/en-tab0.svg" width="31%" alt="Gallery"></picture></a> <a href="#sync"><picture><source media="(prefers-color-scheme: dark)" srcset="media/en-tab1-gold.svg"><img src="media/en-tab1.svg" width="31%" alt="Cloud sync"></picture></a> <a href="#agent"><picture><source media="(prefers-color-scheme: dark)" srcset="media/en-tab2-gold.svg"><img src="media/en-tab2.svg" width="31%" alt="Agent"></picture></a></p>
 
@@ -47,7 +47,7 @@
 
 <p align="center"><img src="media/agent.png" width="100%" alt="A tulip in pencil, watercolor and gold leaf"></p>
 
-<p>Review earlier drafts. Even if you are on version five, you can save version two to the gallery without changing the current draft.</p>
+<p>Review earlier drafts. Even if you are on version five, you can save version two to the gallery without changing the current draft. Select part of a draft, try it on its own and save it as a reusable component.</p>
 
 </details>
 
@@ -61,7 +61,7 @@
 
 <p><strong>Windows 10 / 11 x64</strong><br>The app requires the Microsoft Edge WebView2 Runtime.</p>
 
-<p><a href="https://github.com/glyahh/Velora/releases/download/v0.4.0/Velora-0.4.0-Windows-x64-setup.exe">Download installer</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.4.0/Velora-0.4.0-Windows-x64-setup.exe.sha256">Download checksum</a></p>
+<p><a href="https://github.com/glyahh/Velora/releases/download/v0.4.1/Velora-0.4.1-Windows-x64-setup.exe">Download installer</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.4.1/Velora-0.4.1-Windows-x64-setup.exe.sha256">Download checksum</a></p>
 
 <p><strong>First installation</strong> Run the installer and choose where to install the app.</p>
 
@@ -71,7 +71,7 @@
 
 <p><strong>Verify the download</strong> Save both files in one folder, open PowerShell there and run the following commands. A result of <code>True</code> means the checksums match. If you get <code>False</code>, download both files again and retry.</p>
 
-<pre><code>$file = 'Velora-0.4.0-Windows-x64-setup.exe'
+<pre><code>$file = 'Velora-0.4.1-Windows-x64-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected</code></pre>
 

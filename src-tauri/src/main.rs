@@ -235,6 +235,7 @@ fn main() -> tauri::Result<()> {
             library::save_draft_brief,
             library::read_library,
             library::save_record,
+            library::save_components,
             library::read_package,
             library::preview_draft,
             library::save_setting,

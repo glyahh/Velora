@@ -77,6 +77,7 @@
 !/src-tauri/src/
 !/src-tauri/src/asset_preview.rs
 !/src-tauri/src/authoring.rs
+!/src-tauri/src/extraction.rs
 !/src-tauri/src/codex-edit.txt
 !/src-tauri/src/antigravity.rs
 !/src-tauri/src/agent_cli.rs
@@ -122,6 +123,10 @@
 
 !/src/features/gallery/
 !/src/features/gallery/AgentPage.tsx
+!/src/features/gallery/AgentExtraction.tsx
+!/src/features/gallery/agent-extraction.css
+!/src/features/gallery/extraction.ts
+!/src/features/gallery/extractionScene.ts
 !/src/features/gallery/AgentLaunch.tsx
 !/src/features/gallery/agent-launch.css
 !/src/features/gallery/launch-art.svg

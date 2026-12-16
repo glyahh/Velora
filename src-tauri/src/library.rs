@@ -215,16 +215,20 @@ impl Library {
     pub fn stage(&self, files: &Package) -> Result<String> {
         let bytes = Self::checked_bytes(files)?;
         let key = hash(&bytes);
-        let path = self.pack_path(&key)?;
-        if path.exists() && self.pack(&key).is_ok() {
-            return Ok(key);
+        self.stage_bytes(&key, &bytes)?;
+        Ok(key)
+    }
+    fn stage_bytes(&self, key: &str, bytes: &[u8]) -> Result<()> {
+        let path = self.pack_path(key)?;
+        if path.exists() && self.pack(key).is_ok() {
+            return Ok(());
         }
         let mut temp =
             tempfile::NamedTempFile::new_in(self.root.join("packs")).map_err(|_| STORAGE)?;
-        temp.write_all(&bytes).map_err(|_| STORAGE)?;
+        temp.write_all(bytes).map_err(|_| STORAGE)?;
         temp.as_file().sync_all().map_err(|_| STORAGE)?;
         temp.persist(&path).map_err(|_| STORAGE)?;
-        Ok(key)
+        Ok(())
     }
     pub fn grant(&self, id: &str, key: &str) -> Option<AuthorizedAsset> {
         let path = self.pack_path(key).ok()?;
@@ -250,6 +254,25 @@ impl Library {
         let guard = self.lock_store()?;
         f(&guard.db).map_err(|_| STORAGE.into())
     }
+    fn validate_entry(entry: &Entry) -> Result<()> {
+        let id = &entry.item.id;
+        if Uuid::parse_str(id).is_err()
+            || entry.item.name.trim().is_empty()
+            || entry.item.name.chars().count() > 255
+        {
+            return Err("请检查组件名称和编号".into());
+        }
+        if let Some(cover) = entry.cover.as_ref() {
+            if cover.len() > 3 * 1024 * 1024
+                || !["image/png", "image/jpeg", "image/webp", "image/gif"]
+                    .iter()
+                    .any(|mime| cover.starts_with(&format!("data:{mime};base64,")))
+            {
+                return Err("封面格式或大小不支持".into());
+            }
+        }
+        Ok(())
+    }
     pub fn save(
         &self,
         entry: Entry,
@@ -267,22 +290,8 @@ impl Library {
         remote: Option<&str>,
         update: impl FnOnce(&Connection) -> rusqlite::Result<()>,
     ) -> Result<()> {
+        Self::validate_entry(&entry)?;
         let id = &entry.item.id;
-        if Uuid::parse_str(id).is_err()
-            || entry.item.name.trim().is_empty()
-            || entry.item.name.chars().count() > 255
-        {
-            return Err("请检查组件名称和编号".into());
-        }
-        if let Some(cover) = entry.cover.as_ref() {
-            if cover.len() > 3 * 1024 * 1024
-                || !["image/png", "image/jpeg", "image/webp", "image/gif"]
-                    .iter()
-                    .any(|mime| cover.starts_with(&format!("data:{mime};base64,")))
-            {
-                return Err("封面格式或大小不支持".into());
-            }
-        }
         if let Some(key) = &entry.version_key {
             if !self.pack_path(key)?.is_file() {
                 return Err("素材包缺失".into());
@@ -411,6 +420,115 @@ pub async fn read_library(window: WebviewWindow, library: State<'_, Library>) ->
 pub struct ImportOptions {
     original: Option<String>,
     allow_duplicate: bool,
+}
+
+#[derive(Deserialize)]
+pub struct Component {
+    entry: Entry,
+    files: Package,
+}
+
+#[tauri::command]
+pub async fn save_components(
+    window: WebviewWindow,
+    library: State<'_, Library>,
+    confirmation_id: String,
+    items: Vec<Component>,
+) -> Result<Vec<Listing>> {
+    trusted(&window)?;
+    insert_components(&library, &confirmation_id, items)
+}
+
+fn insert_components(
+    lib: &Library,
+    confirmation_id: &str,
+    items: Vec<Component>,
+) -> Result<Vec<Listing>> {
+    let confirmation = Uuid::parse_str(confirmation_id).map_err(|_| "请重新确认保存")?;
+    if items.is_empty() {
+        return Err("请选择要保存的组件".into());
+    }
+    let mut batch_bytes = 0usize;
+    let mut entries = Vec::with_capacity(items.len());
+    let mut packs = Vec::with_capacity(items.len());
+    for Component { mut entry, files } in items {
+        Library::validate_entry(&entry)?;
+        if entry.trashed || entry.version_key.is_some() || entry.item.version.is_some() {
+            return Err("只能保存新组件".into());
+        }
+        if entry
+            .cover
+            .as_deref()
+            .is_some_and(|data| !valid_image(data))
+        {
+            return Err("封面格式或大小不支持".into());
+        }
+        let bytes = Library::checked_bytes(&files)?;
+        batch_bytes = batch_bytes.saturating_add(bytes.len());
+        if batch_bytes > 192 * 1024 * 1024 {
+            return Err("所选素材合计超过 192 MiB，请分批保存".into());
+        }
+        let key = hash(&bytes);
+        entry.version_key = Some(key.clone());
+        packs.push((key, bytes));
+        entries.push(entry);
+    }
+    let receipt = format!("components:{confirmation}");
+    let digest = hash(&serde_json::to_vec(&entries).map_err(|_| STORAGE)?);
+    crate::sync::with_new_components(lib, |scope| {
+        let mut store = lib.lock_store()?;
+        let tx = store.db.transaction().map_err(|_| STORAGE)?;
+        let prior: Option<String> = tx
+            .query_row(
+                "SELECT value FROM settings WHERE key=?1",
+                [&receipt],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|_| STORAGE)?;
+        if prior.as_ref().is_some_and(|value| value != &digest) {
+            return Err("组件已更改，请重新确认保存".into());
+        }
+        let created = prior.is_none();
+        let mut listings = Vec::with_capacity(entries.len());
+        for entry in entries {
+            let id = &entry.item.id;
+            if created {
+                let body = serde_json::to_string(&entry).map_err(|_| STORAGE)?;
+                let inserted = tx.execute("INSERT INTO records(id,body,revision,shared,dirty) VALUES(?1,?2,?3,0,0) ON CONFLICT(id) DO NOTHING",
+                    params![id,body,Uuid::new_v4().to_string()]).map_err(|_| STORAGE)?;
+                if inserted == 0 {
+                    return Err(CHANGED.into());
+                }
+                if let Some(key) = &scope {
+                    tx.execute(
+                        "INSERT INTO sync_positions(scope,id) VALUES(?1,?2)",
+                        params![key, id],
+                    )
+                    .map_err(|_| STORAGE)?;
+                }
+            }
+            let record = tx
+                .query_row(&format!("{COLUMNS} WHERE id=?1"), [id], query_record)
+                .map_err(|_| STORAGE)?;
+            if !created && (record.entry.trashed || record.entry.version_key != entry.version_key) {
+                return Err(CHANGED.into());
+            }
+            listings.push(Listing::from(record));
+        }
+        if created {
+            tx.execute(
+                "INSERT INTO settings(key,value) VALUES(?1,?2)",
+                params![receipt, digest],
+            )
+            .map_err(|_| STORAGE)?;
+            for (key, bytes) in packs {
+                lib.stage_bytes(&key, &bytes)?;
+            }
+        }
+        tx.commit().map_err(|_| STORAGE)?;
+        Ok((listings, created))
+    })
 }
 
 #[tauri::command]

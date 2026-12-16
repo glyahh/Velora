@@ -16,6 +16,8 @@ mod agent_cli;
 mod agent_stream;
 #[path = "antigravity.rs"]
 mod antigravity;
+#[path = "extraction.rs"]
+mod extraction;
 #[path = "native_agent.rs"]
 mod native_agent;
 
@@ -151,12 +153,30 @@ fn prompt(req: &Request) -> String {
     text
 }
 
+#[derive(Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum StudioAction {
+    Extract,
+    Save,
+}
+
 #[derive(serde::Serialize)]
 #[serde(untagged)]
 pub enum Generation {
     Page(String),
-    Answer { answer: String },
-    Edit { html: String, summary: String },
+    Extraction(Value),
+    Action {
+        #[serde(rename = "studioAction")]
+        action: StudioAction,
+        version: Option<std::num::NonZeroU32>,
+    },
+    Answer {
+        answer: String,
+    },
+    Edit {
+        html: String,
+        summary: String,
+    },
 }
 
 #[derive(Deserialize)]
@@ -169,8 +189,18 @@ struct Change {
 #[derive(Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
 enum DraftResult {
-    Answer { answer: String },
-    Edit { edits: Vec<Change>, summary: String },
+    Action {
+        #[serde(rename = "studioAction")]
+        action: StudioAction,
+        version: Option<std::num::NonZeroU32>,
+    },
+    Answer {
+        answer: String,
+    },
+    Edit {
+        edits: Vec<Change>,
+        summary: String,
+    },
 }
 
 fn draft_result(source: &str, output: &str) -> Result<Generation> {
@@ -189,6 +219,9 @@ fn draft_result(source: &str, output: &str) -> Result<Generation> {
     }
     let invalid = "局部修改无法准确匹配，原稿已保留。可要求返回完整 HTML。";
     match serde_json::from_str::<DraftResult>(body).map_err(|_| invalid)? {
+        DraftResult::Action { action, version } if !source.trim().is_empty() => {
+            Ok(Generation::Action { action, version })
+        }
         DraftResult::Answer { answer } if !answer.trim().is_empty() => {
             Ok(Generation::Answer { answer })
         }
@@ -313,7 +346,11 @@ async fn local_models(port: u16) -> Option<Vec<String>> {
     )
 }
 
-async fn run_codex(req: &Request, window: &WebviewWindow) -> Result<String> {
+async fn run_codex(
+    req: &Request,
+    window: &WebviewWindow,
+    split: Option<&extraction::Extraction>,
+) -> Result<String> {
     let cli = agent_cli::resolve(Provider::Codex, req.command.as_deref())
         .ok_or("找不到 Codex CLI，请先安装并登录")?;
     let dir = tempfile::tempdir().map_err(|_| "无法建立任务目录")?;
@@ -332,6 +369,34 @@ async fn run_codex(req: &Request, window: &WebviewWindow) -> Result<String> {
         ])
         .arg("--output-last-message")
         .arg(&out);
+    if let Some(task) = split {
+        let path = dir.path().join("schema.json");
+        std::fs::write(&path, task.schema().to_string()).map_err(|_| "无法写入拆分格式")?;
+        for flag in [
+            "shell_tool",
+            "apps",
+            "hooks",
+            "multi_agent",
+            "computer_use",
+            "plugins",
+            "image_generation",
+            "in_app_browser",
+            "in_app_local_automation",
+            "in_app_chat",
+            "unified_exec",
+        ] {
+            command.args(["--disable", flag]);
+        }
+        command
+            .args([
+                "-c",
+                r#"web_search="disabled""#,
+                "-c",
+                "project_doc_max_bytes=0",
+                "--output-schema",
+            ])
+            .arg(path);
+    }
     if !req.model.trim().is_empty() {
         command.arg("--model").arg(req.model.trim());
     }
@@ -345,7 +410,7 @@ async fn run_codex(req: &Request, window: &WebviewWindow) -> Result<String> {
     }
     let mut child = command.arg("-").spawn().map_err(|_| "无法启动 Codex CLI")?;
     let input = child.stdin.take().ok_or("无法发送任务")?;
-    let brief = prompt(req);
+    let brief = split.map_or_else(|| prompt(req), |task| task.prompt(req));
     let writer = agent_cli::write_prompt(input, &brief);
     let output = child.stdout.take().ok_or("无法读取生成进度")?;
     let events = async {
@@ -355,6 +420,14 @@ async fn run_codex(req: &Request, window: &WebviewWindow) -> Result<String> {
             let Ok(value) = serde_json::from_str::<Value>(&line) else {
                 continue;
             };
+            if split.is_some()
+                && matches!(
+                    value["item"]["type"].as_str(),
+                    Some("command_execution" | "mcp_tool_call" | "file_change" | "web_search")
+                )
+            {
+                return Err(std::io::ErrorKind::PermissionDenied.into());
+            }
             if let Some(stage) = value["type"]
                 .as_str()
                 .filter(|s| matches!(*s, "turn.started" | "item.started" | "item.completed"))
@@ -368,7 +441,8 @@ async fn run_codex(req: &Request, window: &WebviewWindow) -> Result<String> {
                     Some("web_search") => Some("search"),
                     _ => None,
                 };
-                if kind == Some("reply")
+                if split.is_none()
+                    && kind == Some("reply")
                     && stage == "item.completed"
                     && item["phase"] != "commentary"
                 {
@@ -387,7 +461,13 @@ async fn run_codex(req: &Request, window: &WebviewWindow) -> Result<String> {
         }
         Ok::<(), std::io::Error>(())
     };
-    tokio::try_join!(writer, events).map_err(|_| "Codex CLI 通信中断")?;
+    tokio::try_join!(writer, events).map_err(|err| {
+        if err.kind() == std::io::ErrorKind::PermissionDenied {
+            "拆分时禁止调用工具，已停止"
+        } else {
+            "Codex CLI 通信中断"
+        }
+    })?;
     let status = child.wait().await.map_err(|_| "Codex CLI 中断")?;
     if !status.success() {
         return Err("Codex CLI 生成失败，请检查登录状态、版本和模型配置".into());
@@ -403,20 +483,33 @@ async fn run_codex(req: &Request, window: &WebviewWindow) -> Result<String> {
 }
 
 async fn run_http(req: &Request, client: &Client) -> Result<String> {
+    model_output(&http_reply(req, client, None).await?)
+}
+
+async fn http_reply(
+    req: &Request,
+    client: &Client,
+    split: Option<&extraction::Extraction>,
+) -> Result<String> {
     if req.model.trim().is_empty() {
         return Err("请先填写模型名称".into());
     }
+    let brief = split.map_or_else(|| prompt(req), |task| task.prompt(req));
     let call = if req.provider == Provider::Local {
         let frames = req
             .images
             .iter()
             .map(|s| image_data(s))
             .collect::<Result<Vec<_>>>()?;
-        client.post(format!("http://127.0.0.1:{}/api/chat",req.port)).json(&json!({
-            "model":req.model,"stream":false,"messages":[{"role":"user","content":prompt(req),"images":frames}]
-        }))
+        let mut body = json!({"model":req.model,"stream":false,"messages":[{"role":"user","content":brief,"images":frames}]});
+        if let Some(task) = split {
+            body["format"] = task.schema();
+        }
+        client
+            .post(format!("http://127.0.0.1:{}/api/chat", req.port))
+            .json(&body)
     } else {
-        let mut parts = vec![json!({"type":"input_text","text":prompt(req)})];
+        let mut parts = vec![json!({"type":"input_text","text":brief})];
         for frame in &req.images {
             parts.push(json!({"type":"input_image","image_url":frame}));
         }
@@ -426,6 +519,10 @@ async fn run_http(req: &Request, client: &Client) -> Result<String> {
         let mut body = json!({
             "model":req.model,"store":false,"input":[{"role":"user","content":parts}],"max_output_tokens":8192
         });
+        if let Some(task) = split {
+            body["text"] = json!({"format":{"type":"json_schema","name":"studio_split","strict":true,"schema":task.schema()}});
+            body["max_output_tokens"] = json!(32768);
+        }
         if let Some(effort) = req.effort {
             body["reasoning"] = json!({"effort":effort.as_str()});
         }
@@ -458,7 +555,13 @@ async fn run_http(req: &Request, client: &Client) -> Result<String> {
             .find(|c| c["type"] == "output_text")
             .and_then(|part| part["text"].as_str())
     };
-    model_output(answer.ok_or("模型没有返回组件代码")?)
+    answer.map(str::to_owned).ok_or_else(|| {
+        if split.is_some() {
+            "模型没有返回拆分结果".into()
+        } else {
+            "模型没有返回组件代码".into()
+        }
+    })
 }
 
 async fn response_bytes(response: &mut reqwest::Response) -> Result<Vec<u8>> {
@@ -489,6 +592,7 @@ pub async fn generate_component(
     jobs: State<'_, Jobs>,
     request: Request,
     native: Option<native_agent::Options>,
+    extraction: Option<extraction::Extraction>,
 ) -> Result<Generation> {
     trusted(&window)?;
     if request.brief.trim().is_empty()
@@ -505,6 +609,10 @@ pub async fn generate_component(
     }
     for image in &request.images {
         image_data(image)?;
+    }
+    let split = extraction.as_ref();
+    if let Some(task) = split {
+        task.validate(&request)?;
     }
     let (send, mut cancel) = oneshot::channel();
     let (finished, done) = oneshot::channel();
@@ -528,11 +636,12 @@ pub async fn generate_component(
                     &request,
                     native.as_ref().ok_or("请设置 Studio Agent")?,
                     &window,
+                    split,
                 )
                 .await
             }
-            Provider::Codex => run_codex(&request, &window).await,
-            Provider::Antigravity => antigravity::run(&request, &window).await,
+            Provider::Codex => run_codex(&request, &window, split).await,
+            Provider::Antigravity => antigravity::run(&request, &window, split).await,
             Provider::Local | Provider::Cloud => {
                 let mut client = Client::builder()
                     .redirect(reqwest::redirect::Policy::none())
@@ -540,10 +649,19 @@ pub async fn generate_component(
                 if request.provider == Provider::Local {
                     client = client.no_proxy();
                 }
-                run_http(&request, &client.build().map_err(|_| "模型服务不可用")?).await
+                let client = client.build().map_err(|_| "模型服务不可用")?;
+                match split {
+                    Some(_) => http_reply(&request, &client, split).await,
+                    None => run_http(&request, &client).await,
+                }
             }
-            _ => agent_cli::run(&request, &window).await,
+            _ => agent_cli::run(&request, &window, split).await,
         }?;
+        if let Some(task) = split {
+            return task
+                .result(&request.source, &output)
+                .map(Generation::Extraction);
+        }
         if !request.provider.supports_edits() {
             return Ok(Generation::Page(output));
         }
@@ -568,8 +686,12 @@ pub async fn generate_component(
     if !completed {
         return Err("已取消生成".into());
     }
-    if request.provider != Provider::Native
-        && matches!(result, Ok(Generation::Page(_) | Generation::Edit { .. }))
+    if (split.is_some() && result.is_ok())
+        || request.provider != Provider::Native
+            && matches!(
+                result,
+                Ok(Generation::Page(_) | Generation::Action { .. } | Generation::Edit { .. })
+            )
     {
         emit_stage(&window, &request.id, "turn.completed");
     }
