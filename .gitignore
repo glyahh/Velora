@@ -202,3 +202,4 @@
 !/src/features/gallery/archive.ts
 !/src/features/gallery/unpack.worker.ts
 !/.github/velora-smoke.mjs
+!/src/features/gallery/resourceLinks.ts

@@ -40,12 +40,14 @@ function Icon({ draft }: { draft: Draft }) {
 }
 
 type Selection = { chosen: Card[]; toggle: (key: DraftSlot) => void; disabled: boolean };
-export function Attachments({ chosen, toggle, disabled }: Selection) {
+export function Attachments({ chosen, toggle, disabled, preview }: Selection & {preview:()=>void}) {
   return <div className="draft-chips" role="group" aria-label="已引用">
-    {chosen.map(({ key, draft }, i) => <button key={key} type="button" disabled={disabled}
-      onClick={() => toggle(key)} aria-label={"取消引用 " + cardName(draft)} title={cardName(draft)}>
-      <Icon draft={draft}/><i>{i+1}</i><span data-studio-content="user">{cardName(draft)}</span><X size={14}/>
-    </button>)}
+    {chosen.map(({key,draft},i)=><div className="ref-chip" key={key} title={cardName(draft)}>
+      <button type="button" disabled={disabled} onClick={preview} aria-label={"查看 "+cardName(draft)}>
+        <Icon draft={draft}/><i>{i+1}</i><span data-studio-content="user">{cardName(draft).replace(/\.[a-z0-9]{1,10}$/i,"")}</span>{cardName(draft).match(/\.[a-z0-9]{1,10}$/i)?.[0]}
+      </button>
+      <button type="button" disabled={disabled} aria-label={"取消引用 "+cardName(draft)} onClick={()=>toggle(key)}><X size={14}/></button>
+    </div>)}
   </div>;
 }
 

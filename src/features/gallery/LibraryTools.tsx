@@ -1,6 +1,8 @@
+import { limit } from "./archive";
+import { separateLinks } from "./resourceLinks";
 import { reportFailure, reportSuccess } from "@/components/studio/StudioNotice";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { StudioSelect } from "@/components/studio/StudioSelect";
+import { ChevronDown, Layers, Type, WandSparkles } from "lucide-react";
 import { Archive, CodeXml, FileUp, Folder, Link2, X } from "lucide-react";
 import type { SaveItem } from "./catalog";
 import { freshItem, importFiles, packHtml } from "./packages";
@@ -67,6 +69,29 @@ async function importImage(file: File) {
   return { original, cover };
 }
 
+async function droppedFolder(root: FileSystemEntry) {
+  const files: File[] = [];
+  let size = 0;
+  async function walk(entry: FileSystemEntry) {
+    if (entry.isDirectory) {
+      const reader=(entry as FileSystemDirectoryEntry).createReader();
+      for (;;) {
+        const batch=await new Promise<FileSystemEntry[]>((ok,fail)=>reader.readEntries(ok,fail));
+        if (!batch.length) return;
+        for (const child of batch) await walk(child);
+      }
+    }
+    const file=await new Promise<File>((ok,fail)=>(entry as FileSystemFileEntry).file(ok,fail));
+    size+=file.size;
+    if (size>limit || files.length>=1024) throw Error("请将素材整理到 128 MiB 和 1024 个文件以内");
+    Object.defineProperty(file,"webkitRelativePath",{value:entry.fullPath.slice(1)});
+    files.push(file);
+  }
+  await walk(root);
+  if (!files.length) throw Error("文件夹为空");
+  return files;
+}
+
 const inputs = [
   { key: "link", label: "参考链接", Icon: Link2 },
   { key: "file", label: "文件", Icon: FileUp },
@@ -75,11 +100,13 @@ const inputs = [
 ] as const;
 
 export function Collect({
+  create,
   initialKind,
   save,
   close,
   added,
 }: {
+  create: (task: {url:string; more?:string[]; name:string; brief:string; kind:string}) => void;
   initialKind?: string;
   save: SaveItem;
   close: () => void;
@@ -91,21 +118,50 @@ export function Collect({
   const [duplicate, setDuplicate] = useState(false);
   const [isImage, setImage] = useState(false);
   const [kind, setKind] = useState(categories.find(c => c.value === initialKind)?.value ?? "组件");
-  async function submit(form: HTMLFormElement) {
+  const [brief,setBrief] = useState("");
+  const [linkText,setLinkText] = useState("");
+  const [selection,setSelection] = useState<Record<string,string>>({});
+  const [folder,setFolder]=useState<File[]>();
+  const [dragging,setDragging]=useState(false);
+  async function dropFolder(event:React.DragEvent<HTMLLabelElement>) {
+    event.preventDefault();
+    setDragging(false);
+    if (busy) return;
+    const items=event.dataTransfer.items;
+    const root=items.length===1 && items[0].webkitGetAsEntry?.();
+    if (!root || !root.isDirectory) return reportFailure("请选择文件夹","一次只能拖入一个文件夹");
+    setBusy(true);
+    try {
+      const files=await droppedFolder(root);
+      setFolder(files);
+      setSelection(prev=>({...prev,folder:root.name}));
+      setDuplicate(false);
+    } catch (error) {reportFailure("文件夹读取失败",error)}
+    finally {setBusy(false)}
+  }
+  function pasteLink(event: React.ClipboardEvent<HTMLInputElement>) {
+    const pasted = event.clipboardData.getData("text/plain").trim().match(/^(https?:\/\/\S+)\s+([\s\S]+)$/i);
+    if (!pasted || brief.trim()) return;
+    event.preventDefault();
+    setLinkText(pasted[1]);
+    setBrief(pasted[2].trim());
+    setDuplicate(false);
+  }
+  async function submit(form: HTMLFormElement, make: boolean) {
     if (busy) return;
     setBusy(true);
     try {
       const data = new FormData(form);
       const name = String(data.get("name") || "").trim();
       const content = String(data.get(mode) || "").trim();
-      const files = data
+      const files = mode==="folder" && folder ? folder : data
         .getAll(mode)
         .filter((file): file is File => file instanceof File && file.size > 0);
       const first = files[0];
       const image = mode === "file" && first?.type.startsWith("image/");
       const link = mode === "link";
       const url = link ? URL.parse(content) : null;
-      if (link && (!url || !/^https?:\/\//i.test(content) || !url.hostname)) {
+      if (link && (!url || url.password || url.username || /\s/.test(content) || !/^https?:\/\//i.test(content) || !url.hostname)) {
         return reportFailure("请输入有效的链接", "请填写 http 或 https 链接");
       }
       if (mode === "code" && !content) return reportFailure("请输入代码");
@@ -117,6 +173,13 @@ export function Collect({
         (url
           ? url.hostname
           : first?.webkitRelativePath.split("/")[0] || first?.name || "新组件");
+      if (link && make && url) {
+        if (!brief.trim()) return reportFailure("请输入制作要求");
+        const parsed = separateLinks(brief,[url.href]);
+        if (!parsed.brief.trim()) return reportFailure("请输入制作要求");
+        create({name, url:parsed.urls[0], more:parsed.urls.slice(1), brief, kind});
+        return;
+      }
       const item = freshItem(label, link || image ? "外部资源库" : kind, url?.href ?? null);
       const picture = image ? await importImage(first) : null;
       if (picture) item.cover = picture.cover;
@@ -138,10 +201,10 @@ export function Collect({
   }
   return (
     <Sheet title="收集素材" close={close}>
-      <form className="collect-form" noValidate onChange={() => setDuplicate(false)}
+      <form className="collect-form create-asset" noValidate onChange={() => setDuplicate(false)}
         onSubmit={(e) => {
           e.preventDefault();
-          void submit(e.currentTarget);
+          void submit(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "create");
         }}
       >
         <div className="library-tabs">
@@ -162,21 +225,55 @@ export function Collect({
             </button>
           ))}
         </div>
-        <input hidden={mode !== "link"} name="link" aria-label="参考链接" placeholder="https://…" type="url" />
+        {mode === "link" && <label className="collect-field"><Link2/>
+          <input type="url" name="link" aria-label="参考链接" placeholder="粘贴参考链接" value={linkText}
+            onPaste={pasteLink} onChange={e=>setLinkText(e.target.value)}/>
+        </label>}
         <textarea hidden={mode !== "code"} name="code" aria-label="HTML 源码" rows={5} placeholder="HTML" />
-        <input hidden={mode !== "file"} type="file" name="file" aria-label="收集文件" onChange={event => setImage(!!event.target.files?.[0]?.type.startsWith("image/"))}
-          accept=".html,.htm,.zip,.png,.webp,.jpeg,.jpg,.gif" />
-        <input hidden={mode !== "folder"} type="file" name="folder" aria-label="收集文件夹"
-          multiple ref={node => { node?.setAttribute("webkitdirectory", ""); }} />
-        <input name="name" maxLength={120} aria-label="名称" placeholder="名称（可选）"
-          value={names[mode] ?? ""} onChange={event => setNames({...names, [mode]:event.target.value})}/>
-        <div className="collect-actions">
-          {mode !== "link" && !(mode === "file" && isImage) &&
-          <StudioSelect value={kind} options={categories} ariaLabel="素材分类" onChange={setKind} />}
-        <button className="studio-btn-primary" disabled={busy}>
-          <Archive size={15} />
-          {busy ? "正在保存…" : duplicate ? "已有相同素材，仍然保存" : mode === "link" ? "保存参考" : "保存到画廊"}
-        </button>
+        {(["file","folder"] as const).map(key => <label key={key} hidden={mode!==key} className="local-picker"
+          data-folder={key==="folder" || undefined}
+          data-dragging={key==="folder" && dragging || undefined}
+          onDragOver={key==="folder"?e=>{e.preventDefault();setDragging(true)}:undefined}
+          onDragLeave={()=>setDragging(false)}
+          onDrop={key==="folder"?dropFolder:undefined}>
+          {key==="file"?<FileUp/>:<Folder/>}
+          <span>{selection[key] || (key==="file"?"选择文件":"选择文件夹或拖到这里")}</span>
+          <input type="file" disabled={busy} name={key} aria-label={key==="file"?"收集文件":"收集文件夹"}
+            multiple={key==="folder"} accept={key==="file"?".html,.htm,.zip,.png,.webp,.jpeg,.jpg,.gif":undefined}
+            ref={node=>{if(key==="folder") node?.setAttribute("webkitdirectory","")}}
+            onChange={e=>{
+              const files=e.target.files;
+              if(key==="folder")setFolder(undefined);
+              const first=files?.[0];
+              if(key==="file") setImage(!!first?.type.startsWith("image/"));
+              setSelection({...selection,[key]:first?.webkitRelativePath.split("/")[0] || first?.name || ""});
+            }}/>
+        </label>)}
+        <label className="collect-field"><Type/>
+          <input name="name" maxLength={120} aria-label="名称" placeholder="名称（可选）"
+            value={names[mode] ?? ""} onChange={event => setNames({...names, [mode]:event.target.value})}/>
+        </label>
+        {mode==="link" && <label className="collect-field description"><WandSparkles/>
+          <textarea aria-label="创作描述" rows={3} placeholder="想参考哪一部分？希望做成什么样？"
+            maxLength={3000} value={brief} onChange={e=>setBrief(e.target.value)}/>
+        </label>}
+        <div className="collect-actions" data-link={mode==="link" || undefined}>
+          {!(mode === "file" && isImage) && <label className="collect-kind">{mode==="link" && <span>素材分类</span>}
+            <Layers/>{kind}<ChevronDown/>
+            <select aria-label="素材分类" value={kind} onChange={e=>setKind(e.target.value)}>
+              {categories.map(o=><option key={o.value}>{o.label}</option>)}
+            </select>
+          </label>}
+          {mode==="link" ? <>
+            <button className="collect-link" type="submit" value="save" aria-label="保存参考" disabled={busy}>
+              {busy?"正在保存…":duplicate?"仍然保存":"仅保存链接"}
+            </button>
+            <button className="studio-btn-primary" type="submit" value="create" disabled={busy}>
+              <WandSparkles size={16}/>交给 Agent 制作
+            </button>
+          </> : <button className="studio-btn-primary" disabled={busy}>
+            <Archive size={15} />{busy ? "正在保存…" : duplicate ? "已有相同素材，仍然保存" : "保存到画廊"}
+          </button>}
         </div>
       </form>
     </Sheet>

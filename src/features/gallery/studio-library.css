@@ -505,24 +505,29 @@
 .search-papers i:nth-child(2) { transform: rotate(13deg) translate(22px,5px); background: #f6f2ed; }
 .search-papers svg { width: 33px; height: 33px; }
 .library-filter-menu {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 9px;
-  max-width: 90cqw;
-  width: 350px;
-  padding: 12px;
+  position:absolute; bottom:calc(100% + 8px); width:100%;
+  flex-direction:column; align-items:stretch; gap:5px;
+  padding:10px; border-radius:21px; border-color:#fff9;
+  background:var(--panel); box-shadow:0 10px 32px #42312320,0 2px 4px #52341912;
 }
-.library-filter-menu .gallery-filters,
-.library-filter-menu .gallery-filter-pills {
-  flex-wrap: wrap;
-  padding: 0;
-  gap: 6px;
-  border: 0;
+.library-filter-menu :is(.gallery-filters,.gallery-filter-pills) {
+  display:flex; flex-direction:column; align-items:stretch; padding:0; gap:1px; border:0;
 }
+.library-filter-menu .gallery-filter-pills:empty {display:none}
+.library-filter-menu .studio-dropdown {width:100%}
+.library-filter-menu .studio-dropdown-trigger {
+  display:flex; width:100%; height:34px; border:0; background:transparent;
+  box-shadow:none; border-radius:10px; gap:5px; color:var(--studio-ink-muted); padding:0 9px;
+}
+.library-filter-menu .studio-dropdown-trigger:is(:hover,.is-open) {background:#784a3010}
+.library-filter-menu .filter-name {
+  display:flex; align-items:center; gap:9px; margin-right:auto; color:var(--studio-ink);
+}
+.library-filter-menu .studio-dropdown-chevron svg {transform:rotate(-90deg)}
 .library-filter-menu .gallery-view-switch {
-  align-self: center; padding: 4px; height: auto; border-radius: 15px;
+  display:grid; grid-template-columns:repeat(3,1fr); padding:4px; height:auto; border-radius:14px;
 }
-.library-filter-menu .view-switch-btn { width: auto; gap: 6px; padding: 0 clamp(4px,2cqw,12px); height: 34px; font-size: 13px; }
+.library-filter-menu .view-switch-btn { width:auto; justify-content:center; gap:5px; padding:0; height:31px; font-size:13px; }
 .library-filter-menu .view-switch-thumb { border-radius: 11px; }
 .library-filter-menu .view-switch-btn.is-active { color: var(--studio-accent-hover); }
 @container (max-width: 310px) {
@@ -1045,3 +1050,73 @@
 
 .collect-actions { display:flex; gap:10px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
 .collect-actions .studio-btn-primary { margin-left:auto; }
+
+.studio-library dialog.library-sheet:has(.create-asset) {
+  max-height: calc(100dvh - 28px);
+  scrollbar-width: none;
+}
+.library-sheet .create-asset {
+  grid-template-columns: minmax(0,1fr);
+  gap: 11px;
+}
+.create-asset .library-tabs { margin-bottom: 6px; }
+.create-asset .collect-field { position:relative; display:block; min-width:0; }
+.create-asset .collect-field svg {
+  position:absolute; top:14px; left:14px; width:16px; height:16px;
+  stroke-width:1.7; color:var(--studio-ink-secondary); pointer-events:none;
+}
+.library-sheet .create-asset .collect-field :is(input:not([type="checkbox"]),textarea) {
+  display:block; padding-left:40px; min-height:45px; scrollbar-width:none; text-overflow:ellipsis;
+}
+.library-sheet .create-asset textarea { line-height:1.7; resize:none; scrollbar-width:none; }
+.create-asset .collect-actions { margin-top:7px; gap:12px; }
+.create-asset :is(.local-picker,.collect-kind):not([hidden]) {
+  display:flex; position:relative; align-items:center; gap:6px; color:var(--studio-ink-secondary);
+  font-size:13px; cursor:pointer; min-width:0;
+}
+.create-asset .local-picker {
+  height:70px; justify-content:center; background:#ebe7de65;
+  border:1px dashed var(--studio-border-strong); border-radius:13px; padding:14px;
+}
+.local-picker span {white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.create-asset :is(.local-picker,.collect-kind):focus-within {color:var(--studio-accent-hover)}
+.create-asset :is(.local-picker input,.collect-kind select) {
+  opacity:0; position:absolute; inset:0; width:100%; height:100%; cursor:pointer;
+}
+.create-asset .collect-kind {margin-right:auto; min-height:36px}
+.create-asset .collect-kind svg {width:15px}
+.create-asset .collect-link {margin-left:auto;font-size:13px;font-weight:550;color:var(--studio-ink-secondary)}
+.create-asset .collect-link:hover {color:var(--studio-accent-hover)}
+.create-asset .collect-actions .studio-btn-primary {margin-left:0; min-height:40px; font-size:13px; gap:7px; padding-inline:15px}
+@media(max-width:440px) {
+  .create-asset .collect-actions {gap:6px}
+  .create-asset .collect-kind svg:first-child {display:none}
+  .create-asset .collect-actions .studio-btn-primary {padding-inline:9px}
+  .create-asset .collect-actions :is(.studio-btn-primary,.collect-link,.collect-kind){font-size:12px; gap:3px}
+}
+@media(prefers-reduced-motion:no-preference){
+  .create-asset .collect-field,.create-asset .local-picker:not([hidden]) {animation:collect-reveal 200ms var(--ease-swiss)}
+}
+@keyframes collect-reveal {from {opacity:0;transform:translateY(4px)}}
+.library-sheet:has(.create-asset),.library-sheet:has(.cover-editor),.library-sheet:has(.organize-form) {
+  border-radius:23px; background:linear-gradient(145deg,#fffefa,#f6f2ec);
+}
+.create-asset .collect-actions[data-link] {
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.35fr); gap:9px;
+}
+.create-asset .collect-actions[data-link] .collect-kind {grid-column:1/-1; margin:0}
+.collect-kind span {margin-right:auto}
+.create-asset .collect-actions[data-link] button {margin:0; justify-content:center; min-height:40px; border-radius:12px}
+.create-asset .collect-actions[data-link] .collect-link {background:#ffffff90; border:1px solid var(--studio-border)}
+.create-asset .local-picker[data-folder]:not([hidden]) {
+  flex-direction:column; gap:12px; height:clamp(104px,21dvh,146px); background:#ede7de80; border-color:#bcaa94;
+}
+.local-picker[data-folder] span {max-width:100%}
+.local-picker[data-folder] svg {width:34px;height:34px;color:var(--studio-accent)}
+.create-asset .local-picker[data-dragging]:not([hidden]) {background:var(--studio-accent-soft);border-color:var(--studio-accent)}
+.library-sheet .create-asset textarea[name=code] {
+  background:#262423;color:#ffdfbd; padding:14px; border-radius:13px;
+  font:13px/1.7 Consolas,monospace; white-space:pre;min-height:150px;
+}
+.library-sheet .create-asset textarea[name=code]::placeholder {color:#d6cbbc}
+.create-asset .collect-actions[data-link] .studio-btn-primary {width:100%;margin:0}

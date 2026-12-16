@@ -1,4 +1,5 @@
 import { reportFailure } from "@/components/studio/StudioNotice";
+import { Backup } from "../Backup";
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import {
   ArrowLeft,
@@ -456,6 +457,7 @@ export function SyncPanel({
     >
       <div className="pane" key={pane.kind}>
         {content()}
+        {pane.kind === "status" && <Backup />}
       </div>
     </dialog>
   );

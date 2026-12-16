@@ -3,14 +3,15 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import { createPortal } from "react-dom";
 
 type FailureSummary =
-  | "连接失败" | "同步未完成" | "等待联网" | "读取失败" | "保存失败"
+  | "文件夹读取失败" | "附件读取失败"
+  | "X 媒体未读取，尚未发送" | "链接未读取，尚未发送" | "模型请求失败" | "模型授权失败" | "连接失败" | "同步未完成" | "等待联网" | "读取失败" | "保存失败"
   | "预览失败" | "复制失败" | "操作失败" | "请输入制作要求" | "素材已更新"
   | "偏好保存失败" | "请输入有效的链接" | "请输入代码" | "请选择文件" | "请选择文件夹";
 
 type SuccessSummary =
   | "已保存到画廊" | "已复制" | "已导出到下载目录" | "已更新封面"
   | "已移到废纸篓" | "已从本机移除" | "已恢复素材" | "已删除草稿"
-  | "已保存当前帧" | "已保存制作偏好";
+  | "参考已读取" | "已保存当前帧" | "已保存制作偏好";
 
 type Message =
   | { kind: "error"; summary: FailureSummary; detail: string; signal?: AbortSignal }

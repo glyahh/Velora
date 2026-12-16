@@ -28,6 +28,7 @@ fn main() {
         "cancel_generation",
         "capture_studio",
         "export_package",
+        "open_reference",
         "load_reference",
         "read_catalog",
         "load_catalog",

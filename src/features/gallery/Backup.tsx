@@ -29,19 +29,20 @@ export function Backup() {
   }
 
   return (
-    <div className="gallery-view-switch" role="group" aria-label="本机备份" aria-busy={!!busy}>
+    <div className="local-backup" role="group" aria-label="本机备份" aria-busy={!!busy}>
+      <strong>本机备份</strong>
       {typeof usage === "number" && (
-        <span className="view-switch-btn" title="本机素材库与素材包占用空间">
-          {(usage / 1048576).toFixed(1)} MiB
+        <span title="本机素材库与素材包占用空间">
+          素材库占用 {(usage / 1048576).toFixed(1)} MiB
         </span>
       )}
-      <button type="button" className="view-switch-btn" disabled={!!busy}
+      <button type="button" disabled={!!busy}
         title="将素材、草稿与偏好备份到下载目录，压缩包未加密" onClick={() => void run("backup")}>
-        <Download size={15} aria-hidden="true" />{busy === "backup" ? "备份中" : "备份"}
+        <Download size={15} aria-hidden="true" />{busy === "backup" ? "备份中" : "备份素材库"}
       </button>
-      <button type="button" className="view-switch-btn" disabled={!!busy}
+      <button type="button" disabled={!!busy}
         title="从备份补齐缺失项目，保留本机已有内容" onClick={() => void run("restore")}>
-        <History size={15} aria-hidden="true" />{busy === "restore" ? "恢复中" : "恢复"}
+        <History size={15} aria-hidden="true" />{busy === "restore" ? "恢复中" : "从备份恢复"}
       </button>
     </div>
   );

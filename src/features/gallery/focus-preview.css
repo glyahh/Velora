@@ -51,11 +51,11 @@
   grid-template-columns: 32px minmax(0,1fr) auto auto;
   border-radius: 22px;
 }
-.agent-output .composer[data-expanded=true] > textarea { grid-column: 1/-1; grid-row: 1; }
+.agent-output .composer[data-expanded=true] > .brief-field { grid-column: 1/-1; grid-row: 1; }
 .agent-output .composer[data-expanded=true] .agent-collect { grid-row: 2; grid-column: 1; }
 .agent-output .composer[data-expanded=true] .engine { grid-row: 2; grid-column: 3; }
 .agent-output .composer[data-expanded=true] .agent-compose-actions { grid-row: 2; grid-column: 4; }
-.agent-output .composer:has(.draft-chips) > textarea { grid-row: 2; }
+.agent-output .composer:has(.draft-chips) > .brief-field { grid-row: 2; }
 .agent-output .composer:has(.draft-chips) :is(.agent-collect,.engine,.agent-compose-actions) { grid-row: 3; }
 .agent-collect .collect-menu {
   width: max-content;
@@ -98,7 +98,7 @@
   }
 }
 @container agent-entry (width < 620px) {
-  .agent-output .composer.agent-composer[data-expanded=false] textarea { grid-column: 1/-1; grid-row: 1; }
+  .agent-output .composer.agent-composer[data-expanded=false] .brief-field { grid-column: 1/-1; grid-row: 1; }
   .agent-output .composer.agent-composer[data-expanded=false] .agent-collect { grid-column: 1; grid-row: 2; }
   .agent-output .composer.agent-composer[data-expanded=false] .engine { grid-column: 3; grid-row: 2; }
   .agent-output .composer.agent-composer[data-expanded=false] .agent-compose-actions { grid-column: 4; grid-row: 2; }
