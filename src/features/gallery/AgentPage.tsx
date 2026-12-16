@@ -9,7 +9,7 @@ import { PreferenceEditor, encodePreferences, readPreferences, FramePicker } fro
 import { reportFailure, reportSuccess } from "@/components/studio/StudioNotice";
 import { lazy, Suspense, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { blank, newSlot, readDeck, loadCard, savePreference, useDraftStorage, type Draft, type Version } from "./drafts";
+import { blank, newSlot, readDeck, restoreComposer, loadCard, savePreference, useDraftStorage, type Draft, type Version } from "./drafts";
 import { useGeneration } from "./generation";
 import {
   Archive,
@@ -303,7 +303,7 @@ export function AgentPage({
     if (extracting) { setExtracting(undefined); return; }
     setWorking(true);
     try {
-      if (await flush()) reset({ ...blank(), brief: (await readSetting("composer")) ?? "" }, false);
+      if (await flush()) reset(restoreComposer(await readSetting("composer")), false);
     } catch (error) { report(error); }
     finally { setWorking(false); }
   }
@@ -662,7 +662,7 @@ export function AgentPage({
           const {name,brief,url,kind} = incoming;
           const parsed=separateLinks(brief,[url,...("more" in incoming ? incoming.more ?? [] : [])]);
           reset({...blank(), name:displayTitle(name,parsed.urls),brief:inlineLinks(url+" "+brief).trim(),linkTask:taskFrom(parsed.urls,kind)},false);
-        } else reset({ ...blank(), brief: deck.brief }, false, deck.slot);
+        } else reset(deck.initial, false, deck.slot);
         setReady(true);
         if (!incoming && input && "item" in input) void choose(input.item, input.variant);
       })
@@ -794,7 +794,7 @@ export function AgentPage({
   async function generate() {
     let sourceRef=reference;
     let frames=modelFrames;
-    if (draft.linkTask && !reference && !(linkError && chosen.length)) {
+    if (draft.linkTask && !reference) {
       sourceRef=preparedLink.current ?? await readLinks();
       if(!sourceRef) return;
       frames=sourceRef.frames;
@@ -816,7 +816,7 @@ export function AgentPage({
     if (empty && composer.current && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
       setLaunch({ id, rect: composer.current.getBoundingClientRect() });
     }
-    if (empty && !draft.linkTask) savePreference("composer", "");
+    if (empty && (!draft.linkTask || changed || !incoming)) savePreference("composer", "");
     setShowRef(false);
     followConversation.current = true;
     setHistoryOpen(false);

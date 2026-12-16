@@ -91,13 +91,28 @@ export async function loadCard(key: DraftSlot): Promise<Card> {
   return { key, draft: unwrapDraft(text) };
 }
 
+const composerPrefix = "\u001evelora-link:";
+
+function serializeComposer(draft: Draft) {
+  if (!draft.linkTask && !draft.brief.startsWith(composerPrefix)) return draft.brief;
+  return composerPrefix + JSON.stringify(draft);
+}
+
+export function restoreComposer(value: string | null): Draft {
+  if (value?.startsWith(composerPrefix)) {
+    try { return unwrapDraft(value.slice(composerPrefix.length)); }
+    catch (error) { reportFailure("读取失败", error); }
+  }
+  return { ...blank(), brief: value ?? "" };
+}
+
 export async function readDeck() {
   await saveQueue;
   const [keys, brief] = await Promise.all([readSetting("deck"), readSetting("composer")]);
   const result: DraftSlot[] | { entries: StoredEntry[] } = JSON.parse(keys || "[]");
   const entries: DirectoryEntry[] = [];
   const loaded: Card[] = [];
-  let initialBrief = brief ?? "";
+  let initial = restoreComposer(brief);
   const legacy = Array.isArray(result);
   let available = !legacy && !result.entries.some(entry => entry.key === "draft");
   if (legacy) {
@@ -105,7 +120,7 @@ export async function readDeck() {
       const draft = unwrapDraft(await readSetting("draft"));
       if (!draft.versions.length && !draft.turns.length && !draft.reference) {
         available = true;
-        initialBrief = brief ?? draft.brief;
+        if (brief == null) initial = draft;
       } else {
         entries.push(describe("draft", draft));
         loaded.push({ key: "draft", draft });
@@ -124,7 +139,7 @@ export async function readDeck() {
       if (key === "draft" && summary.empty) {
         try {
           const draft = unwrapDraft(await readSetting(key));
-          initialBrief = brief ?? draft.brief;
+          if (brief == null) initial = draft;
           available = true;
         } catch (error) { reportFailure("读取失败", error); }
         continue;
@@ -135,7 +150,7 @@ export async function readDeck() {
     }
   }
   entries.sort((a,b) => b.modified - a.modified);
-  return { loaded, entries, brief: initialBrief, slot: available ? "draft" as const : newSlot() };
+  return { loaded, entries, initial, slot: available ? "draft" as const : newSlot() };
 }
 
 export function useDraftStorage(
@@ -243,8 +258,8 @@ export function useDraftStorage(
     const saved = cards.find(card => card.key === slot)?.draft;
     const briefOnly = typing.current && saved !== undefined &&
       (Object.keys({ ...saved, ...draft }) as (keyof Draft)[]).every(key => key === "brief" || draft[key] === saved[key]);
-    unsaved.current = empty && !draft.linkTask
-      ? () => enqueue(() => setting("composer", draft.brief))
+    unsaved.current = empty
+      ? () => enqueue(() => setting("composer", serializeComposer(draft)))
       : () => persist(slot, draft, briefOnly);
     clearTimeout(timer.current);
     if (typing.current) timer.current = window.setTimeout(writeLatest, 250);
