@@ -3,6 +3,12 @@ import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { preview } from "vite";
 
+const {separateLinks, displayTitle} = await import("../src/features/gallery/resourceLinks.ts");
+const mixed = separateLinks("https://x.com/example/status/123?s=20 参考右侧按钮", ["https://twitter.com/example/status/123"]);
+assert.equal(mixed.urls.length,1);
+assert.equal(mixed.brief,"参考右侧按钮");
+assert.equal(displayTitle("x.com",mixed.urls),"");
+
 const load = createRequire(resolve(process.env.VELORA_SMOKE_TOOLS || "tests", "package.json"));
 const { chromium, expect } = load("@playwright/test");
 const server = await preview({ configFile: false, logLevel: "error",

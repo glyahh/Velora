@@ -7,6 +7,7 @@ interface StudioSelectProps<T extends string> {
   value: T;
   options: readonly { value: T; label: string }[];
   ariaLabel: string;
+  prefix?: React.ReactNode;
   variant?: "bordered" | "plain";
   align?: "left" | "right";
   onChange: (value: T) => void;
@@ -16,6 +17,7 @@ export function StudioSelect<T extends string>({
   value,
   options,
   ariaLabel,
+  prefix,
   variant = "bordered",
   align = "left",
   onChange,
@@ -59,6 +61,7 @@ export function StudioSelect<T extends string>({
         transition={{ type: "spring", stiffness: 520, damping: 28 }}
         onClick={() => setOpen((current) => !current)}
       >
+        {prefix && <span className="filter-name">{prefix}</span>}
         <span>{selected?.label ?? ""}</span>
         <motion.span
           className="studio-dropdown-chevron"

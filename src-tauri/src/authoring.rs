@@ -590,6 +590,26 @@ pub fn cancel_generation(window: WebviewWindow, jobs: State<'_, Jobs>, id: Strin
     Ok(())
 }
 #[tauri::command]
+pub fn open_reference(window: WebviewWindow, url: String) -> Result<()> {
+    use std::os::windows::process::CommandExt;
+    trusted(&window)?;
+    let target = reqwest::Url::parse(&url).map_err(|_| "链接无效")?;
+    if !matches!(target.scheme(), "https" | "http")
+        || !target.has_host()
+        || !target.username().is_empty()
+        || target.password().is_some()
+    {
+        return Err("链接无效".into());
+    }
+    std::process::Command::new("rundll32.exe")
+        .args(["url.dll,FileProtocolHandler", target.as_str()])
+        .creation_flags(0x08000000)
+        .spawn()
+        .map_err(|_| "无法打开浏览器")?;
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn load_reference(window: WebviewWindow, url: String) -> Result<Value> {
     trusted(&window)?;
     let target = reqwest::Url::parse(&url).map_err(|_| "参考链接无效")?;
@@ -605,6 +625,8 @@ pub async fn load_reference(window: WebviewWindow, url: String) -> Result<Value>
         .user_agent("PersonalDesignStudio")
         .build()
         .map_err(|_| "无法连接")?;
+    let public_post =
+        target.host_str() == Some("cdn.syndication.twimg.com") && target.path() == "/tweet-result";
     let mut reply = client
         .get(target)
         .send()
@@ -620,20 +642,22 @@ pub async fn load_reference(window: WebviewWindow, url: String) -> Result<Value>
         .and_then(|value| value.split(';').next())
         .unwrap_or_default()
         .to_owned();
-    if !matches!(
-        mime.as_str(),
-        "image/png"
-            | "image/jpeg"
-            | "image/webp"
-            | "image/gif"
-            | "video/mp4"
-            | "video/webm"
-            | "text/html"
-            | "text/plain"
-            | "text/css"
-            | "application/javascript"
-            | "text/javascript"
-    ) {
+    if !(public_post && mime == "application/json")
+        && !matches!(
+            mime.as_str(),
+            "image/png"
+                | "image/jpeg"
+                | "image/webp"
+                | "image/gif"
+                | "video/mp4"
+                | "video/webm"
+                | "text/html"
+                | "text/plain"
+                | "text/css"
+                | "application/javascript"
+                | "text/javascript"
+        )
+    {
         return Err("请上传图片、视频或源码文件".into());
     }
     let mut body = vec![];

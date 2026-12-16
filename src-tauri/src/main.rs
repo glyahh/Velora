@@ -254,6 +254,7 @@ fn main() -> tauri::Result<()> {
             authoring::cancel_generation,
             library::capture_studio,
             library::export_package,
+            authoring::open_reference,
             authoring::load_reference,
             read_catalog,
             load_catalog,

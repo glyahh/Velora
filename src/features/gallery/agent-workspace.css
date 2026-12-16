@@ -589,3 +589,67 @@
     opacity: .56;
   }
 }
+
+.link-tray {
+  display:flex;grid-column:1/-1;grid-row:1;align-items:center;gap:6px;
+  padding:2px 5px;overflow-x:auto;scrollbar-width:none;font-size:12px;color:var(--studio-bg)
+}
+.brief-field {position:relative;min-width:0;display:grid}
+.brief-ink {position:absolute;inset:0;white-space:pre-wrap;overflow-wrap:anywhere;overflow:hidden;pointer-events:none;color:var(--studio-bg);font:inherit;font-size:14px;line-height:1.45;padding:5px 4px 5px 3px}
+.brief-ink strong {font-weight:inherit;color:#ffcfab;-webkit-text-stroke:.32px currentColor}
+.studio-agent .agent-output .agent-composer .brief-ink + textarea {color:transparent;scrollbar-width:none}
+.ref-chip {
+  display:flex;align-items:center;flex:none;border-radius:11px;
+  background:rgba(255,255,255,.11);box-shadow:inset 0 1px 0 #ffffff17;
+}
+.link-repair,.draft-chips .ref-chip button {
+  background:transparent;display:flex;align-items:center;gap:6px;min-height:31px;
+  border-radius:10px;padding:5px 8px;white-space:nowrap;color:inherit
+}
+.draft-chips .ref-chip button:last-child {opacity:.75;padding-inline:6px}
+.link-tray button:hover,.draft-chips .ref-chip button:hover {background:#ffffff18;opacity:1}
+.link-repair,.link-tray>span {margin-left:auto;flex:none}
+.link-repair {font-weight:550}
+.link-tray:has(.link-repair) {flex-wrap:wrap}
+.studio-agent[data-horizon=idle] .agent-output .composer.agent-composer:has(.brief-ink,.link-tray) {
+ width:min(620px,calc(100vw - 46px)); top:70dvh; transform:translate(-50%,-50%);
+ padding:7px 10px; max-height:55dvh;
+}
+.reference-stage {display:grid;align-content:center;justify-items:center;gap:12px;width:100%;height:100%;
+ background:linear-gradient(#1716157a,#171615c9),url("./horizon.webp") center 35% / cover;color:var(--studio-bg)}
+.reference-stage strong {max-width:90%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:18px}
+.reference-stage span {opacity:.8}
+
+.agent-output .agent-composer:has(.link-tray) > .brief-field {grid-row:2;}
+.agent-output .agent-composer:has(.link-tray) :is(.agent-collect,.engine,.agent-compose-actions) {grid-row:3;}
+.agent-output .agent-composer:has(.link-tray) .draft-chips {grid-row:2;}
+.agent-output .agent-composer:has(.link-tray):has(.draft-chips) > .brief-field {grid-row:3;}
+.agent-output .agent-composer:has(.link-tray):has(.draft-chips) :is(.agent-collect,.engine,.agent-compose-actions) {grid-row:4;}
+.studio-agent dialog.library-sheet:has(.sliders,.publish-cover) {
+  border-radius:23px; background:linear-gradient(145deg,#fffefa,#f6f2ec);
+}
+.studio-agent dialog.library-sheet:has(.sliders) {
+  inset:auto 18px 22px auto;margin:0;width:min(345px,calc(100vw - 36px));
+  background:#fffaf2f2; backdrop-filter:blur(16px);
+}
+.studio-agent dialog.library-sheet:has(.sliders)::backdrop {backdrop-filter:none;background:transparent}
+.studio-agent .sliders .studio-btn-outline {background:var(--studio-accent);color:white;border-radius:12px}
+.publish-cover {height:clamp(78px,16vh,132px);display:grid;place-items:center;border-radius:13px;overflow:hidden;background:var(--studio-surface-subtle)}
+.publish-cover :is(img,iframe){display:block;width:100%;height:100%;min-height:0;border:0;object-fit:contain}
+.studio-agent .library-sheet form:has(.publish-cover){gap:10px}
+.studio-agent .library-sheet form:has(.publish-cover) textarea{height:54px;min-height:48px}
+.studio-agent .agent-stage > button.agent-preview-retry {
+  position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);
+  width:auto;height:42px;display:flex;align-items:center;justify-content:center;gap:9px;
+  color:#fff3e7;background:#ffffff0d;border:1px solid #ffffff29;padding:0 19px;border-radius:16px;font-size:14px;white-space:nowrap;
+}
+.agent-stage .agent-preview-retry:hover:enabled {background:#ffffff1f}
+.draft-chips .ref-chip button:first-child {gap:0;padding-inline:8px 1px}
+.draft-chips .ref-chip button:first-child svg {margin-right:4px;width:14px}
+.draft-chips .ref-chip i {display:none}
+.draft-chips .ref-chip span {max-width:min(180px,23vw)}
+.draft-chips .ref-chip {border:1px solid #ffffff22}
+.studio-agent .draft-chips {gap:5px;scrollbar-width:none}
+.link-tray .retry-link{margin-left:0;background:#ffffff1f}
+.publish-cover {position:relative}
+.publish-cover iframe {position:absolute;inset:0;transform-origin:top left;transform:scale(.32);width:312.5%;height:312.5%;max-width:none}

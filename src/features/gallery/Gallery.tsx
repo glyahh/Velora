@@ -2,6 +2,7 @@ import { isTauri } from "@tauri-apps/api/core";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { StudioNotice, reportFailure, reportSuccess } from "@/components/studio/StudioNotice";
 import {
+  Filter, ArrowDownWideNarrow,
   Tags,
   Link2,
   CheckSquare,
@@ -68,7 +69,7 @@ import { matchesSearch } from "./search";
 import { useCardWindow } from "./useCardWindow";
 import { warmHorizon } from "./AgentHorizon";
 import { AgentPage, type AgentInput } from "./AgentPage";
-import { Backup } from "./Backup";
+
 import { invoke } from "@tauri-apps/api/core";
 import "./studio-library.css";
 import { captureFrame } from "./reference";
@@ -865,7 +866,7 @@ export function Gallery() {
   function edit(item?: CatalogItem) {
     const variant = item?.id === selectedId ? selectedVariant : undefined;
     setAgentInput(item ? { item, variant } : undefined);
-    void navigate("agent", !item);
+    void navigate("agent", true);
   }
   async function readCode(item: CatalogItem, open = false) {
     if (!item.versionKey) {
@@ -1214,7 +1215,7 @@ export function Gallery() {
                           <StudioSelect
                             value={tierFilter}
                             options={tierOptions}
-                            ariaLabel="状态筛选"
+                            ariaLabel="状态筛选" prefix={<><Filter size={15}/>状态</>}
                             onChange={setTierFilter}
                           />
                         )}
@@ -1223,7 +1224,7 @@ export function Gallery() {
                           <StudioSelect
                             value={techFilter}
                             options={techOptions}
-                            ariaLabel="技术栈筛选"
+                            ariaLabel="技术栈筛选" prefix={<><CodeXml size={15}/>技术栈</>}
                             onChange={setTechFilter}
                           />
                         )}
@@ -1242,13 +1243,13 @@ export function Gallery() {
                       <StudioSelect
                         value={sortMode}
                         options={sortOptions}
-                        ariaLabel="排序"
+                        ariaLabel="排序" prefix={<><ArrowDownWideNarrow size={15}/>排序</>}
                         variant="plain"
                         align="right"
                         onChange={setSortMode}
                       />
                     </div>
-                    <Backup />
+
                   </div>
                 )}
               </div>
@@ -1493,7 +1494,10 @@ export function Gallery() {
           </div>
         </Sheet>
       )}
-      {panel === "collect" && <Collect initialKind={category.label} save={save} close={() => setPanel(null)} added={added} />}
+      {panel === "collect" && <Collect create={task => {
+        setAgentInput({ task });
+        void navigate("agent", true);
+      }} initialKind={category.label} save={save} close={() => setPanel(null)} added={added} />}
       {panel === "sync" && (
         <Suspense fallback={null}>
           <SyncPanel store={store} close={() => setPanel(null)} />

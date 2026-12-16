@@ -11,6 +11,7 @@ import type { Card } from "./DraftDeck";
 export type Version = { summary?: string; html: string; brief: string; id: string; number: number; operation?: "generated" | "edited" };
 export const newSlot = (): DraftSlot => `draft:${crypto.randomUUID()}`;
 export type Draft = {
+  linkTask?: import("./resourceLinks").LinkTask;
   upload?: boolean;
   gallery?: { id: string; variant?: string; cover?: string };
   modified?: number;
@@ -242,7 +243,7 @@ export function useDraftStorage(
     const saved = cards.find(card => card.key === slot)?.draft;
     const briefOnly = typing.current && saved !== undefined &&
       (Object.keys({ ...saved, ...draft }) as (keyof Draft)[]).every(key => key === "brief" || draft[key] === saved[key]);
-    unsaved.current = empty
+    unsaved.current = empty && !draft.linkTask
       ? () => enqueue(() => setting("composer", draft.brief))
       : () => persist(slot, draft, briefOnly);
     clearTimeout(timer.current);

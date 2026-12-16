@@ -1,3 +1,4 @@
+import { resource } from "./resourceLinks";
 import { invoke } from "@tauri-apps/api/core";
 import { decode } from "./packages";
 import { imageData } from "./LibraryTools";
@@ -160,4 +161,31 @@ export async function compactFrame(source: string) {
   image.src = source;
   await image.decode();
   return renderImage(image, image.naturalWidth, image.naturalHeight);
+}
+
+type TweetMedia = {
+  type?: string;
+  media_url_https?: string;
+  video_info?: {variants?: {url?: string; bitrate?: number; content_type?: string}[]};
+};
+
+// Only use public embed media, without session cookies or login credentials.
+export async function creativeReference(url: string): Promise<Reference> {
+  const page = new URL(url);
+  const post=resource(url)?.post;
+  if (!post) return referenceFromUrl(url);
+  // The public embed parameter is derived solely from the post ID, not a user credential.
+  const token=(Number(post)/1e15*Math.PI).toString(6).replace(/[0.]/g,"");
+  const embed = "https://cdn.syndication.twimg.com/tweet-result?id="+post+"&lang=en&token="+token;
+  const result = await invoke<{mime:string;bytes:string}>("load_reference",{url:embed});
+  const tweet = JSON.parse(new TextDecoder().decode(decode(result.bytes))) as {mediaDetails?:TweetMedia[]};
+  const media = tweet.mediaDetails ?? [];
+  const video = media.find(entry => entry.video_info);
+  const variants = video?.video_info?.variants?.filter(v => v.content_type === "video/mp4" &&
+    v.url?.startsWith("https://video.twimg.com/")).sort((a,b) => (b.bitrate ?? 0) - (a.bitrate ?? 0)) ?? [];
+  const clip = variants.find(v => (v.bitrate ?? 0) <= 2500000) ?? variants.at(-1);
+  const photo = media.find(entry => entry.type === "photo")?.media_url_https;
+  const source = clip?.url ?? (photo?.startsWith("https://pbs.twimg.com/") ? photo : undefined);
+  if (!source) throw Error("帖子中的媒体无法读取，请补充截图或视频");
+  return { ...await referenceFromUrl(source), url, label:page.hostname };
 }

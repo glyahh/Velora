@@ -104,7 +104,8 @@ function transitionAgent(open: boolean, change: () => void) {
   const motion = matchMedia("(prefers-reduced-motion: reduce)");
   if (!document.startViewTransition || motion.matches || document.hidden) return change();
   const button = () => document.querySelector(".studio-agent-link:not([hidden])")?.getBoundingClientRect();
-  let anchor = open ? button() : undefined;
+  const trigger = open ? document.querySelector("dialog[open] button[value=create]")?.getBoundingClientRect() : undefined;
+  let anchor = open ? trigger ?? button() : undefined;
   root.dataset.agentTransition = open ? "open" : "close";
   const transition = document.startViewTransition(() => {
     flushSync(change);
@@ -117,6 +118,16 @@ function transitionAgent(open: boolean, change: () => void) {
   void transition.ready.then(() => {
     if (!anchor || motion.matches) return skip();
     const { left, width, top, bottom } = anchor;
+    if (trigger) {
+      const x=left + width/2, y=(top+bottom)/2;
+      const radius=Math.ceil(Math.hypot(Math.max(x,innerWidth-x),Math.max(y,innerHeight-y)));
+      const circle=(r:number)=>"circle("+r+"px at "+x+"px "+y+"px)";
+      root.animate([{clipPath:circle(0)},{clipPath:circle(radius)}],{
+        duration:690, easing:"cubic-bezier(.45,0,.18,1)",fill:"both",
+        pseudoElement:"::view-transition-new(root)",
+      });
+      return;
+    }
     const columns = innerWidth < 680 ? 6 : 10;
     const origin = (left + width / 2) / innerWidth;
     const ease = (x: number) => 1 - (1 - Math.min(1, Math.max(0, x))) ** 2.85;

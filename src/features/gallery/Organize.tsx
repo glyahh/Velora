@@ -101,6 +101,7 @@ export function Organize({ items, save, close, remove }: {
             </button>)}
             {rating !== null && <button type="button" onClick={() => setRating(null)}
               title="清除评分" aria-label="清除评分"><RotateCcw size={14}/></button>}
+            {rating !== null && <output>{rating} / 5</output>}
           </div>
           <label>标签<input value={tags} placeholder="用逗号分隔" onChange={event => setTags(event.target.value)}/></label>
         </>}
@@ -206,6 +207,7 @@ export function CoverEditor({ file, save, close }: {
               step={key === "zoom" ? .01 : 1} value={crop[key]}
               disabled={key === "x" && extraX < .001 || key === "y" && extraY < .001}
               onChange={event => setCrop({ ...crop, [key]: event.target.valueAsNumber })}/>
+            <output>{Math.round(crop[key] * (key==="zoom"?100:1))}%</output>
           </label>)}
       </fieldset>}
       <div className="organize-actions">
