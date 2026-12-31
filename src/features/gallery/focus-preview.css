@@ -93,6 +93,19 @@
   .studio-agent[data-art] .agent-output { padding-inline: 12px; }
   .studio-agent .agent-output .composer.agent-composer:has(.engine) { padding: 7px; gap: 2px; }
 }
+/* Spend the outer gutters before shrinking a 375px draft. The waiting stage uses the same width. */
+@media (max-width: 415px) {
+  .studio-agent:not([data-focused]) .agent-columns[data-chat=true][data-history=false] {
+    --draft-gutter: clamp(0px, (100vw - 375px) / 2, 10px);
+    --history-gutter: max(0px, 100vw - 395px);
+    margin-right: var(--history-gutter);
+  }
+  .studio-agent:not([data-focused]) .agent-columns[data-chat=true][data-history=false] .agent-history-handle {
+    right: calc(2px - var(--history-gutter));
+  }
+  .studio-agent:not([data-art]) .agent-columns[data-chat=true][data-history=false] .agent-output { padding-inline: var(--draft-gutter); }
+  .studio-agent[data-art]:not([data-focused]) .agent-columns[data-chat=true][data-history=false] .agent-stage { inset-inline: var(--draft-gutter); }
+}
 @container agent-entry (min-width: 620px) {
   .studio-agent .agent-output .composer.agent-composer[data-expanded=false] textarea {
     min-width: calc(60cqi + 24px);

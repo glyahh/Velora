@@ -1,9 +1,14 @@
 pub(crate) mod backup;
-use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::{collections::HashMap, fs, io::Write, path::PathBuf, sync::Mutex};
+use std::{
+    collections::{HashMap, HashSet},
+    fs,
+    io::Write,
+    path::PathBuf,
+    sync::Mutex,
+};
 use tauri::{State, WebviewWindow};
 use uuid::Uuid;
 
@@ -55,6 +60,8 @@ pub struct Snapshot {
 struct Store {
     db: Connection,
     grants: HashMap<String, AuthorizedAsset>,
+    pack_writers: usize,
+    new_packs: HashSet<String>,
 }
 pub struct Library {
     state: Mutex<Store>,
@@ -63,6 +70,42 @@ pub struct Library {
     pub repository: Option<String>,
     pub sync_lock: tokio::sync::Mutex<()>,
 }
+// A sync may hold a staged package across awaits while a local save reuses it.
+// Only the last writer can release new, unreferenced files. Never sweep old packs.
+pub(crate) struct PackWrite<'a>(&'a Library);
+
+impl Drop for PackWrite<'_> {
+    fn drop(&mut self) {
+        let Ok(mut store) = self.0.lock_store() else {
+            return;
+        };
+        store.pack_writers -= 1;
+        if store.pack_writers != 0 || store.new_packs.is_empty() {
+            return;
+        }
+        let mut unused = std::mem::take(&mut store.new_packs);
+        if !store.db.is_autocommit() || retain_unused(&store.db, &mut unused).is_err() {
+            return;
+        }
+        for key in unused {
+            if let Ok(path) = self.0.pack_path(&key) {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+}
+
+fn retain_unused(db: &Connection, keys: &mut HashSet<String>) -> rusqlite::Result<()> {
+    let mut query = db.prepare("SELECT json_extract(body, '$.versionKey') FROM records")?;
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        if let Some(key) = row.get::<_, Option<String>>(0)? {
+            keys.remove(&key);
+        }
+    }
+    Ok(())
+}
+
 fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
@@ -124,6 +167,8 @@ impl Library {
             state: Mutex::new(Store {
                 db,
                 grants: HashMap::new(),
+                pack_writers: 0,
+                new_packs: HashSet::new(),
             }),
             root,
             repository,
@@ -212,22 +257,42 @@ impl Library {
         asset_preview::validate_package(files).map_err(|_| "素材包未通过清单或文件校验")?;
         Ok(bytes)
     }
+    pub(crate) fn pack_write(&self) -> Result<PackWrite<'_>> {
+        self.lock_store()?.pack_writers += 1;
+        Ok(PackWrite(self))
+    }
+
     pub fn stage(&self, files: &Package) -> Result<String> {
         let bytes = Self::checked_bytes(files)?;
         let key = hash(&bytes);
-        self.stage_bytes(&key, &bytes)?;
+        let mut store = self.lock_store()?;
+        let tracking = store.pack_writers != 0;
+        self.stage_bytes(&key, &bytes, tracking.then_some(&mut store.new_packs))?;
         Ok(key)
     }
-    fn stage_bytes(&self, key: &str, bytes: &[u8]) -> Result<()> {
+    fn stage_bytes(
+        &self,
+        key: &str,
+        bytes: &[u8],
+        created: Option<&mut HashSet<String>>,
+    ) -> Result<()> {
         let path = self.pack_path(key)?;
-        if path.exists() && self.pack(key).is_ok() {
+        let existed = path.try_exists().map_err(|_| STORAGE)?;
+        if existed && self.pack(key).is_ok() {
             return Ok(());
         }
         let mut temp =
             tempfile::NamedTempFile::new_in(self.root.join("packs")).map_err(|_| STORAGE)?;
         temp.write_all(bytes).map_err(|_| STORAGE)?;
         temp.as_file().sync_all().map_err(|_| STORAGE)?;
-        temp.persist(&path).map_err(|_| STORAGE)?;
+        if existed {
+            temp.persist(&path).map_err(|_| STORAGE)?;
+        } else {
+            temp.persist_noclobber(&path).map_err(|_| STORAGE)?;
+            if let Some(created) = created {
+                created.insert(key.to_owned());
+            }
+        }
         Ok(())
     }
     pub fn grant(&self, id: &str, key: &str) -> Option<AuthorizedAsset> {
@@ -263,11 +328,7 @@ impl Library {
             return Err("请检查组件名称和编号".into());
         }
         if let Some(cover) = entry.cover.as_ref() {
-            if cover.len() > 3 * 1024 * 1024
-                || !["image/png", "image/jpeg", "image/webp", "image/gif"]
-                    .iter()
-                    .any(|mime| cover.starts_with(&format!("data:{mime};base64,")))
-            {
+            if cover.len() > 3 * 1024 * 1024 || !valid_image(cover) {
                 return Err("封面格式或大小不支持".into());
             }
         }
@@ -324,7 +385,7 @@ impl Library {
         if let Some(previous) = old.as_ref().map(|r| &r.entry) {
             if previous.version_key.is_none()
                 && previous.item.original_url.is_none()
-                && previous.cover != entry.cover
+                && !same_cover(previous.cover.as_deref(), entry.cover.as_deref())
             {
                 if let Some(image) = &previous.cover {
                     tx.execute(
@@ -337,6 +398,9 @@ impl Library {
         }
         update(&tx).map_err(|_| STORAGE)?;
         tx.commit().map_err(|_| STORAGE)?;
+        if let Some(key) = &entry.version_key {
+            store.new_packs.remove(key);
+        }
         if let Some(grant) = store.grants.get(id) {
             if entry.trashed || entry.version_key.as_ref() != Some(&grant.version.commit_sha) {
                 grant.revoke();
@@ -354,24 +418,56 @@ pub fn trusted(window: &WebviewWindow) -> Result<()> {
     }
 }
 
-fn valid_image(data: &str) -> bool {
+fn image_type(data: &str) -> Option<(&str, &'static str)> {
     use base64::{engine::general_purpose::STANDARD, Engine};
     if data.len() > 90 * 1024 * 1024 {
-        return false;
+        return None;
     }
-    let Some((mime, raw)) = data.split_once(";base64,") else {
-        return false;
+    let (mime, raw) = data.split_once(";base64,")?;
+    let bytes = STANDARD.decode(raw).ok()?;
+    let detected = match bytes.as_slice() {
+        b if b.starts_with(b"\x89PNG\r\n\x1a\n") => "data:image/png",
+        [255, 216, 255, ..] => "data:image/jpeg",
+        b if b.starts_with(b"GIF87a") || b.starts_with(b"GIF89a") => "data:image/gif",
+        b if b.starts_with(b"RIFF") && b.get(8..12) == Some(b"WEBP") => "data:image/webp",
+        _ => return None,
     };
-    let Ok(bytes) = STANDARD.decode(raw) else {
-        return false;
-    };
-    match mime {
-        "data:image/png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
-        "data:image/jpeg" => bytes.starts_with(&[255, 216, 255]),
-        "data:image/gif" => bytes.starts_with(b"GIF87a") || bytes.starts_with(b"GIF89a"),
-        "data:image/webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
-        _ => false,
+    Some((mime, detected))
+}
+
+// A legacy MIME label correction is not a replacement of the original image.
+fn same_cover(previous: Option<&str>, next: Option<&str>) -> bool {
+    match (previous, next) {
+        (Some(a), Some(b)) => {
+            a == b
+                || matches!(
+                    (a.split_once(";base64,"), b.split_once(";base64,")),
+                    (Some((_, left)), Some((_, right))) if left == right
+                )
+        }
+        _ => previous == next,
     }
+}
+
+// Only use on an existing image or an exported copy. New images must match
+// their declared format without any repair.
+fn normalize_image_label(data: &mut String) -> Option<bool> {
+    let (mime, detected) = image_type(data)?;
+    if mime == detected {
+        return Some(false);
+    }
+    if !matches!(
+        mime,
+        "data:image/gif" | "data:image/png" | "data:image/jpeg" | "data:image/webp"
+    ) {
+        return None;
+    }
+    data.replace_range(..mime.len(), detected);
+    Some(true)
+}
+
+fn valid_image(data: &str) -> bool {
+    image_type(data).is_some_and(|(mime, detected)| mime == detected)
 }
 
 #[derive(Serialize)]
@@ -456,13 +552,6 @@ fn insert_components(
         if entry.trashed || entry.version_key.is_some() || entry.item.version.is_some() {
             return Err("只能保存新组件".into());
         }
-        if entry
-            .cover
-            .as_deref()
-            .is_some_and(|data| !valid_image(data))
-        {
-            return Err("封面格式或大小不支持".into());
-        }
         let bytes = Library::checked_bytes(&files)?;
         batch_bytes = batch_bytes.saturating_add(bytes.len());
         if batch_bytes > 192 * 1024 * 1024 {
@@ -476,8 +565,10 @@ fn insert_components(
     let receipt = format!("components:{confirmation}");
     let digest = hash(&serde_json::to_vec(&entries).map_err(|_| STORAGE)?);
     crate::sync::with_new_components(lib, |scope| {
+        let _writes = lib.pack_write()?;
         let mut store = lib.lock_store()?;
-        let tx = store.db.transaction().map_err(|_| STORAGE)?;
+        let Store { db, new_packs, .. } = &mut *store;
+        let tx = db.transaction().map_err(|_| STORAGE)?;
         let prior: Option<String> = tx
             .query_row(
                 "SELECT value FROM settings WHERE key=?1",
@@ -522,11 +613,14 @@ fn insert_components(
                 params![receipt, digest],
             )
             .map_err(|_| STORAGE)?;
-            for (key, bytes) in packs {
-                lib.stage_bytes(&key, &bytes)?;
+            for (key, bytes) in &packs {
+                lib.stage_bytes(key, bytes, Some(new_packs))?;
             }
         }
         tx.commit().map_err(|_| STORAGE)?;
+        for (key, _) in packs {
+            new_packs.remove(&key);
+        }
         Ok((listings, created))
     })
 }
@@ -535,13 +629,31 @@ fn insert_components(
 pub async fn save_record(
     window: WebviewWindow,
     library: State<'_, Library>,
-    mut entry: Entry,
+    entry: Entry,
     files: Option<Package>,
     expected: Option<String>,
     local_only: Option<bool>,
     import: Option<ImportOptions>,
 ) -> Result<Listing> {
     trusted(&window)?;
+    save_entry(
+        &library,
+        entry,
+        files,
+        expected,
+        local_only.unwrap_or(false),
+        import,
+    )
+}
+
+fn save_entry(
+    library: &Library,
+    mut entry: Entry,
+    files: Option<Package>,
+    expected: Option<String>,
+    local_only: bool,
+    import: Option<ImportOptions>,
+) -> Result<Listing> {
     let id = entry.item.id.clone();
     let allow_duplicate = import
         .as_ref()
@@ -553,8 +665,11 @@ pub async fn save_record(
             return Err("原图格式或大小不支持".into());
         }
     }
-    entry.version_key = match files {
-        Some(pack) => Some(library.stage(&pack)?),
+    let package = files
+        .map(|pack| Library::checked_bytes(&pack))
+        .transpose()?;
+    entry.version_key = match &package {
+        Some(bytes) => Some(hash(bytes)),
         None => old.as_ref().and_then(|r| r.entry.version_key.clone()),
     };
     if let Some(old) = old.as_ref() {
@@ -565,10 +680,15 @@ pub async fn save_record(
         unchanged.item.favorite = entry.item.favorite;
         unchanged.trashed = entry.trashed;
         entry.item.last_edited = if entry != unchanged {
-            Utc::now().to_rfc3339()
+            crate::catalog::utc_now()
         } else {
             old.entry.item.last_edited.clone()
         };
+        if entry.cover == old.entry.cover {
+            if let Some(cover) = &mut entry.cover {
+                normalize_image_label(cover).ok_or("封面格式或大小不支持")?;
+            }
+        }
     } else if !allow_duplicate {
         let repeated = library.with_db(|db| {
             db.query_row(
@@ -584,11 +704,18 @@ pub async fn save_record(
             return Err("duplicate-asset".into());
         }
     }
+    let _writes = if let (Some(bytes), Some(key)) = (package, &entry.version_key) {
+        let writes = library.pack_write()?;
+        library.stage_bytes(key, &bytes, Some(&mut library.lock_store()?.new_packs))?;
+        Some(writes)
+    } else {
+        None
+    };
     crate::sync::save_local_with_image(
-        &library,
+        library,
         entry,
         expected.as_deref(),
-        local_only.unwrap_or(false),
+        local_only,
         original.as_deref(),
     )?;
     library
@@ -619,6 +746,14 @@ pub async fn preview_draft(
     files: Package,
 ) -> Result<PreviewTicket> {
     trusted(&window)?;
+    preview_files(&library, &studio, files).await
+}
+
+pub(crate) async fn preview_files(
+    library: &Library,
+    studio: &Studio,
+    files: Package,
+) -> Result<PreviewTicket> {
     let bytes = Library::checked_bytes(&files)?;
     let mut stage = tempfile::NamedTempFile::new_in(&library.root).map_err(|_| STORAGE)?;
     stage.write_all(&bytes).map_err(|_| STORAGE)?;
@@ -654,11 +789,35 @@ fn is_draft(key: &str) -> bool {
     key == "draft" || draft_slot(key)
 }
 
+// A separate counter lets typing advance the same revision as a full save
+// without reading or rewriting the artwork. Both updates share one transaction.
+fn advance_draft_revision(tx: &rusqlite::Transaction<'_>, key: &str, revision: i64) -> Result<()> {
+    let counter = format!("revision:{key}");
+    let current: i64 = tx
+        .query_row(
+            "SELECT CAST(value AS INTEGER) FROM settings WHERE key=?1",
+            [&counter],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|_| STORAGE)?
+        .unwrap_or_default();
+    if current.checked_add(1) != Some(revision) {
+        return Err("草稿已更新，请重新打开后再操作".into());
+    }
+    tx.execute(
+        "INSERT OR REPLACE INTO settings VALUES (?1,?2)",
+        params![counter, revision],
+    )
+    .map_err(|_| STORAGE)?;
+    Ok(())
+}
+
 fn store_draft(library: &Library, key: &str, value: &str) -> Result<()> {
     if value.len() > DRAFT_LIMIT {
         return Err("草稿超过 64 MB，原稿已保留".into());
     }
-    if !value.is_empty() {
+    let revision = if !value.is_empty() {
         let draft: serde_json::Value = serde_json::from_str(value).map_err(|_| "草稿格式无效")?;
         if !draft["versions"].as_array().is_some_and(|versions| {
             versions
@@ -667,17 +826,32 @@ fn store_draft(library: &Library, key: &str, value: &str) -> Result<()> {
         }) {
             return Err("草稿格式无效".into());
         }
-    }
+        Some(draft["revision"].as_i64().ok_or("草稿修订号无效")?)
+    } else {
+        None
+    };
     let mut store = library.lock_store()?;
     let tx = store.db.transaction().map_err(|_| STORAGE)?;
+    if let Some(revision) = revision {
+        advance_draft_revision(&tx, key, revision)?;
+    } else {
+        tx.execute(
+            "DELETE FROM settings WHERE key=?1",
+            [format!("revision:{key}")],
+        )
+        .map_err(|_| STORAGE)?;
+    }
     tx.execute(
         "DELETE FROM settings WHERE key=?1",
         [format!("brief:{key}")],
     )
     .map_err(|_| STORAGE)?;
     if value.is_empty() {
-        tx.execute("DELETE FROM settings WHERE key=?1", [key])
-            .map_err(|_| STORAGE)?;
+        tx.execute(
+            "DELETE FROM settings WHERE key IN (?1, ?2)",
+            params![key, format!("continuity:{key}")],
+        )
+        .map_err(|_| STORAGE)?;
     } else {
         tx.execute(
             "INSERT OR REPLACE INTO settings VALUES (?1,?2)",
@@ -694,20 +868,23 @@ pub async fn save_draft_brief(
     library: State<'_, Library>,
     key: String,
     brief: String,
+    revision: i64,
 ) -> Result<()> {
     trusted(&window)?;
     if !is_draft(&key) || brief.len() > SETTING_LIMIT {
         return Err("草稿输入无效".into());
     }
-    let store = library.lock_store()?;
-    let written = store.db.execute(
+    let mut store = library.lock_store()?;
+    let tx = store.db.transaction().map_err(|_| STORAGE)?;
+    advance_draft_revision(&tx, &key, revision)?;
+    let written = tx.execute(
         "INSERT OR REPLACE INTO settings SELECT ?1,?2 WHERE EXISTS (SELECT 1 FROM settings WHERE key=?3)",
         params![format!("brief:{key}"), brief, key],
     ).map_err(|_| STORAGE)?;
     if written == 0 {
         return Err("草稿已不存在".into());
     }
-    Ok(())
+    tx.commit().map_err(|_| STORAGE.into())
 }
 
 #[tauri::command]
@@ -733,23 +910,44 @@ pub async fn read_setting(
     key: String,
 ) -> Result<Option<String>> {
     trusted(&window)?;
+    read_client_setting(&library, &key)
+}
+
+fn read_client_setting(library: &Library, key: &str) -> Result<Option<String>> {
     if key == "deck" {
         let store = library.lock_store()?;
+        // json_each returns bare text for string elements. Reject a broken slot
+        // before any nested json_extract can abort the whole directory query.
         let mut query = store.db.prepare(
             "SELECT key, CASE WHEN json_valid(value) THEN
+                CASE WHEN json_type(value,'$.versions') = 'array'
+                    AND coalesce(json_type(value,'$.linkReferences'),'array') = 'array'
+                    AND NOT EXISTS (SELECT 1 FROM json_each(settings.value,'$.versions') v WHERE v.type <> 'object')
+                    AND NOT EXISTS (SELECT 1 FROM json_each(settings.value,'$.linkReferences') link WHERE link.type <> 'object')
+                THEN
                 json_object(
                     'name', coalesce(json_extract(value,'$.name'),''),
-                    'label', coalesce(json_extract(value,'$.reference.label'),substr(json_extract(value,'$.turns[0].brief'),1,30),''),
+                    'label', coalesce(json_extract(value,'$.reference.label'),json_extract(value,'$.linkReferences[0].reference.label'),substr(json_extract(value,'$.turns[0].brief'),1,30),''),
                     'modified', coalesce(json_extract(value,'$.modified'),0),
-                    'version', coalesce(json_extract(value,'$.versions[#-1].number'),json_array_length(value,'$.versions')),
-                    'frames', coalesce(json_array_length(value,'$.reference.frames'),0),
-                    'source', json_type(value,'$.reference.source') = 'text',
+                    'version', coalesce((
+                        SELECT json_extract(v.value,'$.number') FROM json_each(settings.value,'$.versions') v
+                        WHERE json_extract(v.value,'$.id')=json_extract(settings.value,'$.selectedVersionId')
+                    ),json_extract(value,'$.versions[#-1].number'),json_array_length(value,'$.versions')),
+                    'frames', coalesce(json_array_length(value,'$.reference.frames'),0) + coalesce((
+                        SELECT sum(json_array_length(link.value,'$.reference.frames')) FROM json_each(settings.value,'$.linkReferences') link
+                    ),0),
+                    'source', json_type(value,'$.reference.source') = 'text' OR EXISTS (
+                        SELECT 1 FROM json_each(settings.value,'$.linkReferences') link WHERE json_type(link.value,'$.reference.source') = 'text'
+                    ),
                     'gallery', json_extract(value,'$.gallery.id'),
                     'variant', json_extract(value,'$.gallery.variant'),
                     'empty', json_array_length(value,'$.versions') = 0
                         AND coalesce(json_array_length(value,'$.turns'),0) = 0
                         AND coalesce(json_type(value,'$.reference'),'null') = 'null'
-                ) END
+                        AND coalesce(json_type(value,'$.unassignedReference'),'null') = 'null'
+                        AND NOT EXISTS (SELECT 1 FROM json_each(settings.value,'$.linkReferences') link
+                            WHERE json_array_length(link.value,'$.reference.frames') > 0)
+                ) END END
              FROM settings WHERE (key='draft' OR key GLOB 'draft:*') AND value<>'' ORDER BY rowid DESC",
         ).map_err(|_| STORAGE)?;
         let mut entries = Vec::new();
@@ -763,18 +961,19 @@ pub async fn read_setting(
         }
         return Ok(Some(serde_json::json!({ "entries": entries }).to_string()));
     }
-    if !client_setting(&key) {
+    if !client_setting(key) {
         return Err("设置无效".into());
     }
-    if is_draft(&key) {
+    if is_draft(key) {
         let store = library.lock_store()?;
         return store.db.query_row(
-            "SELECT CASE WHEN b.value IS NULL THEN d.value ELSE json_set(d.value, '$.brief', b.value) END
-             FROM settings d LEFT JOIN settings b ON b.key=?2 WHERE d.key=?1",
-            params![key, format!("brief:{key}")], |r| r.get(0),
+            "SELECT CASE WHEN b.value IS NULL THEN d.value ELSE json_set(d.value, '$.brief', b.value,
+                '$.revision', coalesce(CAST(r.value AS INTEGER),0)) END
+             FROM settings d LEFT JOIN settings b ON b.key=?2 LEFT JOIN settings r ON r.key=?3 WHERE d.key=?1",
+            params![key, format!("brief:{key}"), format!("revision:{key}")], |r| r.get(0),
         ).optional().map_err(|_| STORAGE.into());
     }
-    library.setting(&key)
+    library.setting(key)
 }
 
 #[tauri::command]

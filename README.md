@@ -3,11 +3,11 @@
 
 <p align="center"><img src="media/cover.png" width="100%" alt="Velora"></p>
 
-<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.4.1/Velora-0.4.1-Windows-x64-setup.exe"><img src="media/windows-en.svg" width="264" alt="Windows download 0.4.1"></a></p>
+<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.5.0/Velora-0.5.0-Windows-x64-setup.exe"><img src="media/windows-en.svg" width="264" alt="Windows download 0.5.0"></a></p>
 
 <p align="center"><sub>A local-first design studio for Windows. Collect UI references, try interactions offline, and refine your work with Agent.</sub></p>
 
-<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.4.1">Release notes</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">All releases</a></sub></p>
+<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.5.0">Release notes</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">All releases</a></sub></p>
 
 <p align="center"><a href="#gallery"><picture><source media="(prefers-color-scheme: dark)" srcset="media/en-tab0-gold.svg"><img src="media/en-tab0.svg" width="31%" alt="Gallery"></picture></a> <a href="#sync"><picture><source media="(prefers-color-scheme: dark)" srcset="media/en-tab1-gold.svg"><img src="media/en-tab1.svg" width="31%" alt="Cloud sync"></picture></a> <a href="#agent"><picture><source media="(prefers-color-scheme: dark)" srcset="media/en-tab2-gold.svg"><img src="media/en-tab2.svg" width="31%" alt="Agent"></picture></a></p>
 
@@ -41,13 +41,13 @@
 <details open>
 <summary><strong>Ⅲ　Refine with Agent</strong></summary>
 
-<p>Choose a reference from your gallery and mark the details you want to change on the canvas. Agent can apply several notes in one revision.</p>
+<p>Start with a prompt, a gallery reference or a self-contained HTML file. Edit text directly on the canvas or mark several changes for Agent.</p>
 
 <blockquote>Keep the shape of the petals. Deepen the red a little. Once the flower opens fully, trace the outer petals with a fine gold line.</blockquote>
 
 <p align="center"><img src="media/agent.png" width="100%" alt="A tulip in pencil, watercolor and gold leaf"></p>
 
-<p>Review earlier drafts. Even if you are on version five, you can save version two to the gallery without changing the current draft. Select part of a draft, try it on its own and save it as a reusable component.</p>
+<p>Resend an earlier request to explore a new branch. Compare the results and choose which version to keep working on. Save a selection as a reusable component, or export a supported piece as a single HTML file with an optional author credit.</p>
 
 </details>
 
@@ -61,7 +61,7 @@
 
 <p><strong>Windows 10 / 11 x64</strong><br>The app requires the Microsoft Edge WebView2 Runtime.</p>
 
-<p><a href="https://github.com/glyahh/Velora/releases/download/v0.4.1/Velora-0.4.1-Windows-x64-setup.exe">Download installer</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.4.1/Velora-0.4.1-Windows-x64-setup.exe.sha256">Download checksum</a></p>
+<p><a href="https://github.com/glyahh/Velora/releases/download/v0.5.0/Velora-0.5.0-Windows-x64-setup.exe">Download installer</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.5.0/Velora-0.5.0-Windows-x64-setup.exe.sha256">Download checksum</a></p>
 
 <p><strong>First installation</strong> Run the installer and choose where to install the app.</p>
 
@@ -71,7 +71,7 @@
 
 <p><strong>Verify the download</strong> Save both files in one folder, open PowerShell there and run the following commands. A result of <code>True</code> means the checksums match. If you get <code>False</code>, download both files again and retry.</p>
 
-<pre><code>$file = 'Velora-0.4.1-Windows-x64-setup.exe'
+<pre><code>$file = 'Velora-0.5.0-Windows-x64-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected</code></pre>
 
@@ -94,13 +94,18 @@ $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')
 <pre><code>pnpm install --frozen-lockfile
 pnpm tauri dev</code></pre>
 
-<p>To build the Windows installer, stop the development server and run the following command.</p>
+<p>To build a checked Windows installer, use PowerShell in a clean checkout with Microsoft Edge installed.</p>
 
-<pre><code>pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis -- --locked</code></pre>
+<pre><code>$run = ".build/windows-$([guid]::NewGuid().ToString('N'))"
+pnpm build --outDir "$run/frontend"
+$env:VELORA_SMOKE_TOOLS = "$run/smoke-tools"
+npm install --prefix $env:VELORA_SMOKE_TOOLS --ignore-scripts --no-audit --no-fund @playwright/test@1.57.0
+node .github/velora-smoke.mjs "$run/frontend" "$run/edge-receipt.json"
+node .github/velora-windows.mjs package "$run/edge-receipt.json" "$run/windows"</code></pre>
 
-<p>The installer is saved in <code>src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis</code>.</p>
+<p>The installer is saved in <code>$run/windows/target/x86_64-pc-windows-msvc/release/bundle/nsis</code>. The package receipt records the checked frontend and the executable and installer hashes.</p>
 
-<p>Public builds draw the background in code. The three optional local images are excluded. Build from a clean checkout before distributing an installer.</p>
+<p>Public builds draw the background in code and exclude private images and audio. Some listening samples in the preference test require local media. Build from a fresh public checkout before distributing an installer.</p>
 
 </details>
 
@@ -119,7 +124,7 @@ pnpm tauri dev</code></pre>
 
 <p>When you connect or switch destinations, review uploads, downloads and conflicts before confirming the sync.</p>
 
-<p>Agent sends your current code, instructions, annotations and references to the tool you select. Check what you share before using a remote model. You can adjust hue, saturation and brightness locally.</p>
+<p>Review the recipient and materials in the send preview, then confirm. Depending on your choices, the tool can receive code, instructions, annotations, references, preferences and screenshots. Check your provider’s charges. You can adjust hue, saturation and brightness locally.</p>
 
 </details>
 

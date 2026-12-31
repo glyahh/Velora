@@ -1,59 +1,67 @@
 import { invoke, isTauri } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { reportFailure } from "@/components/studio/StudioNotice";
-import type { Activity, LiveTurn } from "./AgentConversation";
+import type { LiveTurn, ProgressStep } from "./AgentConversation";
 import type { NativePhase } from "./nativeAgent";
 
 type GenerationEvent = {
   id: string;
-  stage: "read.started" | "work.started" | "turn.started" | "item.started" | "item.completed" | "turn.completed" | "output.started" | "answer.preview";
+  stage: "work.started" | "turn.started" | "design.direction" | "output.started" | "answer.preview"
+    | "draft.started" | "draft.style" | "draft.layout" | "draft.interaction" | "draft.content";
   answer?: string;
-  item?: { id: string; kind: Activity["kind"]; failed?: boolean } | null;
+  direction?: string;
 };
 
+function advance(run: LiveTurn, step: ProgressStep): LiveTurn {
+  return run.steps.includes(step) ? run : { ...run, steps: [...run.steps, step] };
+}
+
 function receiveProgress(run: LiveTurn, event: GenerationEvent): LiveTurn {
-  if (event.id !== run.id || run.phase === "pack" || run.stopping || run.nativePhase === "checking") return run;
+  const current = run.steps.at(-1);
+  if (event.id !== run.id || run.stopping || current === "check" || current === "refine" || current === "recheck") return run;
+  const draftStarted = run.steps.includes("draft");
   switch (event.stage) {
+    case "draft.started":
+      return draftStarted ? run : { ...advance(run, "draft"), draftReceivedAt: performance.now() };
+    case "draft.style":
+      if (run.steps.includes("layout") || run.steps.includes("style")) return run;
+      return { ...advance(advance(run, "draft"), "style"), draftReceivedAt: performance.now() };
+    case "draft.layout":
+      if (run.steps.includes("layout")) return run;
+      return { ...advance(advance(run, "draft"), "layout"), draftReceivedAt: performance.now() };
+    case "draft.interaction":
+      if (run.steps.includes("interaction")) return run;
+      return { ...advance(advance(advance(run, "draft"), "layout"), "interaction"), draftReceivedAt: performance.now() };
+    case "draft.content":
+      return draftStarted ? { ...run, draftReceivedAt: performance.now() } : run;
+    case "design.direction":
+      if (!event.direction || run.direction || draftStarted || current === "output") return run;
+      return { ...advance(advance(run, "work"), "direction"), direction: event.direction };
     case "output.started":
-      return run.receiving ? run : { ...run, phase: "work", receiving: true };
+      return draftStarted ? run : advance(run, "output");
     case "answer.preview":
-      if (!event.answer || event.answer === run.answer) return run;
-      return { ...run, phase: "work", receiving: true, answer: event.answer };
-    case "read.started":
-      return run;
+      if (draftStarted || !event.answer || event.answer === run.answer) return run;
+      return { ...advance(run, "output"), answer: event.answer };
     case "work.started":
     case "turn.started":
-      return run.phase === "work" ? run : { ...run, phase: "work" };
-    case "turn.completed":
-      return { ...run, phase: "pack" };
-    case "item.started":
-    case "item.completed": {
-      const item = event.item;
-      if (!item) return run;
-      const previous = run.activity.find((step) => step.id === item.id);
-      const state = item.failed ? "failed" : event.stage === "item.completed" ? "completed" : "started";
-      if (previous && (previous.state !== "started" || previous.state === state)) return run;
-      const step: Activity = { id: item.id, kind: item.kind, state };
-      const activity = previous
-        ? run.activity.map((entry) => entry.id === step.id ? step : entry)
-        : [...run.activity, step];
-      return { ...run, activity, phase: "work" };
-    }
+      return draftStarted || current === "output" || current === "direction" ? run : advance(run, "work");
+    default:
+      return run;
   }
 }
 
-type Job = { turn: LiveTurn; controller: AbortController; timeout?: number };
+type Job = { turn: LiveTurn; controller: AbortController; modelStarted: boolean; timeout?: number };
 
 export function useGeneration() {
   const active = useRef<Job | undefined>(undefined);
   const [live, setLive] = useState<LiveTurn>();
 
-  function update(job: Job, turn: LiveTurn) {
+  const update = useCallback((job: Job, turn: LiveTurn) => {
     if (active.current !== job || job.turn === turn) return;
     job.turn = turn;
     setLive(turn);
-  }
+  }, []);
 
   useEffect(() => {
     let listening = true;
@@ -69,37 +77,47 @@ export function useGeneration() {
       active.current = undefined;
       clearTimeout(job.timeout);
       job.controller.abort();
-      void invoke("cancel_generation", { id: job.turn.id }).catch(() => undefined);
+      if (job.modelStarted) void invoke("cancel_generation", { id: job.turn.id }).catch(() => undefined);
     };
-  }, []);
+  }, [update]);
 
-  function stop() {
+  const stop = useCallback(() => {
     const job = active.current;
     if (!job || job.turn.stopping) return;
     update(job, { ...job.turn, stopping: true, answer: undefined });
     job.controller.abort();
-    void invoke("cancel_generation", { id: job.turn.id }).catch(error => {
+    if (job.modelStarted) void invoke("cancel_generation", { id: job.turn.id }).catch(error => {
       if (active.current === job) reportFailure("操作失败", error);
     });
-  }
+  }, [update]);
 
-  function begin(id: string, native: boolean) {
+  const stopReferenceRead = useCallback(() => {
+    const job = active.current;
+    if (job && !job.modelStarted && job.turn.steps.at(-1) === "reference") stop();
+  }, [stop]);
+
+  function begin(id: string, native: boolean, steps: readonly ProgressStep[]) {
     if (active.current) return;
-    const job: Job = { turn: { id, activity: [], phase: "read" }, controller: new AbortController() };
+    const job: Job = { turn: { id, steps }, controller: new AbortController(), modelStarted: false };
     active.current = job;
     setLive(job.turn);
     if (native) {
       job.timeout = window.setTimeout(() => {
         job.controller.abort(new Error("本轮已超时，原稿已保留"));
-        void invoke("cancel_generation", { id }).catch(error => reportFailure("操作失败", error));
+        if (job.modelStarted) void invoke("cancel_generation", { id }).catch(error => reportFailure("操作失败", error));
       }, 300000);
     }
     return {
       signal: job.controller.signal,
       current: () => active.current === job ? job.turn : undefined,
-      onPhase(nativePhase: NativePhase) {
+      startModel() { job.modelStarted = true; },
+      progress(step: ProgressStep) {
+        if (!job.controller.signal.aborted) update(job, advance(job.turn, step));
+      },
+      onPhase(phase: NativePhase) {
         if (job.turn.stopping) return;
-        update(job, { ...job.turn, phase: "work", nativePhase, answer: undefined, receiving: false });
+        const step = phase === "repairing" ? "refine" : job.turn.steps.includes("refine") ? "recheck" : "check";
+        update(job, { ...advance(job.turn, step), answer: undefined });
       },
       finish() {
         if (active.current !== job) return;
@@ -109,5 +127,5 @@ export function useGeneration() {
       },
     };
   }
-  return { live, begin, stop };
+  return { live, begin, stop, stopReferenceRead };
 }

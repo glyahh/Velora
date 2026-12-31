@@ -57,7 +57,8 @@ export function useNavigation(blocked: boolean) {
       } else cancelOpen();
     }
     function key(event: KeyboardEvent) {
-      if (peeking && event.key === "Escape") {
+      if (peeking && event.key === "Escape" && !event.isComposing && !event.defaultPrevented) {
+        event.preventDefault();
         close();
         document.querySelector<HTMLButtonElement>('[aria-controls="library-navigation"]')?.focus();
       }
@@ -73,7 +74,7 @@ export function useNavigation(blocked: boolean) {
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("blur", close);
-    window.addEventListener("keydown", key);
+    document.addEventListener("keydown", key);
     window.addEventListener("focusout", focusOut);
     document.documentElement.addEventListener("pointerleave", leave);
     return () => {
@@ -81,7 +82,7 @@ export function useNavigation(blocked: boolean) {
       cancelClose();
       window.removeEventListener("pointermove", move);
       window.removeEventListener("blur", close);
-      window.removeEventListener("keydown", key);
+      document.removeEventListener("keydown", key);
       window.removeEventListener("focusout", focusOut);
       document.documentElement.removeEventListener("pointerleave", leave);
     };

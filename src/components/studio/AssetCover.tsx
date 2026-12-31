@@ -1,7 +1,7 @@
 import { reportFailure } from "./StudioNotice";
 import { itemCover } from "@/features/gallery/catalog";
 import { motion, useReducedMotion } from "motion/react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { AssetSpecimenCover } from "@/components/studio/AssetSpecimenCover";
 import type { CatalogItem } from "@/features/gallery/catalog";
 import { loadCover } from "@/features/gallery/preview";
@@ -13,6 +13,8 @@ interface AssetCoverProps {
   index: number;
   large?: boolean;
   canLoad: boolean;
+  onPresented?: () => void;
+  onFade?: (fade: Animation) => void;
 }
 
 // One observer for all grid slots. The scroll container clips intersections
@@ -51,10 +53,11 @@ function pump() {
   }
 }
 
-function LoadedCover({ item, displayName, index, large = false, canLoad }: AssetCoverProps) {
+function LoadedCover({ item, displayName, index, large = false, canLoad, onPresented, onFade }: AssetCoverProps) {
   const reduced = useReducedMotion();
   const versionKey = item.hasCover ? item.revision : canLoad && !item.cover ? item.versionKey : null;
-  const [cover, setCover] = useState<{ versionKey: string; url: string } | null>(null);
+  const [cover, setCover] = useState<{ id: string; versionKey: string; hasCover?: boolean; url: string | null } | null>(null);
+  const [shown, setShown] = useState<{ url: string; label: string }>();
 
   useEffect(() => {
     if (!versionKey) return;
@@ -62,9 +65,12 @@ function LoadedCover({ item, displayName, index, large = false, canLoad }: Asset
     const read = () => {
       reading++;
       const request = item.hasCover ? itemCover(item, large) : loadCover(item.id, versionKey);
-      void request.then(url => {
-        if (active && url) setCover({ versionKey, url });
-      }).catch(error => { if (active) reportFailure("读取失败", error); }).finally(() => {
+      void request.catch(error => {
+        if (active) reportFailure("读取失败", error);
+        return null;
+      }).then(url => {
+        if (active) setCover({ id: item.id, versionKey, hasCover: item.hasCover, url });
+      }).finally(() => {
         reading--;
         pump();
       });
@@ -77,13 +83,40 @@ function LoadedCover({ item, displayName, index, large = false, canLoad }: Asset
     };
   }, [item.id, large, versionKey, item.hasCover]);
 
+  const resolved = cover?.id === item.id && cover.versionKey === versionKey && cover.hasCover === item.hasCover;
+  const url = item.cover ?? (resolved ? cover.url : null);
+  const retaining = large && shown && (url ? url !== shown.url : versionKey && !resolved);
+  useLayoutEffect(() => {
+    if (!retaining) onPresented?.();
+  }, [retaining, onPresented]);
+  if (large && (url || retaining)) {
+    const incoming = url && url !== shown?.url ? { url, label: displayName } : null;
+    return (
+      <div className="asset-real-cover is-large" aria-busy={!url || !!incoming}>
+        {[shown, incoming].map(image => image && (
+          <img key={image.url} src={image.url} draggable={false}
+            alt={image.url === url ? displayName : image.label}
+            onLoad={async event => {
+              const node = event.currentTarget;
+              if (shown && !reduced) {
+                const fade = node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
+                onFade?.(fade);
+                await fade.finished.catch(() => {});
+              }
+              if (node.isConnected) setShown(image);
+            }}
+          />
+        ))}
+      </div>
+    );
+  }
   if (item.cover)
     return (
       <div className={cn("asset-real-cover", large && "is-large")}>
         <img src={item.cover} alt={displayName} draggable={false} />
       </div>
     );
-  if (cover && cover.versionKey === versionKey) {
+  if (resolved && cover.url) {
     return (
       <div className={cn("asset-real-cover", large && "is-large")}>
         <motion.img

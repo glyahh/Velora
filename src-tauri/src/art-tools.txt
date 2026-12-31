@@ -1,0 +1,6 @@
+离线工具 VArt（交付器自动内联，零外链，合适再用，不合适跳过，无需手写备用实现）：
+- VArt.fit(单行标题元素, 最小px, 最大px) 按容器宽度自动拟合字号。
+- VArt.relief(canvas, (x,y)=>高度0到1, '#rrggbb', 光向弧度, 光泽0到1) 按归一化坐标生成侧光浮雕，负高度透明，调光复用原高度函数。
+- const s=VArt.spring(初值, 频率Hz, 阻尼比); 每帧 s.step(目标, dt秒) 返回位置（可读写 s.x, s.v）。
+- VArt.tone(已激活AudioContext, Hz, 音量0到1, 余音秒) 合成离线泛音。
+有离散主控件时可在可见主控件标 data-v-check="click/input/drag 真实结果元素id show/hide/change/move"（占位区域可标 data-empty="true"；拖动支持 data-v-drag、data-v-track、data-v-threshold；撤销标 data-v-undo；语音或真实手势标 data-v-manual）。静态或纯画布互动作品无需硬塞控件。

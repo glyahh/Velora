@@ -24,12 +24,15 @@ Var VeloraMenu
   ${EndIf}
 !macroend
 
-; The interactive finish page creates the desktop link after POSTINSTALL.
-Function .onGUIEnd
-  ${If} $VeloraTarget != ""
+; Tauri loads hooks before shell.nsh. Expand the shortcut helpers only
+; after the stock finish-page callback has been defined.
+!macro NSIS_HOOK_PREFINISHPAGE
+  !define /redef MUI_FINISHPAGE_SHOWREADME_FUNCTION VeloraDesktopShortcut
+  Function VeloraDesktopShortcut
+    Call CreateOrUpdateDesktopShortcut
     !insertmacro VeloraRename "$DESKTOP"
-  ${EndIf}
-FunctionEnd
+  FunctionEnd
+!macroend
 
 !macro VeloraGuard folder
   ${If} ${FileExists} "${folder}\Personal Design Studio.lnk"
@@ -38,7 +41,7 @@ FunctionEnd
     ${If} $0 != 1
       ; Prevent stock shortcut creation from overwriting a foreign link.
       StrCpy $NoShortcutMode 1
-      StrCpy $WixMode 0
+      StrCpy $WixUninstallKey ""
     ${EndIf}
   ${EndIf}
 !macroend

@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 58" aria-hidden="true">
+<defs>
+  <linearGradient id="platinum" x1="0" x2="1" y1=".15" y2=".75"><stop stop-color="#fffef9"/><stop offset=".25" stop-color="#e9d6c7"/><stop offset=".51" stop-color="#b6877d"/><stop offset=".65" stop-color="#755b63"/><stop offset=".84" stop-color="#f2b6a3"/><stop offset="1" stop-color="#ffedce"/></linearGradient>
+  <linearGradient id="ice" x1="0" x2=".68" y1=".85" y2=".15"><stop stop-color="#fff3e0"/><stop offset=".32" stop-color="#c4d2ed"/><stop offset=".66" stop-color="#aab1ca"/><stop offset="1" stop-color="#fffffb"/></linearGradient>
+  <linearGradient id="edge" x1="0" x2="0.9" y1="0" y2="1"><stop stop-color="#fff"/><stop offset=".4" stop-color="#9babbf"/><stop offset="1" stop-color="#45526c"/></linearGradient>
+</defs>
+<path d="M1 10Q15 6 21 16L36 42 26 54Z" fill="url(#platinum)"/>
+<path d="M4 10L27 48 30 45 16 21Z" fill="url(#edge)"/>
+<path d="M24 50 46 11Q51 3 63 4L36 50Q30 59 24 50Z" fill="url(#ice)"/>
+<path d="M25 52 59 5 36 50Q31 59 25 52Z" fill="url(#platinum)"/>
+<path d="M18 4Q27 2 32 10L37 18 30 29Z" fill="url(#ice)"/>
+      </svg>

@@ -282,7 +282,7 @@
   padding: clamp(40px, 4vw, 54px) 0 108px;
 }
 .studio-library .asset-grid.is-grid {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  --card-columns: 3;
   gap: 20px 22px;
 }
 .studio-library .asset-grid > li {
@@ -385,6 +385,16 @@
   height: 42px;
   border-radius: 13px;
   color: #504a43;
+}
+.library-dock:has(.library-retry) {
+  max-width: calc(100cqw - 24px);
+}
+.library-dock:has(.library-retry) button {
+  flex-shrink: 1;
+  min-width: 24px;
+}
+body:has(.studio-notice .notice-retry) .library-dock .library-retry {
+  display: none;
 }
 .library-dock button svg {
   width: 18px;
@@ -873,10 +883,10 @@
     padding-inline: 9px;
   }
 }
-.studio-library .asset-grid.is-split { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.studio-library .asset-grid.is-split { --card-columns: 2; }
 @container (max-width:840px) {
-  .studio-library .asset-grid.is-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
-  .studio-library .asset-grid.is-split { grid-template-columns: 1fr; }
+  .studio-library .asset-grid.is-grid { --card-columns: 2; }
+  .studio-library .asset-grid.is-split { --card-columns: 1; }
 }
 @container (max-width:920px) {
   .library-mast,
@@ -896,7 +906,7 @@
 }
 @container (max-width:610px) {
   .studio-library .asset-grid.is-grid {
-    grid-template-columns: 1fr;
+    --card-columns: 1;
   }
   .library-mast {
     gap: 9px;

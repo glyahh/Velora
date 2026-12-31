@@ -11,10 +11,10 @@ use std::{
     time::Instant,
 };
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use time::{OffsetDateTime, UtcDateTime};
 use tokio::sync::watch;
 
 use crate::{
@@ -25,6 +25,33 @@ use crate::{
 const CACHE_VERSION: u32 = 1;
 const MAX_CACHE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_LOG_BYTES: u64 = 64 * 1024;
+
+// Existing catalog JSON uses Z. Record timestamps, sync state and logs use
+// +00:00. Keep fractional seconds in groups of three for string comparisons.
+fn utc_text(at: UtcDateTime, suffix: &str) -> String {
+    let (hour, minute, second, nanos) = at.time().as_hms_nano();
+    let base = format!("{}T{hour:02}:{minute:02}:{second:02}", at.date());
+    match nanos {
+        0 => format!("{base}{suffix}"),
+        n if n % 1_000_000 == 0 => format!("{base}.{:03}{suffix}", n / 1_000_000),
+        n if n % 1_000 == 0 => format!("{base}.{:06}{suffix}", n / 1_000),
+        n => format!("{base}.{n:09}{suffix}"),
+    }
+}
+
+pub(crate) fn utc_now() -> String {
+    utc_text(UtcDateTime::now(), "+00:00")
+}
+
+fn serialize_synced_at<S: serde::Serializer>(
+    at: &OffsetDateTime,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    let utc = at
+        .checked_to_utc()
+        .ok_or_else(|| <S::Error as serde::ser::Error>::custom("invalid UTC date"))?;
+    serializer.serialize_str(&utc_text(utc, "Z"))
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -54,7 +81,8 @@ pub struct CatalogItem {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogSnapshot {
-    pub synced_at: DateTime<Utc>,
+    #[serde(serialize_with = "serialize_synced_at")]
+    pub synced_at: OffsetDateTime,
     pub authorized: bool,
     pub assets_repository: Option<String>,
     pub items: Vec<CatalogItemView>,
@@ -160,7 +188,11 @@ impl AuthorizedAsset {
 struct CatalogCache {
     version: u32,
     scope: CatalogScope,
-    synced_at: DateTime<Utc>,
+    #[serde(
+        deserialize_with = "time::serde::rfc3339::deserialize",
+        serialize_with = "serialize_synced_at"
+    )]
+    synced_at: OffsetDateTime,
     items: Vec<CatalogItem>,
 }
 
@@ -422,7 +454,7 @@ impl CatalogState {
         let cache = CatalogCache {
             version: CACHE_VERSION,
             scope,
-            synced_at: Utc::now(),
+            synced_at: OffsetDateTime::now_utc(),
             items,
         };
         if let Some(path) = path {
@@ -446,7 +478,7 @@ impl CatalogState {
     fn diagnose(&self, started: Instant, stage: &str, outcome: &str) {
         let entry = format!(
             "{} stage={stage} outcome={outcome} elapsedMs={}\n",
-            Utc::now().to_rfc3339(),
+            utc_now(),
             started.elapsed().as_millis()
         );
         let _ = io::stderr().write_all(entry.as_bytes());

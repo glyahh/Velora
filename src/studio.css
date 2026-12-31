@@ -1,4 +1,6 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
+@source "./";
+@source inline("absolute sr-only inset-0 pointer-events-none relative overflow-hidden");
 
 :root {
   color-scheme: light;
@@ -692,19 +694,12 @@ select:focus {
   margin: 0;
   padding: 0;
   display: grid;
+  --card-columns: 1;
+  grid-template-columns: repeat(var(--card-columns), minmax(0, 1fr));
   gap: 20px;
 }
 
-.asset-grid.is-grid {
-  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
-}
-
-.asset-grid.is-split {
-  grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-}
-
 .asset-grid.is-list {
-  grid-template-columns: 1fr;
   gap: 8px;
 }
 
@@ -756,6 +751,8 @@ select:focus {
 }
 
 .asset-card-preview-frame {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
   height: 100%;
@@ -763,8 +760,6 @@ select:focus {
 }
 
 .asset-card-preview-frame[aria-hidden="true"] {
-  position: absolute;
-  inset: 0;
   background: var(--studio-surface-subtle);
   pointer-events: none;
 }
@@ -775,6 +770,9 @@ select:focus {
   background: #11141c;
   overflow: hidden;
 }
+
+.asset-real-cover.is-large { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); }
+.asset-real-cover.is-large img { grid-area: 1 / 1; }
 
 .asset-real-cover img {
   display: block;
@@ -1340,15 +1338,24 @@ select:focus {
   color: var(--studio-accent);
 }
 
+.asset-card-preview-frame:not([data-loaded]),
+.stage-iframe-shell iframe:not([data-loaded]) { opacity: 0; }
+.stage-iframe-shell iframe[inert] { pointer-events: none; }
+
 .stage-iframe-shell {
   width: 100%;
   height: 100%;
-  display: flex;
-  justify-content: center;
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  justify-items: center;
   background: var(--studio-surface-subtle);
 }
 
+.stage-iframe-shell > * { grid-area: 1 / 1; }
+.stage-iframe-shell > .stage-message { position: relative; }
+.stage-iframe-shell > .stage-message button { background: var(--studio-bg); }
 .stage-iframe-shell iframe {
+  position: relative;
   width: 100%;
   height: 100%;
   border: 0;

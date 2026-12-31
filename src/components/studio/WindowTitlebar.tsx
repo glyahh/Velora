@@ -10,6 +10,7 @@ import {
   House,
   PanelLeft,
   RefreshCw,
+  Settings2,
   WandSparkles,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -26,6 +27,7 @@ interface WindowTitlebarProps {
   workName?: string;
   onAgent: () => void;
   onSync: () => void;
+  onSettings?: () => void;
   pending: boolean;
   syncOpen: boolean;
   syncPhase: SyncView["phase"];
@@ -45,6 +47,7 @@ export function WindowTitlebar({
   workName,
   onAgent,
   onSync,
+  onSettings,
   pending,
   syncOpen,
   syncPhase,
@@ -183,6 +186,10 @@ export function WindowTitlebar({
         </button>
         </>}
 
+        {agent && onSettings && <button type="button" className="titlebar-tool-btn" aria-haspopup="dialog"
+          aria-label="设置" title="设置" onClick={onSettings}>
+          <Settings2 size={16} aria-hidden="true" />
+        </button>}
         <div className="win-controls" role="group" aria-label="窗口控制">
           <button
             type="button"

@@ -1,16 +1,24 @@
 import { reportFailure } from "@/components/studio/StudioNotice";
 import { invoke } from "@tauri-apps/api/core";
 import {
-  ArrowLeft, Box, Check, ChevronDown, ChevronRight, Cloud, FileTerminal, Laptop, Plus,
-  RotateCw, Search, Settings2, Terminal, Trash2, X,
+  ArrowLeft, Box, Check, ChevronDown, ChevronRight, FileTerminal, Plus,
+  RotateCw, Search, Settings2, Trash2, X,
 } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import studioAgentIcon from "./studio-agent.svg?url";
+import antigravityIcon from "./tool-icons/antigravity.svg?url";
+import claudeIcon from "./tool-icons/claude.svg?url";
+import codexIcon from "./tool-icons/codex.png";
+import cursorIcon from "./tool-icons/cursor.svg?url";
+import geminiIcon from "./tool-icons/gemini.png";
+import ollamaIcon from "./tool-icons/ollama.png";
+import openaiIcon from "./tool-icons/openai.svg?url";
+import opencodeIcon from "./tool-icons/opencode.svg?url";
 import "./agent-engine.css";
 import type { NativeSettings } from "./nativeAgent";
 
 const builtins = {
-  native: { name: "Studio Agent", command: "", models: [] },
+  native: { name: "veloragent", command: "", models: [] },
   codex: { name: "Codex", command: "codex", models: ["gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-terra", "gpt-6.1-sol", "gpt-6-astra", "gpt-6-sol", "gpt-6-luna"] },
   claude: { name: "Claude Code", command: "claude", models: ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2"] },
   antigravity: { name: "Gemini · ACP", command: "agy", models: ["gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen"] },
@@ -26,8 +34,8 @@ type Effort = "minimal" | "low" | "medium" | "high" | "xhigh" | "max" | "ultra" 
 type CustomTool = { id: string; name: string; command: string; model: string; effort: boolean };
 type Tool = { id: string; name: string; command: string; models: readonly string[]; custom?: CustomTool };
 export type EngineCatalog = Record<string, { available: boolean; models?: string[]; efforts?: Record<string, string[]> }>;
-type Panel = "tools" | "models" | "effort" | "setup" | "edit" | "remove";
-type Form = { name: string; command: string; model: string; port: string; effort: boolean; secret: string; endpoint?: string; repair?: boolean; preferences?: boolean; forget?: boolean };
+type Panel = "tools" | "models" | "setup" | "edit" | "remove";
+type Form = { name: string; command: string; model: string; port: string; effort: boolean; secret: string };
 const defaultCloudModel = "gpt-6.2-sol";
 export type EngineConfig = {
   native?: NativeSettings;
@@ -43,7 +51,7 @@ export type EngineConfig = {
 };
 
 export const defaultEngine: EngineConfig = {
-  provider: "codex", codex: "", local: "", cloud: "", port: 11434,
+  provider: "native", codex: "", local: "", cloud: "", port: 11434,
   models: {}, efforts: {}, commands: {}, customTools: [],
 };
 
@@ -79,6 +87,16 @@ function isBuiltin(id: string): id is Builtin {
   return Object.hasOwn(builtins, id);
 }
 
+// null means the store has no record; undefined means its contents need repair.
+export function parseEngineSetting(value: string | null): EngineConfig | undefined {
+  if (value === null) return defaultEngine;
+  try {
+    const stored: unknown = JSON.parse(value);
+    if (stored && typeof stored === "object" && !Array.isArray(stored)) return normalizeEngine(stored);
+  } catch { /* Invalid JSON can be replaced by an explicit settings save. */ }
+  return undefined;
+}
+
 export function normalizeEngine(input: unknown): EngineConfig {
   const raw = data(input);
   const customTools: CustomTool[] = [];
@@ -101,6 +119,8 @@ export function normalizeEngine(input: unknown): EngineConfig {
   return {
     native: endpoint ? {
       endpoint, scope: clean(native.scope),
+      language: native.language === "zh" || native.language === "en" ? native.language : "auto",
+      detail: native.detail === "brief" || native.detail === "long" ? native.detail : "auto",
       useKey: native.useKey === true, repair: native.repair === true, preferences: native.preferences === true,
     } : undefined,
     provider: isBuiltin(provider) || customTools.some(tool => tool.id === provider) ? provider : defaultEngine.provider,
@@ -145,7 +165,7 @@ function availableEfforts(tool: Tool, model: string, catalog: EngineCatalog): re
   if (tool.custom?.effort) return efforts.slice(0, 4);
   if (tool.id === "codex") {
     const supported = catalog.codex?.efforts?.[model];
-    if (supported) return [...efforts, "ultra", "persistent"].filter((v): v is Effort => supported.includes(v));
+    if (supported) return (Object.keys(effortLabels) as Effort[]).filter(level => supported.includes(level));
     if (model === "gpt-6.3-astra") return [...efforts, "ultra", "persistent"];
     if (builtins.codex.models.includes(model)) return model.endsWith("-luna") ? efforts : [...efforts, "ultra"];
     if (!model || ["gpt-5.4", "gpt-5.4-mini", "gpt-5.3-codex"].includes(model)) return efforts.slice(0, 4);
@@ -179,41 +199,219 @@ export function engineChoice(config: EngineConfig, catalog: EngineCatalog): { la
   };
 }
 
+const toolIcons: Record<Builtin, string> = {
+  native: studioAgentIcon,
+  codex: codexIcon,
+  claude: claudeIcon,
+  antigravity: antigravityIcon,
+  gemini: geminiIcon,
+  opencode: opencodeIcon,
+  cursor: cursorIcon,
+  local: ollamaIcon,
+  cloud: openaiIcon,
+};
+
 function ToolIcon({ id }: { id: string }) {
-  if (id === "claude") {
-    return <svg viewBox="0 0 24 24" fill="#e68b67" aria-hidden="true">
-      {Array.from({ length: 12 }, (_, i) =>
-        <path key={i} transform={`rotate(${i * 30} 12 12)`} d={`M10.5 12L10.5 ${i % 3 === 1 ? 2 : 0} 13.3 1.2 12.9 12Z`}/>)}
-    </svg>;
-  }
-  if (id === "codex") {
-    return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth="1.9" aria-hidden="true">
-      <path d="M6.2 20a5.9 5.9 0 0 1-2.7-11A8 8 0 0 1 18.9 8a6.3 6.3 0 0 1-2 12Z"/>
-      <path d="m7 10 3 2.6-3 2.6m5.6 0h4"/>
-    </svg>;
-  }
-  if (id === "gemini" || id === "antigravity") {
-    return <svg viewBox="0 0 24 24" fill="#9db9ef" aria-hidden="true"><path d="M12 0Q13 11 24 12Q13 13 12 24Q11 13 0 12Q11 11 12 0"/></svg>;
-  }
-  if (id === "native") return <img className="studio-agent-icon" src={studioAgentIcon} alt="" />;
-  const icon = { cursor: Box, local: Laptop, opencode: Terminal, cloud: Cloud };
-  const Icon = Object.hasOwn(icon, id) ? icon[id as keyof typeof icon] : FileTerminal;
-  return <Icon aria-hidden="true"/>;
+  return isBuiltin(id) ? <img className="engine-tool-icon" src={toolIcons[id]} alt="" />
+    : <FileTerminal aria-hidden="true"/>;
 }
 
-function Bars({ effort, levels }: { effort?: Effort; levels: readonly Effort[] }) {
-  return <span className="engine-levels" aria-hidden="true">
-    {levels.map((value, index) => (
-      <i key={value} style={{ height: 4 + 10 * index / Math.max(1, levels.length - 1), opacity: effort && index <= levels.indexOf(effort) ? 1 : .24 }}/>
-    ))}
+function EffortIndicator({ effort, levels }: { effort?: Effort; levels: readonly Effort[] }) {
+  const rank = effort ? levels.indexOf(effort) + 1 : 0;
+  const step = 360 / levels.length;
+  const gap = levels.length === 1 ? 0 : Math.min(13, step * .24);
+  const segments = levels.map((_, index) => {
+    const start = index * step;
+    const end = (index + 1) * step;
+    const color = index < rank ? "var(--engine-strength-lit)" : "var(--engine-strength-dim)";
+    return `${color} ${start}deg ${end - gap}deg, transparent ${end - gap}deg ${end}deg`;
+  });
+  return <span className="engine-strength" aria-hidden="true">
+    <i className="engine-strength-ring" style={{ backgroundImage: `conic-gradient(from ${gap / 2}deg, ${segments.join(", ")})` }}/>
   </span>;
 }
 
-export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
+// Only the fill moves. The native range and the white knob stay outside the particle layer.
+function EffortFlow() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current!;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    const fill = canvas.parentElement!.parentElement!, span = fill.parentElement!;
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const light = ctx.createLinearGradient(-56, 0, 56, 0);
+    for (let i = 0; i <= 20; i++) light.addColorStop(i / 20, `rgba(255,249,240,${.06 * (1 - Math.cos(Math.PI * i / 10))})`);
+    let frame = 0, previous = 0, clock = 0, center = -56;
+    let width = 0, distance = 0;
+    const draw = (now: number) => {
+      const dt = previous ? Math.min(50, now - previous) / 1000 : 0;
+      previous = now;
+      const fraction = distance / width, power = fraction ** 2, x = distance + 16;
+      clock += dt * (.28 + 1.7 * power);
+      center += dt * (90 + 90 * fraction);
+      if (center > x + 146 + 90 * fraction) center = -56;
+      ctx.clearRect(0, 0, width + 32, 32);
+      ctx.fillStyle = "#fff4ce";
+      for (let a = 2; a < x; a += 4) {
+        const d = x - a, w = Math.exp(-d / 68), wave = Math.cos(d * .095 + clock * 2 * Math.PI);
+        ctx.globalAlpha = .09 + w * (.2 + .11 * wave);
+        for (let b = 2; b < 32; b += 4) ctx.fillRect(a + w * wave * 2, b + w * (b - 16) * .13, 1.35, 1.35);
+      }
+      ctx.globalAlpha = 1;
+      ctx.translate(center, 0);
+      ctx.fillStyle = light;
+      ctx.fillRect(-center, 0, x, 32);
+      ctx.translate(-center, 0);
+      ctx.lineCap = "round";
+      ctx.strokeStyle = "#ffdea1";
+      for (let n = 0; n < 96; n++) {
+        const seed = n * .618034 % 1, side = n % 2 ? 1 : -1, lane = n * .41421356 % 1;
+        const u = (seed + clock * (.74 + .38 * lane)) % 1;
+        const f = Math.min(1, u / .85), bend = Math.max(0, (u - .85) / .15);
+        const y = side * (1 + lane * 14) * (1 - .64 * f ** 4);
+        const angle = Math.asin(y / 14.8) + side * bend * 1.15;
+        const radius = 14.8 + bend * 2;
+        const px = (x - radius * Math.cos(angle)) * (.48 * f + .52 * f * f);
+        const py = 16 + radius * Math.sin(angle);
+        const length = (1 + power * (2 + 10 * seed) * f) * (1 - bend);
+        ctx.globalAlpha = (.13 + .56 * power) * (.24 + .76 * seed) * f * (1 - bend);
+        ctx.lineWidth = .62 + lane * .82;
+        ctx.beginPath();
+        ctx.moveTo(px - length, py + side * length * f ** 4 * .1);
+        ctx.lineTo(px, py);
+        ctx.stroke();
+      }
+      ctx.strokeStyle = "#ffeecb";
+      ctx.lineWidth = 1;
+      for (let i = 0; i < 3; i++) {
+        const phase = (clock + i * .057) % 1;
+        ctx.globalAlpha = power * phase ** 3 * .19;
+        ctx.beginPath();
+        ctx.arc(x - (1 - phase) ** 1.5 * 170, 16, 15.5 + i * 2, 2.13, 4.15);
+        ctx.stroke();
+      }
+      frame = requestAnimationFrame(draw);
+    };
+    const sync = () => {
+      if (motion.matches || document.hidden || !distance || !width) {
+        cancelAnimationFrame(frame);
+        frame = previous = 0;
+        ctx.clearRect(0, 0, width + 32, 32);
+      } else if (!frame) frame = requestAnimationFrame(draw);
+    };
+    const observer = new ResizeObserver(entries => {
+      for (const entry of entries) {
+        if (entry.target === fill) distance = entry.contentRect.width;
+        else {
+          width = entry.contentRect.width;
+          const scale = Math.min(devicePixelRatio, 2);
+          canvas.style.width = `${width + 32}px`;
+          canvas.width = Math.ceil((width + 32) * scale);
+          canvas.height = Math.ceil(32 * scale);
+          ctx.setTransform(scale, 0, 0, scale, 0, 0);
+        }
+      }
+      sync();
+    });
+    observer.observe(span);
+    observer.observe(fill);
+    motion.addEventListener("change", sync);
+    document.addEventListener("visibilitychange", sync);
+    return () => {
+      cancelAnimationFrame(frame);
+      observer.disconnect();
+      motion.removeEventListener("change", sync);
+      document.removeEventListener("visibilitychange", sync);
+    };
+  }, []);
+  return <div className="effort-flow" aria-hidden="true"><canvas ref={ref} /></div>;
+}
+
+function EffortSlider({ levels, effort, select }: {
+  levels: readonly Effort[];
+  effort?: Effort;
+  select: (level?: Effort, dismiss?: boolean) => void;
+}) {
+  const [drag, setDrag] = useState<number>();
+  const tail = useRef<SVGSVGElement>(null);
+  const last = levels.length - 1;
+  const selected = effort ? levels.indexOf(effort) : -1;
+  const position = drag ?? Math.max(0, selected);
+  const index = drag === undefined ? selected : Math.round(drag);
+  const label = index < 0 ? "默认" : effortLabels[levels[index]];
+  const fraction = last ? position / last : 0;
+  const color = index < 0 ? "#afa9a4" : `rgb(${255 - 9 * fraction} ${210 - 146 * fraction} ${167 * (1 - fraction) ** 2 + 12 * fraction})`;
+  const reduced = useRef<MediaQueryList | null>(null);
+
+  function move(input: HTMLInputElement) {
+    const next = input.valueAsNumber;
+    if (drag === undefined) return select(levels[Math.round(next)]);
+    reduced.current ??= matchMedia("(prefers-reduced-motion: reduce)");
+    if (tail.current && next !== drag && !reduced.current.matches) {
+      const stretch = Math.sign(next - drag) * Math.min(1, Math.abs(next - drag) / last * 24);
+      tail.current.getAnimations().forEach(animation => animation.cancel());
+      tail.current.animate([{ transform: `scaleX(${stretch})` }, { transform: "scaleX(0)" }], 150);
+    }
+    setDrag(next);
+  }
+
+  return <>
+    <div className="engine-board-head">
+      <b>思考强度</b>
+      <button type="button" title="恢复默认" aria-label="恢复默认思考强度" data-power="" aria-pressed={index < 0}
+        onClick={() => select(undefined)}><RotateCw/></button>
+      <span>{label}</span>
+    </div>
+    {last > 0 && <div className="effort-track" data-dragging={drag !== undefined || undefined}>
+      <div className="effort-span">
+        {levels.map((level, i) => <i key={level} style={{ left: `${100 * i / last}%` }}/>)}
+        <div className="effort-fill" style={{ width: `${100 * fraction}%`, backgroundColor: color }}>
+          <EffortFlow />
+          <div className="effort-knob" style={{ color }}>
+            <svg ref={tail} viewBox="0 0 46 28" aria-hidden="true"><path fill="white" d="M46 0C32 0 34 7 21 7H8a7 7 0 0 0 0 14h13c13 0 11 7 25 7Z"/></svg>
+            {index === last ? <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0Q8 8 16 8Q8 8 8 16Q8 8 0 8Q8 8 8 0"/></svg>
+              : Array.from({ length: index + 1 }, (_, i) => <i key={i}/>)}
+          </div>
+        </div>
+      </div>
+      <input type="range" aria-label="思考强度" aria-valuetext={label} min={0} max={last} step="any" value={position}
+        onPointerDown={event => {
+          if (event.isPrimary && event.button === 0) setDrag(position);
+        }}
+        onChange={event => move(event.currentTarget)}
+        onPointerUp={event => {
+          if (!event.isPrimary || drag === undefined) return;
+          setDrag(undefined);
+          select(levels[Math.round(event.currentTarget.valueAsNumber)]);
+        }}
+        onPointerCancel={() => setDrag(undefined)}
+        onKeyDown={event => {
+          const next = event.key === "Home" ? 0 : event.key === "End" ? last
+            : ["ArrowLeft", "ArrowDown", "PageDown"].includes(event.key) ? index - 1
+            : ["ArrowRight", "ArrowUp", "PageUp"].includes(event.key) ? index + 1 : undefined;
+          if (next !== undefined) {
+            event.preventDefault();
+            select(levels[Math.max(0, Math.min(last, next))]);
+          } else if (event.key === "Enter") {
+            event.preventDefault();
+            select(levels[index], true);
+          }
+        }}/>
+    </div>}
+    <div className="effort-stops">
+      {levels.map((level, i) => <button key={level} type="button" data-power={level} aria-pressed={i === index}
+        onClick={() => select(level, true)}>{effortLabels[level]}</button>)}
+    </div>
+  </>;
+}
+
+export function AgentEngine({ config, onChange, onNativeSettings, disabled, probe, setProbe }: {
   probe: EngineCatalog;
   setProbe: (value: EngineCatalog) => void;
   config: EngineConfig;
   onChange: (next: EngineConfig) => void;
+  onNativeSettings: (selectNative?: boolean) => void;
   disabled: boolean;
 }) {
   const [panel, setPanel] = useState<Panel>();
@@ -233,9 +431,10 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
   const tools = listTools(config);
   const tool = tools.find(item => item.id === config.provider) ?? tools[0];
   const model = selectedModel(config, tool);
-  const allowed = availableEfforts(tool, model, probe);
+  const allowed = tool.id === "native" && !model ? [] : availableEfforts(tool, model, probe);
   const detected = probe[tool.id]?.models;
   const effort = allowed.find(level => level === config.efforts[tool.id]?.[model]);
+  const effortLabel = effort ? effortLabels[effort] : "默认";
   const manualModel = search.trim();
   const query = manualModel.toLowerCase();
   const requiresModel = tool.id === "local" || tool.id === "cloud" || !!tool.custom;
@@ -255,7 +454,7 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
   }
   const orderedTools = [...tools].sort((a,b) => priority(a) - priority(b));
   const title = panel && {
-    tools: "AI 工具", setup: "模型设置", models: tool.name, effort: "思考强度",
+    tools: "AI 工具", setup: "模型设置", models: tool.name,
     edit: subject?.name || "自定义 CLI", remove: "移除工具",
   }[panel];
 
@@ -293,19 +492,35 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
   }
 
   function configure(item: Tool, previous: typeof back) {
+    if (item.id === "native") {
+      close(true);
+      onNativeSettings(previous === "tools");
+      return;
+    }
     setSubject(item);
     setBack(previous);
     setForm({
       name: item.name, command: item.custom?.command || config.commands[item.id] || item.command,
-      endpoint: config.native?.endpoint, preferences: config.native?.preferences, repair: config.native?.repair,
       model: selectedModel(config, item), port: String(config.port), effort: item.custom?.effort ?? false, secret: "",
     });
     go("edit");
   }
 
+  function changeEffort(level?: Effort) {
+    onChange({
+      ...config, efforts: { ...config.efforts, [tool.id]: { ...config.efforts[tool.id], [model]: level ?? "" } },
+    });
+  }
+
   function apply(next: EngineConfig) {
     onChange(next);
     close(true);
+  }
+
+  function chooseModel(next: string) {
+    if (next !== model) onChange(setModel(config, tool.id, next));
+    if (availableEfforts(tool, next, probe).length) go("models");
+    else close(true);
   }
 
   async function save() {
@@ -315,7 +530,6 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
     const name = form.name.trim();
     const command = form.command.trim();
     const chosen = form.model.trim();
-    const endpointInput = form.endpoint?.trim();
     const secret = form.secret.trim();
     if (subject.custom) {
       if (!name || !command || !chosen) {
@@ -340,11 +554,6 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
         return;
       }
       next.port = port;
-    } else if (id === "native") {
-      if (!endpointInput || !chosen) {
-        reportFailure("保存失败", "请填写 API 地址和模型");
-        return;
-      }
     } else if (id !== "cloud") {
       next.commands = { ...config.commands, [id]: command === subject.command ? "" : command };
       if (!next.commands[id]) delete next.commands[id];
@@ -353,21 +562,9 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
     writing.current = true;
     setSaving(true);
     try {
-      if (id === "native") {
-        const endpoint = await invoke<string>("configure_native_agent", {
-          endpoint: endpointInput, key: secret, forget: Boolean(form.forget),
-        });
-        const same = config.native?.endpoint === endpoint;
-        next.native = {
-          endpoint, repair: !!form.repair, preferences: !!form.preferences,
-          useKey: !form.forget && (!!secret || (same && !!config.native?.useKey)),
-          scope: same && config.native?.scope && !form.secret && !form.forget &&
-            config.native.preferences === !!form.preferences ? config.native.scope : crypto.randomUUID(),
-        };
-      }
       if (id === "cloud" && secret) await invoke("save_model_key", { key: secret });
       apply(next);
-      if (id !== "native") void scan(next, false);
+      void scan(next, false);
     } catch (error) {
       reportFailure("保存失败", error);
     } finally {
@@ -421,14 +618,16 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
     if (disabled) close(false);
   }, [disabled]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const board = root.current?.querySelector(".engine-board");
+    const modelList = panel === "models" && board?.querySelector<HTMLElement>(".engine-choices");
+    if (modelList) modelList.scrollTop = 0;
     const target = panel === "edit"
       ? board?.querySelector<HTMLInputElement>("input")
       : board?.querySelector<HTMLButtonElement>(".engine-choice[aria-pressed=true]")
         ?? board?.querySelector<HTMLButtonElement>(".engine-choice, .engine-board-head button");
     target?.focus({ preventScroll: true });
-  }, [panel]);
+  }, [panel, model]);
 
   useEffect(() => {
     if (searching) root.current?.querySelector<HTMLInputElement>(".engine-model-filter")?.focus();
@@ -440,7 +639,7 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
     if (config.provider === "codex" && !probe.codex) void scan(config, false, true);
   }, []);
 
-  function open(next: "tools" | "models" | "effort", button: HTMLButtonElement) {
+  function open(next: "tools" | "models", button: HTMLButtonElement) {
     if (writing.current) return;
     trigger.current = button;
     if (panel === next) {
@@ -452,8 +651,10 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
     if (!ranProbe.current && (next === "tools" || (next === "models" && !["native", "codex"].includes(tool.id)))) void scan(config, false);
   }
 
-  function button(id: "tools" | "models" | "effort", label: string, value: string, body: ReactNode) {
+  function button(id: "tools" | "models", label: string, value: string, body: ReactNode) {
+    const strength = id === "models" && allowed.length > 0 ? effortLabel : undefined;
     return <button className="engine-key" type="button" aria-label={label} title={value} aria-expanded={panel === id}
+      aria-description={strength ? `思考强度：${strength}` : undefined} data-effort={strength}
       aria-controls={panel === id ? dialogId : undefined} aria-haspopup="dialog" data-key={id} disabled={disabled || saving}
       onClick={event => open(id, event.currentTarget)}
       onKeyDown={event => {
@@ -472,7 +673,7 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
     const status = available === false ? item.id === "cloud" ? "未配置" : "未检测到" : "";
     return <button key={item.id} type="button" data-tool={item.id} className="engine-choice" aria-pressed={active}
       onClick={() => {
-        if (panel === "setup" || available === false || (item.id === "native" && !config.native) || item.id === "local" && !config.local && !probe.local?.models?.length) {
+        if (panel === "setup" || available === false || (item.id === "native" && (!config.native || !selectedModel(config, item))) || item.id === "local" && !config.local && !probe.local?.models?.length) {
           configure(item, panel === "setup" ? "setup" : "tools");
         }
         else apply({ ...config, provider: item.id });
@@ -499,12 +700,15 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
 
   return <div className="engine" ref={root}>
     {button("tools", "AI 工具", tool.name, <><ToolIcon id={tool.id}/><span className="engine-tool-name">{tool.name}</span></>)}
-    {button("models", "选择模型", modelLabel(tool, model), <><Box aria-hidden="true" className="engine-model-icon"/><span>{modelLabel(tool, model)}</span></>)}
-    {allowed.length > 0 && button("effort", "思考强度", effort ? effortLabels[effort] : "默认强度",
-      <><Bars effort={effort} levels={allowed}/><span>{effort ? effortLabels[effort] : "默认"}</span></>)}
+    {button("models", "选择模型", modelLabel(tool, model), <>
+      {allowed.length === 0 && <Box aria-hidden="true" className="engine-model-icon"/>}
+      <span className="engine-model-name">{modelLabel(tool, model)}</span>
+      {allowed.length > 0 && <EffortIndicator effort={effort} levels={allowed}/>}
+    </>)}
     {panel && !disabled && <section key={panel} id={dialogId} role="dialog" aria-label={title} className={`engine-board engine-${panel}`}
       onKeyDown={event => {
-        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 ||
+            (event.target as HTMLElement).closest(".engine-effort")) return;
         const input = event.target instanceof HTMLInputElement;
         if (event.key === "Enter" && input) {
           event.preventDefault();
@@ -529,9 +733,9 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
           <button type="button" aria-label="重新检测" title="重新检测" disabled={scanning} onClick={() => { void scan(config, true); }}>
             <RotateCw className={scanning ? "engine-turn" : undefined}/>
           </button>
-          <button type="button" aria-label="模型设置" title="模型设置" onClick={() => go("setup")}><Settings2/></button>
+          <button type="button" aria-label="模型设置" title="模型设置" onClick={() => tool.id === "native" ? configure(tool, "setup") : go("setup")}><Settings2/></button>
         </>}
-        {panel === "models" && <button type="button" aria-label="搜索模型" title="搜索模型" aria-expanded={searching}
+        {panel === "models" && tool.id !== "native" && <button type="button" aria-label="搜索模型" title="搜索模型" aria-expanded={searching}
           onClick={() => { setSearching(!searching); setSearch(""); }}><Search/></button>}
         {panel === "edit" && config.customTools.some(item => item.id === subject?.id) &&
           <button type="button" aria-label="移除" disabled={saving} onClick={() => go("remove")}><Trash2/></button>}
@@ -547,51 +751,31 @@ export function AgentEngine({ config, onChange, disabled, probe, setProbe }: {
           aria-label="查找模型" autoComplete="off" placeholder="搜索或输入模型 ID" value={search} onChange={event => setSearch(event.target.value)}/>}
         <div className="engine-choices">
           {modelChoices.map(item => <button key={item} type="button" className="engine-choice" data-model={item} aria-pressed={item === model}
-            onClick={() => apply(setModel(config, tool.id, item))}>
+            onClick={() => chooseModel(item)}>
             <span>{modelLabel(tool, item)}</span>
             {tool.id === "codex" && detected?.length && tool.models.includes(item) && !detected.includes(item)
               ? <small className="engine-tail" title="官方型号，本机列表尚未收录">官方</small> : null}
             {item === model && <Check className="engine-row-end engine-tick"/>}
           </button>)}
-          {canUseManual && <button className="engine-choice" type="button" onClick={() => apply(setModel(config, tool.id, manualModel))}>
+          {canUseManual && <button className="engine-choice" type="button" onClick={() => chooseModel(manualModel)}>
             <Plus/><span>使用 {manualModel}</span>
           </button>}
           <button className="engine-choice engine-secondary" type="button" onClick={() => configure(tool, "models")}><Settings2/>模型设置</button>
         </div>
+        {allowed.length > 0 && <div className="engine-effort" role="group" aria-label="思考强度">
+          <EffortSlider key={`${tool.id}:${model}:${allowed.join(",")}`} levels={allowed} effort={effort}
+            select={(level, dismiss) => {
+              if (level !== effort || (!level && config.efforts[tool.id]?.[model])) changeEffort(level);
+              if (dismiss) close(true);
+            }}/>
+        </div>}
       </>}
-      {panel === "effort" && [undefined, ...allowed].map(level => <button type="button" key={level ?? "default"} data-power={level ?? ""}
-        aria-pressed={effort === level} className="engine-choice" onClick={() => apply({
-          ...config, efforts: { ...config.efforts, [tool.id]: { ...config.efforts[tool.id], [model]: level ?? "" } },
-        })}>
-        <Bars effort={level} levels={allowed}/>{level ? effortLabels[level] : "默认"}{effort === level && <Check className="engine-row-end engine-tick"/>}
-      </button>)}
       {panel === "edit" && subject && <div className="engine-fields" aria-busy={saving}>
         {subject.custom && field("名称", "name")}
-        {subject.id === "native" && <label>API 地址
-          <input aria-label="API 地址" placeholder="https://…/v1" autoComplete="off" maxLength={2048}
-            disabled={saving} value={form.endpoint ?? ""} onChange={event => setForm({
-              ...form, endpoint: event.target.value, secret: "", forget: false, preferences: false, repair: false,
-            })}/>
-        </label>}
-        {!["native","local","cloud"].includes(subject.id) && field("命令或路径", "command", subject.command)}
+        {!["local","cloud"].includes(subject.id) && field("命令或路径", "command", subject.command)}
         {field("模型", "model", modelLabel(subject, ""))}
         {subject.id === "local" && field("本机 Ollama 端口", "port")}
         {subject.id === "cloud" && field("API 密钥", "secret")}
-        {subject.id === "native" && <>
-          <label>API 密钥
-            <span className="native-key">
-              <input aria-label="API 密钥" type="password" autoComplete="off" maxLength={2048}
-                placeholder={!form.forget && config.native?.useKey && config.native.endpoint === form.endpoint ? "已保存" : "可选"}
-                disabled={saving} value={form.secret} onChange={event => setForm({...form, secret:event.target.value, forget:false})}/>
-              {config.native?.useKey && config.native.endpoint===form.endpoint && !form.forget &&
-                <button type="button" disabled={saving} aria-label="移除密钥" title="移除密钥" onClick={()=>setForm({...form, secret:"", forget:true})}><Trash2/></button>}
-            </span>
-          </label>
-          <button type="button" role="switch" aria-checked={!!form.preferences} disabled={saving}
-            onClick={()=>setForm({...form,preferences:!form.preferences})}>发送制作偏好<i/></button>
-          <button type="button" role="switch" aria-checked={!!form.repair} disabled={saving}
-            onClick={()=>setForm({...form,repair:!form.repair})}>自动修复一次<i/></button>
-        </>}
         {subject.custom && <button type="button" role="switch" aria-checked={form.effort} disabled={saving}
           onClick={() => setForm({ ...form, effort: !form.effort })}>思考强度<i/></button>}
         <div className="engine-field-bottom">

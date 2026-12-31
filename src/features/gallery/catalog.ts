@@ -1,5 +1,6 @@
 import { reportFailure } from "@/components/studio/StudioNotice";
 import { invoke, isTauri } from "@tauri-apps/api/core";
+import { readThumbnail } from "./preview";
 import { useSync } from "./sync/state";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -61,29 +62,51 @@ export function readSetting(key: ReadableSetting | "deck") {
 function reportSync(error: unknown) { reportFailure("同步未完成",error); }
 export function useCatalog() {
   const [library, setLibrary] = useState<LibrarySnapshot | null>(null);
-  const [hasError, setHasError] = useState(false);
+  const [readError, setReadError] = useState<AbortSignal>();
   const generation = useRef(0);
+  const readNotice = useRef<AbortController | undefined>(undefined);
+  const dismissReadNotice = useCallback(() => {
+    readNotice.current?.abort();
+    readNotice.current = undefined;
+  }, []);
   const reload = useCallback(async () => {
     if (!isTauri()) return null;
     const epoch = ++generation.current;
-    const local = await invoke<LibrarySnapshot>("read_library");
+    let local;
+    try {
+      local = await invoke<LibrarySnapshot>("read_library");
+    } catch (error) {
+      if (epoch !== generation.current) return null;
+      throw error;
+    }
     if (epoch === generation.current && local) {
+      dismissReadNotice();
       setLibrary(local);
-      setHasError(false);
+      setReadError(undefined);
     }
     return local;
-  }, []);
+  }, [dismissReadNotice]);
   const report = useCallback((error: unknown) => {
-    setHasError(true);
-    reportFailure("读取失败", error);
-  }, []);
+    dismissReadNotice();
+    const notice = new AbortController();
+    readNotice.current = notice;
+    setReadError(notice.signal);
+    reportFailure("读取失败", error, notice.signal, { persistent: true });
+  }, [dismissReadNotice]);
   const sync = useSync(reload, report, reportSync);
   const readSync = sync.read;
   const refresh = useCallback(() => {
-    setHasError(false);
+    dismissReadNotice();
+    setReadError(undefined);
     void reload().catch(report);
-  }, [reload, report]);
-  useEffect(refresh, [refresh]);
+  }, [dismissReadNotice, reload, report]);
+  useEffect(() => {
+    refresh();
+    return () => {
+      generation.current++;
+      dismissReadNotice();
+    };
+  }, [dismissReadNotice, refresh]);
   const save:  SaveItem = useCallback(
     async (item, files, localOnly = false, image) => {
       const { revision, shared, dirty, conflict, hasCover, ...entry } = item;
@@ -125,13 +148,19 @@ export function useCatalog() {
     reload,
     refresh,
     sync,
-    hasError,
+    hasError: !!readError && !library,
+    retryRead: readError && library ? {
+      signal: readError,
+      run() {
+        if (!readError.aborted) refresh();
+      },
+    } : undefined,
   };
 }
 
-export async function itemCover(item: CatalogItem, original = false) {
-  if (item.hasCover && item.revision) {
-    return invoke<string | null>("read_image", { id: item.id, revision: item.revision, original });
-  }
-  return item.cover ?? null;
+export function itemCover(item: CatalogItem, original = false) {
+  const { id, revision } = item;
+  if (!item.hasCover || !revision) return Promise.resolve(item.cover ?? null);
+  if (original) return invoke<string | null>("read_image", { id, revision, original });
+  return readThumbnail({ id, revision, original });
 }

@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 // CSS owns the column count and card sizes. Keep the arrival image mounted even
 // when it falls outside the visible rows so the portal has a real destination.
 export function useCardWindow(scroller: RefObject<HTMLDivElement | null>, count: number,
-  view: string, mode: string, category: string, sample: number, editing: number) {
+  view: string, mode: string, category: string, sample: number, retained: number) {
   const grid = useRef<HTMLUListElement>(null);
   const [range, setRange] = useState({ first: 0, end: 24, columns: 1, height: 0 });
   const virtual = count > 48;
@@ -24,7 +24,7 @@ export function useCardWindow(scroller: RefObject<HTMLDivElement | null>, count:
     function measure() {
       if (!list || !area || !list.clientWidth) return;
       const style = getComputedStyle(list);
-      columns = style.gridTemplateColumns.split(" ").length;
+      columns = Number(style.getPropertyValue("--card-columns"));
       height = list.querySelector<HTMLElement>(".asset-card")?.offsetHeight ?? 0;
       step = height + parseFloat(style.rowGap);
       top = parseFloat(getComputedStyle(area).paddingTop);
@@ -47,7 +47,7 @@ export function useCardWindow(scroller: RefObject<HTMLDivElement | null>, count:
     for (let i = 0; i < count; i++) slots.push(i);
   } else {
     for (let i = Math.min(first, count - 1); i < Math.min(count, end); i++) slots.push(i);
-    for (const i of [sample, editing]) if (i >= 0 && !slots.includes(i)) slots.push(i);
+    for (const i of [sample, retained]) if (i >= 0 && !slots.includes(i)) slots.push(i);
     slots.sort((a,b) => a - b);
   }
   const style = virtual && height ? {
@@ -55,7 +55,8 @@ export function useCardWindow(scroller: RefObject<HTMLDivElement | null>, count:
     flexShrink: 0, overflowAnchor: "none" as const,
   } : undefined;
   const placement = (index: number) => style ? {
-    gridColumnStart: 1 + index % columns, gridRowStart: 1 + Math.floor(index / columns),
+    gridColumnStart: `calc(1 + mod(${index}, var(--card-columns)))`,
+    gridRowStart: 1 + Math.floor(index / columns),
   } : undefined;
   return { grid, slots, style, placement };
 }
