@@ -1,8 +1,8 @@
 # Changes
 
-## Velora 0.5.1 (review snapshot)
+## Velora 0.5.2 (review snapshot)
 
-Show live generation details and streamline sending.
+Refine canvas editing and annotations.
 
 ## [Velora 0.4.1](https://github.com/glyahh/Velora/releases/tag/v0.4.1)
 

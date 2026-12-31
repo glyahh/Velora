@@ -1,12 +1,14 @@
 import { installSceneProbe } from "./extractionScene";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { Maximize } from "lucide-react";
+import { installVisualEdit, markEditableText } from "./visualEdit";
 import "./focus-preview.css";
 
 export function withPreviewExit(html: string) {
   const doc = new DOMParser().parseFromString(html, "text/html");
+  markEditableText(doc);
   const bridge = doc.createElement("script");
-  bridge.textContent = `(${installSceneProbe.toString()})();
+  bridge.textContent = `(${installSceneProbe.toString()})();(${installVisualEdit.toString()})();
   (() => {
     const exit = () => parent.postMessage("studio:exit-focus", "*");
     addEventListener("keydown", e => {

@@ -1,4 +1,4 @@
-import { FileInput, Download, PencilLine, SlidersHorizontal } from "lucide-react"
+import { FileInput, Download, SlidersHorizontal } from "lucide-react"
 import {createSession,measure} from "./createSession"
 import {loadTaste,learnTaste,previewText} from "./localTaste"
 import { WebStudio, ImportWork } from "./WebStudio"
@@ -59,6 +59,7 @@ import { creativeReference, compactFrame, linkedFrameIndices, previewReferences,
 import { CandidateError, isCompleteHtml, validate as validateCandidate } from "./nativeAgent";
 import { artworkHtml } from "./artwork";
 import { partialEdits } from "./localEdits";
+import { useVisualEditor } from "./VisualEditor";
 
 const boardImage = import.meta.glob<string>("./agent-board.jpg", {
   eager: true, query: "?url", import: "default",
@@ -544,7 +545,15 @@ export function AgentPage({
     disabled: controlsDisabled,
     showArtwork: () => setShowRef(false),
   });
-  const { control, focused } = useFocusPreview(stage, canSave && !extracting && !busy && !showRef && !annotations.open && !panel);
+  const visual = useVisualEditor({
+    stage, version: active,
+    enabled: canSave && !controlsDisabled && !showRef && !annotations.open && !panel && !web,
+    annotate: annotations.select,
+    save: source => append(source, "局部文字编辑", draft.brief),
+    source: () => { if (active) { setHtml(active.html); setPanel("input"); } },
+    compare: active && draft.versions.some(version => version.id !== active.id) ? () => setWeb("对照") : undefined,
+  });
+  const { control, focused } = useFocusPreview(stage, canSave && !extracting && !busy && !showRef && !annotations.open && !panel && !visual.open);
   useEffect(()=>{if(focused||panel||busy||historyOpen)setWeb("")},[focused,panel,busy,historyOpen])
   const expanded = useComposerLayout(composer, generating ? "" : draft.brief, !busy && (picks.length > 0 || !!plate));
   const [collect, setCollect] = useState(false);
@@ -750,7 +759,7 @@ export function AgentPage({
     return () => observer.disconnect();
   }, [busy, referenceTurn, historyOpen]);
   const closeTransient = useEffectEvent((event: KeyboardEvent) => {
-    if (focused || panel || (!historyOpen && !annotations.open)) return;
+    if (focused || panel || visual.open || (!historyOpen && !annotations.open)) return;
     if (event.key !== "Escape" || event.isComposing || document.querySelector("dialog[open]")) return;
     event.preventDefault();
     if (annotations.open) annotations.escape();
@@ -1341,7 +1350,7 @@ export function AgentPage({
     }
   }
   function submit() {
-    if (controlsDisabled || panel || composing.current || annotations.editing) return;
+    if (controlsDisabled || panel || visual.open || composing.current || annotations.editing) return;
     if (!instruction.trim() && !notes.length) {
       reportFailure("请输入制作要求");
       return;
@@ -1423,9 +1432,16 @@ export function AgentPage({
       setSaving(false);
     }
   }
+  const versionActions = viewId && adopted && active && !focused && <>
+    <button type="button" className="titlebar-tool-btn" aria-label={"返回 v" + adopted.number}
+      title={"返回 v" + adopted.number} disabled={controlsDisabled}
+      onClick={() => selectVersion(draft.versions.indexOf(adopted))}><Undo2 size={16}/></button>
+    <button type="button" className="titlebar-tool-btn adopt-version" disabled={controlsDisabled || !canSave}
+      onClick={() => { setStored(draft); setViewId(undefined); setChanged(true); }}>采用 v{active.number}</button>
+  </>;
   return (
     <main className="studio-agent" data-arriving={arriving && empty || undefined} data-focused={focused || undefined} data-art={!!active || undefined}
-      data-noting={annotations.open || undefined} data-horizon={empty ? "idle" : entering ? "entering" : undefined}
+      data-noting={annotations.open || visual.open || undefined} data-horizon={empty ? "idle" : entering ? "entering" : undefined}
       onDragOver={event => event.preventDefault()}
       onDrop={event => {
         event.preventDefault();
@@ -1441,14 +1457,8 @@ export function AgentPage({
         !displayed ? "" : (draft.mode === "tweak" ? workTitle.replace(/ · 微调$/, "") : workTitle) || "草稿 v" + displayed.number,
         !empty && loaded && !busy ? home : undefined,
         <>
-          {viewId && adopted && active && !focused && <>
-            <button type="button" className="titlebar-tool-btn" aria-label={"返回 v" + adopted.number}
-              title={"返回 v" + adopted.number} disabled={controlsDisabled}
-              onClick={() => selectVersion(draft.versions.indexOf(adopted))}><Undo2 size={16}/></button>
-            <button type="button" className="titlebar-tool-btn adopt-version" disabled={controlsDisabled || !canSave}
-              onClick={() => { setStored(draft); setViewId(undefined); setChanged(true); }}>采用 v{active.number}</button>
-          </>}
-          {!extracting && canSave && !busy && !showRef && !annotations.open && !focused && (image || compareVersion) &&
+          {versionActions && <div className="agent-version-actions-titlebar">{versionActions}</div>}
+          {!extracting && canSave && !busy && !showRef && !annotations.open && !visual.open && !focused && (image || compareVersion) &&
             <button type="button" className="titlebar-tool-btn web-compare" aria-label="按住对照原稿" title="按住对照原稿"
               aria-pressed={comparing}
               onPointerDown={event => {
@@ -1467,10 +1477,10 @@ export function AgentPage({
               }}
               onKeyUp={() => setComparing(false)}
               onBlur={() => setComparing(false)}><Columns2 size={16}/></button>}
-          {displayed && !focused && <button className="titlebar-tool-btn" type="button" disabled={controlsDisabled||!canSave} title="局部编辑" aria-label="局部编辑" onClick={()=>setWeb("编辑")}><PencilLine size={16}/></button>}
+          {displayed && !focused && visual.control}
           {displayed && !focused && <button type="button" ref={bookmark} className="titlebar-tool-btn"
             aria-label="保存与导出" title={"保存与导出 · v" + displayed.number}
-            disabled={!canSave || controlsDisabled || annotations.open || showRef} popoverTarget="agent-save-menu">
+            disabled={!canSave || controlsDisabled || annotations.open || visual.open || showRef} popoverTarget="agent-save-menu">
             <BookmarkPlus size={16}/>
           </button>}
           {control}
@@ -1554,8 +1564,10 @@ export function AgentPage({
                 <RotateCw size={17} aria-hidden="true" />重新预览
               </button>
             )}
-            {canSave && !showRef && !busy && annotations.overlay}
+            {visual.highlight}
+            {canSave && !showRef && !busy && !visual.open && annotations.overlay}
           </div>
+          {versionActions && !visual.open && !annotations.open && <div className="agent-version-actions-stage">{versionActions}</div>}
           {showRef && image && (
             <button type="button" className="agent-close-reference" aria-label="收起参考" title="收起参考"
               onClick={() => setShowRef(false)}><X size={16} /></button>
@@ -1569,7 +1581,8 @@ export function AgentPage({
               setExtracting(undefined);
               requestAnimationFrame(() => bookmark.current?.focus());
             }}/>}
-          <form ref={composer} hidden={!!extracting} inert={focused || !!extracting} data-expanded={true} className="composer agent-composer" onSubmit={(event) => {event.preventDefault();submit();}}>
+          {visual.editor}
+          <form ref={composer} hidden={!!extracting} inert={focused || !!extracting || visual.open} data-visual-edit={visual.open || undefined} data-expanded={true} className="composer agent-composer" onSubmit={(event) => {event.preventDefault();submit();}}>
             <input
               type="file"
               ref={file}
@@ -1668,9 +1681,9 @@ export function AgentPage({
             </div>
           </form>
           <ImportWork file={importFile} open={async (data:Partial<Draft>)=>{if(await flush()){reset({...blank(),...data});setWeb("")}}}/>
-          {web && <WebStudio key={slot} start={web} set={setWeb} draft={draft} active={canSave?active:null}
+          {web && <WebStudio key={slot} start={web} draft={draft} active={canSave?active:null}
             engine={reviewEngine} composer={composer} field={briefField} home={empty} review={method} mode={setMethod} share={share} toggle={allowFrames}
-            close={()=>setWeb("")} source={(v:string)=>{setWeb("");setHtml(v);setPanel("input")}} edit={(v:string)=>{setWeb("");append(v,"手动编辑")}}/>}
+            close={()=>setWeb("")}/>}
           <span className="agent-sr" role="status">
             {working || (readingLinks && !referenceTurn) ? "正在读取参考" : canSave && !busy ? "草稿 v" + active.number + " 可试用" : ""}
           </span>
