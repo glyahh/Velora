@@ -142,10 +142,30 @@
 .gallery-choice span { overflow-wrap: anywhere; }
 
 .studio-agent[data-art] .agent-output .composer.agent-composer:has(.engine) {
-  padding-block: 9px 6px;
-  row-gap: 3px;
+  --composer-tools: #d0cdc8;
+  padding-block: 11px 7px;
+  row-gap: 4px;
+  column-gap: 3px;
 }
 .studio-agent[data-art] .agent-output .agent-composer:has(.engine) :is(textarea, .brief-ink) {
-  padding-block: 2px;
+  font-size: 15px;
+  line-height: 22px;
+  padding: 2px 8px;
   min-height: calc(2lh + 4px);
+}
+.studio-agent[data-art] .agent-output .agent-composer textarea::placeholder {
+  color: #aca9a5;
+  opacity: 1;
+}
+.studio-agent[data-art] .agent-composer .engine-key {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+}
+.studio-agent[data-art] .agent-composer :is(.engine-key, .agent-collect > .agent-icon, .agent-compose-actions > .agent-icon:not(.agent-submit)):not(:hover):not([aria-expanded=true]):not([aria-pressed=true]) {
+  color: var(--composer-tools);
+}
+.studio-agent[data-art] .agent-composer .agent-compose-actions { gap: 7px; }
+@container agent-entry (min-width: 521px) {
+  .studio-agent[data-art] .agent-composer .engine-key { gap: 6px; padding-inline: 7px; }
 }
