@@ -50,7 +50,7 @@ import { AgentHorizon, entranceMs, horizonIntroMs } from "./AgentHorizon";
 import { DraftDeck, Attachments, cardName, collectReferences, type Card } from "./DraftDeck";
 import { useComposerLayout, useFocusPreview, withPreviewExit } from "./FocusPreview";
 import { Sheet } from "./LibraryTools";
-import { AgentExchange, draftMetadata, type AgentTurn, type LiveTurn, type ProgressStep, type TurnResult } from "./AgentConversation";
+import { AgentExchange, draftMetadata, type ReplayOptions, type AgentTurn, type LiveTurn, type ProgressStep, type TurnResult } from "./AgentConversation";
 import "./agent-workspace.css";
 import { AgentEngine, defaultEngine, parseEngineSetting, engineChoice, type EngineConfig, type EngineCatalog } from "./AgentEngine";
 import { prepareSettingsArtwork, type OpenStudioSettings } from "./StudioSettings";
@@ -1190,7 +1190,7 @@ export function AgentPage({
       if (!started) { await closeReview(id); job.finish(); }
     }
   }
-  async function generate(choice = method, retry?: {turn:AgentTurn; text:string}) {
+  async function generate(choice = method, retry?: {turn:AgentTurn; text:string} & ReplayOptions) {
     const prior=retry?.turn.input;
     if(retry && retry.turn.id!==draft.turns.at(-1)?.id)return;
     const origin=retry ? draft.versions.find(v=>prior?.versionId ? v.id===prior.versionId : v.number===prior?.version) : active;
@@ -1226,7 +1226,7 @@ export function AgentPage({
         if (!next) return;
         resolved = next;
       }
-      const references = retry ? [] : [
+      const references = retry ? retry.files.map(data=>({data,indices:undefined,url:undefined,point:undefined})) : [
         ...(manualReference ? [{ data: manualReference, indices: frameIndices, url: undefined, point }] : []),
         ...resolved.map(link => ({
           data: link.reference, indices: linkedFrameIndices(link, links.length), url: link.url,
@@ -1260,11 +1260,20 @@ export function AgentPage({
       followConversation.current = true;
       setHistoryOpen(false);
       annotations.reset();
+      const files:Reference[]=references.map(({data,indices})=>({
+        label:data.label, source:data.source===origin?.html?undefined:data.source,
+        frames:data.frames.filter((_,i)=>!indices||indices.includes(i)),
+        times:data.times.filter((_,i)=>!indices||indices.includes(i))
+      }));
+      if(!retry)for(const card of chosen){
+        const ref=collectReferences([card],draft.frameSelections);
+        files.push({label:cardName(card.draft),frames:ref.images,times:[],source:ref.source||undefined});
+      }
       const turn: AgentTurn = {
         id,
         brief,
         input: {
-          version: origin?.number, versionId:origin?.id,
+          version: origin?.number, versionId:origin?.id, files:files.length?files:undefined,
           frames: frames.length + refs.images.length,
           annotated: marks.length > 0,
           annotations: marks.length ? marks : undefined,
@@ -1296,10 +1305,10 @@ export function AgentPage({
                 ? "，当前选中 " + data.times[point] : "");
           }).join(""),
 
-        hasReference: !retry && (!!draft.linkTask || !!manualReference || chosen.length > 0),
+        hasReference: files.length>0 || (!retry && !!draft.linkTask),
         hasConversation: (retry ? draft.turns.slice(0,-1) : draft.turns).some(entry => entry.result.state === "answered" || entry.result.state === "ready"),
         referenceSource: [
-          ...references.flatMap(({ data, url }) => data.source && data.source !== active?.html
+          ...references.flatMap(({ data, url }) => data.source && data.source !== origin?.html
             ? [references.length > 1 && url ? url + "\n" + data.source : data.source] : []),
           refs.source,
         ].filter(Boolean).join("\n\n") || undefined,
@@ -1530,7 +1539,7 @@ export function AgentPage({
               key={turn.id}
               turn={turn}
               resend={turn===draft.turns.at(-1) && !referenceTurn && !busy && !visual.open && !annotations.open && !panel &&
-                turn.input && turn.result.state!=="running" ? text=>void generate(method,{turn,text}) : undefined}
+                turn.input && turn.result.state!=="running" ? (text,options)=>void generate(method,{turn,text,...options}) : undefined}
               live={live?.id === turn.id ? live : undefined}
               versions={draft.versions}
               activeId={active?.id}
