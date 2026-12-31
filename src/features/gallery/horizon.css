@@ -72,10 +72,16 @@
 :root[data-agent-transition="close"]::view-transition-old(root) { z-index: 1; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .studio-agent[data-arriving] .studio-titlebar :is(h1, button) {
-    animation: jump-ink 530ms 1020ms both;
+  .studio-agent > .studio-titlebar {
+    transition: opacity 230ms ease-out;
   }
-  .studio-agent[data-arriving] .studio-titlebar-left { animation: jump-reveal 230ms 550ms backwards; }
+  /* Hide before the outgoing snapshot and through the full horizon intro. */
+  :root[data-agent-transition="open"] .studio-titlebar,
+  .studio-agent[data-arriving] > .studio-titlebar {
+    visibility: hidden;
+    opacity: 0;
+    transition: none;
+  }
   .studio-agent[data-arriving] :is(.agent-composer, .draft-deck, .agent-history-handle, .agent-launch) {
     animation: jump-reveal 380ms 1060ms backwards;
   }
@@ -88,7 +94,6 @@
 }
 @keyframes jump-warm { to { transform: scale(1.22) rotate(-4deg); } }
 @keyframes jump-reveal { from { opacity: 0; } to { opacity: 1; } }
-@keyframes jump-ink { from { color: var(--studio-bg); } to { color: var(--studio-ink); } }
 
 .studio-agent[data-horizon="idle"] :is(.engine-tools,.engine-setup,.engine-models) {
   width: min(265px, 100vw - 48px);
