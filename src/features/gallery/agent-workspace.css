@@ -770,3 +770,14 @@
 .turn-branches { display:flex; align-items:center; justify-self:end; gap:4px; margin-top:-8px; color:var(--agent-muted); font-size:12px; font-variant-numeric:tabular-nums; }
 .turn-branches .agent-icon { height:26px; width:26px; }
 .turn-branches button:disabled { opacity:.35; }
+
+.agent-compare-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--agent-surface);
+  pointer-events: none;
+}

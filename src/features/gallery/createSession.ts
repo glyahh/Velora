@@ -54,7 +54,7 @@ export async function createSession(input:Input, native:NativeSettings|undefined
     // Retry only an isolated local preview. Never rerun the provider or accept a failed check.
     const attempt=result.attempts.find(a=>a.tag==='draft' && !a.study);
     if(!active || !attempt || attempt.usable || attempt.html===active.html ||
-       result.reason!=='没有可确认的完整稿件，已保留本轮尝试') throw Error(result.reason || '未取得可用稿件');
+       result.reason!=='没有可确认的完整稿件，已保留本轮尝试') return { result, work: undefined };
     const empty=attempt.views.some(v=>v.findings.includes('empty'));
     const transient=attempt.error ? isCanvasFailure(attempt.error) : empty;
     if(!transient) throw new CandidateError(attempt.error || '草稿未通过试开，原稿已保留');

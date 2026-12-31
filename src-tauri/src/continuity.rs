@@ -66,6 +66,26 @@ pub struct Change {
     enabled: bool,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PersonalEdit {
+    expected: Option<String>,
+    text: String,
+}
+
+pub(crate) fn save_personal(tx: &rusqlite::Transaction<'_>, edit: PersonalEdit) -> Result<Note> {
+    update(
+        tx,
+        Change {
+            scope: Scope::Personal,
+            base: None,
+            expected: edit.expected,
+            text: edit.text,
+            enabled: false,
+        },
+    )
+}
+
 // Missing revision means deliberately omit this part, regardless of its
 // persisted enabled flag. A revision cannot be reused after an edit or clear.
 #[derive(Clone, Deserialize, Serialize)]

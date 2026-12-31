@@ -1,5 +1,6 @@
-import {readTaste,saveTaste} from "./localTaste"
-import { invoke } from "@tauri-apps/api/core";
+import { acceptTaste, prepareTaste, readTaste, saveTaste } from "./localTaste";
+import type { Note } from "./creationIpc";
+import { invoke, isTauri } from "@tauri-apps/api/core";
 import { Activity, Check, ChevronDown, Eye, EyeOff, Languages, Orbit, Palette, RotateCcw, Sparkles, Text, Trash2, Wrench } from "lucide-react";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { reportFailure } from "@/components/studio/StudioNotice";
@@ -221,15 +222,12 @@ export function StudioSettings({ request, dismiss }: { request: SettingsRequest;
 
   async function save(event: FormEvent) {
     event.preventDefault();
-    if(!config||action.current)return
-    const {language,detail,preferences,repair}=form
-    const persist=()=>saveTaste({...taste,options:{language,detail,preferences,repair}})
-    if(personal && (!form.endpoint.trim() || !selected)){
-      try{action.current="saving";setBusy("saving");await persist();dismiss()}catch(error){reportFailure("偏好保存失败",error)}finally{action.current=undefined;setBusy(undefined)}
-      return
-    }
-    if(!form.endpoint.trim() || !selected)return
-    const invalid = modelProblem(selected);
+    if (!config || action.current) return;
+    const { language, detail, preferences, repair } = form;
+    const next = { ...taste, options: { language, detail, preferences, repair } };
+    const preferencesOnly = personal && (!form.endpoint.trim() || !selected || !isTauri());
+    if (!preferencesOnly && (!form.endpoint.trim() || !selected)) return;
+    const invalid = !preferencesOnly && modelProblem(selected);
     if (invalid) {
       switchTab(false);
       setStatus({ kind: "error", message: invalid, field: "model" });
@@ -240,19 +238,25 @@ export function StudioSettings({ request, dismiss }: { request: SettingsRequest;
     setBusy("saving");
     setStatus(undefined);
     try {
+      if (preferencesOnly) {
+        await saveTaste(next);
+        dismiss();
+        return;
+      }
       const key = form.key.trim();
       const credential = form.forget ? { action: "remove" }
         : key ? { action: "replace", key } : { action: "keep" };
-      const result = await writePreference(() => invoke<{ config: unknown; cleanupWarning: string | null }>("configure_native_agent", {
+      const result = await writePreference(() => invoke<{ config: unknown; cleanupWarning: string | null; personal: Note }>("configure_native_agent", {
         settings: {
           endpoint: form.endpoint.trim(), model: selected, selectNative: request.selectNative, credential,
+          personal: prepareTaste(next),
           preferences: form.preferences,
           repair: form.repair,
           language: form.language,
           detail: form.detail,
         },
       }));
-      await persist()
+      acceptTaste(result.personal);
       request.applied?.(normalizeEngine(result.config));
       dismiss();
       if (result.cleanupWarning) reportFailure("原密钥清理失败", result.cleanupWarning);
