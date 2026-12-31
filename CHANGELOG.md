@@ -1,8 +1,8 @@
 # Changes
 
-## Velora 0.5.4.15 (review snapshot)
+## Velora 0.5.4.16 (review snapshot)
 
-Keep composer tools fixed across one and two lines.
+Fade in the title bar after entering Agent.
 
 ## [Velora 0.4.1](https://github.com/glyahh/Velora/releases/tag/v0.4.1)
 
