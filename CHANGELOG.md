@@ -1,8 +1,8 @@
 # Changes
 
-## Velora 0.5.4.10 (review snapshot)
+## Velora 0.5.4.11 (review snapshot)
 
-Reserve two lines in the composer.
+Move workspace tools to the right of the title bar.
 
 ## [Velora 0.4.1](https://github.com/glyahh/Velora/releases/tag/v0.4.1)
 

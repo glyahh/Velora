@@ -505,9 +505,6 @@
   .agent-history-handle:hover:not(:disabled) i { animation: none; }
 }
 
-.agent-title { font: inherit; letter-spacing: inherit; color: inherit; }
-.agent-title:disabled { opacity: 1; }
-.agent-title:hover:enabled { color: var(--agent-muted); }
 .agent-composer textarea::placeholder { color: var(--studio-ink-muted); }
 
 .agent-conversation .thought-clip { display: flow-root; }
@@ -586,30 +583,6 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 11px;
-}
-.studio-agent[data-art] .agent-output .agent-compare {
-  position: absolute;
-  top: 12px;
-  right: 24px;
-  display: grid;
-  place-items: center;
-  width: 32px;
-  height: 32px;
-  background: #171615a6;
-  color: var(--studio-bg);
-  border-radius: 50%;
-  touch-action: none;
-  user-select: none;
-}
-.agent-compare-overlay {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--agent-surface);
-  pointer-events: none;
 }
 .agent-preference {
   display: flex;

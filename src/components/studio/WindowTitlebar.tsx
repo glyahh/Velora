@@ -21,9 +21,8 @@ interface WindowTitlebarProps {
   sidebarCollapsed: boolean;
   pinned: boolean;
   agent: boolean;
-  agentTools?: ReactNode;
   onAgentHome?: () => void;
-  previewControl?: React.ReactNode;
+  previewControl?: ReactNode;
   workName?: string;
   onAgent: () => void;
   onSync: () => void;
@@ -41,7 +40,6 @@ export function WindowTitlebar({
   sidebarCollapsed,
   pinned,
   agent,
-  agentTools,
   onAgentHome,
   previewControl,
   workName,
@@ -131,7 +129,7 @@ export function WindowTitlebar({
             <button type="button" className="titlebar-tool-btn" aria-label={onAgentHome ? "返回 Agent 首页" : "画廊"} title={onAgentHome ? "返回 Agent 首页" : "返回画廊"} onClick={onAgentHome ?? onAgent}>
               <ArrowLeft size={16} />
             </button>
-            <h1 aria-label="Agent">{agentTools}</h1>
+            <h1>Agent</h1>
           </>
         )}
         <button
