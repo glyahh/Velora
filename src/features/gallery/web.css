@@ -20,7 +20,6 @@
 }
 .studio-agent[data-horizon=idle] .w-tray{background:linear-gradient(120deg,#291e20b8,#36262aad)}
 .w-tray[data-below=true]{transform-origin:50% 0}
-.w-tray[aria-label="发送预演"]{padding:6px 10px 6px 19px;border-radius:17px}
 @keyframes fold{from{opacity:0;transform:scale(.975) translateY(5px)}to{opacity:1;transform:none}}
 :is(.w-tray,.w-compare) :is(button,.w-import){
  color:inherit;min-height:36px;min-width:36px;padding:5px 9px;display:inline-flex;gap:8px;align-items:center;justify-content:center;
@@ -38,15 +37,6 @@
 .w-tray footer{margin-top:10px}.w-tray footer>.w-apply:only-child{margin-left:auto}
 .w-tray button.w-apply{background:var(--studio-bg);color:var(--studio-ink);padding:7px 14px;border-radius:24px}
 .w-tray .w-apply:hover:enabled{background:white}
-.w-tray .w-receipt{font-size:13px}
-.w-receipt>span{gap:10px;overflow-wrap:anywhere}
-.w-receipt>div{gap:3px;flex:none}
-.w-receipt>div>button{flex:none}
-.w-receipt>span .w-dot{flex:none}
-@media(max-width:540px){
- .w-tray .w-receipt{display:grid;grid-template-columns:minmax(0,1fr)}
- .w-tray .w-receipt>div{justify-self:end}
-}
 .w-tray .w-methods{display:flex;gap:5px;padding:3px 0 10px;border-bottom:1px solid var(--line)}
 .w-tray .w-methods button{display:flex;flex:1;flex-direction:column;gap:3px;padding:10px 2px;min-width:0;font-size:13px;color:#fff8edc4}
 .w-tray .w-methods button:only-child{flex-direction:row;justify-content:flex-start;padding-left:12px}
@@ -70,7 +60,7 @@
 @media(max-width:740px){
 .studio-library dialog:is(.w-compare){padding:0 10px 4px}
 .w-tray{padding:9px 10px 11px}.w-tray .w-methods button{font-size:12px}
-.w-tray .w-receipt button span{display:none}.w-inputs{gap:4px}
+.w-inputs{gap:4px}
 }
 @media(max-width:640px){
 .studio-agent[data-art]:not([data-focused]) .agent-columns .agent-output{padding:0 7px}
@@ -85,15 +75,7 @@
  position:relative;inset:auto!important;flex:none;max-height:min(290px,50%)!important;align-self:center;width:min(100%,640px)!important;
  background:linear-gradient(135deg,#373430,#282625);border-radius:19px;box-shadow:inset 0 1px #ffffff1c;
 }
-.studio-agent:not([data-horizon=idle]) .agent-output:has(.w-tray:not([aria-label="发送预演"])) .agent-composer{display:none}
-.studio-agent:not([data-horizon=idle]) .agent-output>.w-tray[aria-label="发送预演"]{color:var(--studio-ink);background:none;box-shadow:none;padding:0 5px;margin-top:-5px}
-.studio-agent[data-horizon=idle] .w-tray[aria-label="发送预演"]{
- background:none;backdrop-filter:none;box-shadow:none;color:var(--studio-ink);
- width:min(480px,100vw - 48px)!important;left:50%!important;translate:-50% 0;padding:0 6px;border-radius:0;
-}
-.studio-agent[data-horizon=idle] .w-tray[aria-label="发送预演"] .w-dot{background:var(--studio-accent-hover)}
-.studio-agent[data-horizon=idle] .w-receipt button:hover{background:#fff4}
-.studio-agent[data-horizon=idle] .w-tray[aria-label="发送预演"] :focus-visible{outline-color:var(--studio-accent-hover)}
+.studio-agent:not([data-horizon=idle]) .agent-output:has(.w-tray) .agent-composer{display:none}
 .studio-agent .web-tune{position:relative}
 .web-tune i{position:absolute;top:4px;right:2px}
 @media(max-width:410px){.studio-agent[data-art] .studio-titlebar .agent-work-name{display:none}}
@@ -119,5 +101,3 @@
 @media(max-width:740px){
  .studio-settings-page.personal .art{height:clamp(215px,100svh - 566px,390px);min-height:215px}
 }
-
-.w-tray .w-receipt button.w-apply{color:#fff;background:var(--studio-accent)}
