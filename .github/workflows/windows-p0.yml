@@ -89,7 +89,7 @@ jobs:
           $receipt = "$env:VELORA_RUN/windows/package-receipt.json"
           $package = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
           $binary = Get-Item -LiteralPath $package.executable.path
-          if ($binary.VersionInfo.ProductVersion -ne $version.Replace('+', '.')) { throw 'Unexpected application version' }
+          if ($binary.VersionInfo.ProductVersion -ne $version) { throw 'Unexpected application version' }
           if ((Get-FileHash -LiteralPath $binary.FullName).Hash -ne $package.executable.sha256) { throw 'Packaged executable changed' }
           $setup = Get-Item -LiteralPath $package.installer.path
           if ($setup.Name -ne "Personal Design Studio_${version}_x64-setup.exe") { throw 'Unexpected installer filename' }
