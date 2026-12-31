@@ -13,8 +13,9 @@ export type TurnResult =
 import {referenceFromFile, type Reference} from "./reference";
 import {reportFailure} from "@/components/studio/StudioNotice";
 import {ReplayModel, type EngineConfig, type EngineCatalog} from "./AgentEngine";
-type ReplaySettings={config:EngineConfig;catalog:EngineCatalog};
-export type ReplayOptions = {files:Reference[];engine?:EngineConfig};
+import {methodsFor} from "./createSession";
+type ReplaySettings={method:string;editing:boolean;config:EngineConfig;catalog:EngineCatalog};
+export type ReplayOptions = {files:Reference[];engine?:EngineConfig;method?:string};
 export type AgentTurn = {
   details?: Partial<Record<ProgressStep,string[]>>;
   requests?: {step:string; frames:number; input:number|null; cached:number|null; output:number|null; estimate:number|null; billed:number|null}[];
@@ -192,6 +193,9 @@ function turnSteps(turn: AgentTurn, live?: LiveTurn): readonly ProgressStep[] {
 function LastMessage({text, resend, disabled, initial, settings}: {settings:ReplaySettings; initial:Reference[]; text:string; resend:(text:string, options:ReplayOptions)=>void; disabled:boolean}) {
   const [value,setValue]=useState<string>();
   const [engine,setEngine]=useState(settings.config);
+  const [mode,setMode]=useState(settings.method);
+  const modes=methodsFor(engine.provider,settings.editing);
+  const selectedMode=modes.find(item=>item===mode)??modes[0];
   const [files,setFiles]=useState(initial);
   const [loading,setLoading]=useState(false);
   const picker=useRef<HTMLInputElement>(null);
@@ -223,12 +227,12 @@ function LastMessage({text, resend, disabled, initial, settings}: {settings:Repl
     <button type="button" className="agent-icon agent-rewrite" title="直接重发" aria-label="直接重发"
       disabled={disabled} onClick={()=>resend(text,{files:initial})}><RotateCcw size={14}/></button>
     <button type="button" ref={pen} className="agent-icon agent-rewrite" title="编辑上一条消息" aria-label="编辑上一条消息"
-      disabled={disabled} onClick={()=>{setEngine(settings.config);setFiles(initial);setValue(text)}}><Pencil size={14}/></button>
+      disabled={disabled} onClick={()=>{setEngine(settings.config);setMode(settings.method);setFiles(initial);setValue(text)}}><Pencil size={14}/></button>
     <p className="agent-message" data-studio-content="user">{text}</p>
   </div>;
   return <form className="agent-rewrite-form" onSubmit={e=>{
     e.preventDefault();
-    if(!disabled && !loading && value.trim())resend(value,{files,engine});
+    if(!disabled && !loading && value.trim())resend(value,{files,engine,method:selectedMode});
   }}>
     <input ref={picker} hidden type="file" multiple aria-label="选择重发附件" onChange={e=>{
       const items=Array.from(e.target.files??[]);e.target.value="";void attach(items)
@@ -245,6 +249,9 @@ function LastMessage({text, resend, disabled, initial, settings}: {settings:Repl
       }}/>
     <ReplayModel config={engine} catalog={settings.catalog} change={setEngine}/>
     <div className="replay-actions">
+      {modes.length>1 && <select className="replay-method" aria-label="重发创作方式" value={selectedMode} onChange={e=>setMode(e.target.value)}>
+        {modes.map(item=><option key={item}>{item}</option>)}
+      </select>}
       <button type="button" className="agent-icon" disabled={loading} title="添加附件" aria-label="添加重发附件" onClick={()=>pick()}><Plus size={16}/></button>
       <button type="button" className="agent-icon" aria-label="取消修改" title="取消修改" onClick={cancel}><X size={16}/></button>
       <button type="submit" className="agent-icon agent-submit" data-studio-accent disabled={disabled || loading || !value.trim()}

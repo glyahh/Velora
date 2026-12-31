@@ -6,6 +6,9 @@ import type { useGeneration } from './generation';
 type Job = NonNullable<ReturnType<ReturnType<typeof useGeneration>['begin']>>;
 type Input = Omit<Request, 'provider' | 'effort' | 'source' | 'examples'> & {provider:string; effort?:string};
 export const methods = ['直接创作','按需复看','完成后复看','先试作'] as const;
+export function methodsFor(provider:string, editing:boolean){
+  return methods.slice(0,!["native","codex"].includes(provider)?1:editing?3:4);
+}
 export function optionsFor(board:Board, method:string, shareFrames:boolean, baseSha256?:string):Options {
   const origin = baseSha256 ? {scope:'edit' as const, baseSha256} : {scope:'fresh' as const};
   switch(method){
