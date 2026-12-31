@@ -775,3 +775,11 @@
 .replay-actions > :first-child { margin-right:auto }
 .agent-rewrite-form > .replay-file { align-items:center; margin:0 0 5px; border-radius:10px; background:var(--agent-surface); padding-left:8px; }
 .replay-file > :first-child { flex:1; min-width:0; text-align:left; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
+
+.agent-rewrite-form > .replay-options { justify-content:flex-start; flex-wrap:wrap; gap:4px; }
+.replay-options select {
+  flex:1 1 auto; min-width:0; max-width:100%; border:none; border-radius:8px;
+  background:var(--agent-surface); color:var(--studio-bg); color-scheme:dark;
+  font:inherit; font-size:12px; height:29px; padding:0 5px; cursor:pointer;
+}
+.replay-options select:hover { background:var(--agent-edge); }

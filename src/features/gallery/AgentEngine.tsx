@@ -791,3 +791,26 @@ export function AgentEngine({ config, onChange, onNativeSettings, disabled, prob
     </section>}
   </div>;
 }
+
+export function ReplayModel({config,catalog,change}:{
+  config:EngineConfig; catalog:EngineCatalog; change:(next:EngineConfig)=>void
+}){
+  const tools=listTools(config).filter(t=>t.id===config.provider || t.custom ||
+    (t.id==="native" ? !!config.native && !!config.models.native : catalog[t.id]?.available || !!config.commands[t.id]))
+  const tool=tools.find(t=>t.id===config.provider)??tools[0]
+  const model=selectedModel(config,tool)
+  return <div className="replay-options">
+    <select aria-label="重发模型" title={engineChoice(config,catalog).label} value={JSON.stringify([tool.id,model])}
+      onChange={e=>{
+        const [provider,id]=JSON.parse(e.target.value)
+        change(setModel({...config,provider},provider,id))
+      }}>
+      {tools.map(t=>{
+        const models=[...new Set([selectedModel(config,t),...(catalog[t.id]?.models??[]),...t.models].filter(Boolean))]
+        return models.length>0 && <optgroup key={t.id} label={t.name}>
+          {models.map(id=><option key={id} value={JSON.stringify([t.id,id])}>{modelLabel(t,id)}</option>)}
+        </optgroup>
+      })}
+    </select>
+  </div>
+}
