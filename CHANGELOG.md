@@ -1,8 +1,8 @@
 # Changes
 
-## Velora 0.5.4.7 (review snapshot)
+## Velora 0.5.4.8 (review snapshot)
 
-Branch the conversation from an earlier turn.
+Keep the active step indicator fixed while changing color.
 
 ## [Velora 0.4.1](https://github.com/glyahh/Velora/releases/tag/v0.4.1)
 
