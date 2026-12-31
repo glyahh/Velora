@@ -783,3 +783,7 @@
   font:inherit; font-size:12px; height:29px; padding:0 5px; cursor:pointer;
 }
 .replay-options select:hover { background:var(--agent-edge); }
+
+.turn-branches { display:flex; align-items:center; justify-self:end; gap:4px; margin-top:-8px; color:var(--agent-muted); font-size:12px; font-variant-numeric:tabular-nums; }
+.turn-branches .agent-icon { height:26px; width:26px; }
+.turn-branches button:disabled { opacity:.35; }

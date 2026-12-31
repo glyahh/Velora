@@ -50,7 +50,7 @@ import { AgentHorizon, entranceMs, horizonIntroMs } from "./AgentHorizon";
 import { DraftDeck, Attachments, cardName, collectReferences, type Card } from "./DraftDeck";
 import { useComposerLayout, useFocusPreview, withPreviewExit } from "./FocusPreview";
 import { Sheet } from "./LibraryTools";
-import { AgentExchange, draftMetadata, type ReplayOptions, type AgentTurn, type LiveTurn, type ProgressStep, type TurnResult } from "./AgentConversation";
+import { conversationPath, AgentExchange, draftMetadata, type ReplayOptions, type AgentTurn, type LiveTurn, type ProgressStep, type TurnResult } from "./AgentConversation";
 import "./agent-workspace.css";
 import { AgentEngine, defaultEngine, parseEngineSetting, engineChoice, type EngineConfig, type EngineCatalog } from "./AgentEngine";
 import { prepareSettingsArtwork, type OpenStudioSettings } from "./StudioSettings";
@@ -317,6 +317,8 @@ export function AgentPage({
   const [stored, setStored] = useState<Draft>(blank);
   const [viewId, setViewId] = useState<string>();
   const draft = useMemo(() => viewId ? switchBase(stored, viewId) : stored, [stored, viewId]);
+  const [tip,setTip]=useState<string>();
+  const thread=useMemo(()=>conversationPath(draft.turns,tip??draft.branchTip),[draft.turns,tip,draft.branchTip]);
   const adopted = selectedVersion(stored);
   const index = draft.versions.findIndex(v => v.id === draft.selectedVersionId);
   function setDraft(update: (draft: Draft) => Draft) {
@@ -663,6 +665,7 @@ export function AgentPage({
     setExtracting(undefined);
     setComparing(false);
     setSlot(key);
+    setTip(undefined);
     setChanged(dirty);
     setViewId(undefined);
     setHistoryOpen(false);
@@ -674,6 +677,14 @@ export function AgentPage({
     setRemember(false);
     setReview("");
     setPanel(undefined);
+  }
+  function switchBranch(turn:AgentTurn){
+    const end=thread.tail(turn);
+    setTip(end.id);
+    const result=turn.result;
+    const next=draft.versions.findIndex(v=>result.state==="ready" ? v.id===result.versionId : v.number===turn.input?.version);
+    if(next>=0)selectVersion(next);
+    else setViewId(undefined);
   }
   function selectVersion(next: number) {
     if (next === index) return retryPreview();
@@ -1192,7 +1203,7 @@ export function AgentPage({
   }
   async function generate(choice = method, retry?: {turn:AgentTurn; text:string} & ReplayOptions) {
     const prior=retry?.turn.input;
-    const at=retry ? draft.turns.findIndex(t=>t.id===retry.turn.id) : draft.turns.length;
+    const at=retry ? thread.path.findIndex(t=>t.id===retry.turn.id) : thread.path.length;
     if(at<0)return;
     const origin=retry ? draft.versions.find(v=>prior?.versionId ? v.id===prior.versionId : v.number===prior?.version) : active;
     if(retry && (prior?.versionId || prior?.version) && !origin)return report("原稿版本不可用");
@@ -1272,7 +1283,11 @@ export function AgentPage({
         const ref=collectReferences([card],draft.frameSelections);
         files.push({label:cardName(card.draft),frames:ref.images,times:[],source:ref.source||undefined});
       }
+      const owner=origin && draft.turns.find(t=>t.result.state==="ready" && t.result.versionId===origin.id);
+      const previous=retry ? thread.parents.get(retry.turn.id) :
+        owner && !thread.path.includes(owner) ? owner.id : thread.path.at(-1)?.id;
       const turn: AgentTurn = {
+        previous:previous??null,
         id,
         brief,
         input: {
@@ -1286,7 +1301,8 @@ export function AgentPage({
         result: { state: "running" },
       };
       setChanged(true);
-      setDraft(previous => ({ ...previous, linkReferences: resolved, turns: [...previous.turns, turn] }));
+      setTip(undefined);
+      setDraft(previous => ({ ...previous, branchTip:undefined, linkReferences: resolved, turns: [...previous.turns, turn] }));
       submitted = true;
       setTrial(undefined);
       const request = {
@@ -1309,7 +1325,7 @@ export function AgentPage({
           }).join(""),
 
         hasReference: files.length>0 || (!retry && !!draft.linkTask),
-        hasConversation: draft.turns.slice(0,at).some(entry => entry.result.state === "answered" || entry.result.state === "ready"),
+        hasConversation: thread.path.slice(0,at).some(entry => entry.result.state === "answered" || entry.result.state === "ready"),
         referenceSource: [
           ...references.flatMap(({ data, url }) => data.source && data.source !== origin?.html
             ? [references.length > 1 && url ? url + "\n" + data.source : data.source] : []),
@@ -1452,9 +1468,13 @@ export function AgentPage({
   const versionActions = viewId && adopted && active && !focused && <>
     <button type="button" className="titlebar-tool-btn" aria-label={"返回 v" + adopted.number}
       title={"返回 v" + adopted.number} disabled={controlsDisabled}
-      onClick={() => selectVersion(draft.versions.indexOf(adopted))}><Undo2 size={16}/></button>
+      onClick={() => {
+        const owner=draft.turns.find(t=>t.result.state==="ready"&&t.result.versionId===adopted.id);
+        if(owner&&!thread.path.includes(owner))setTip(thread.tail(owner).id);
+        selectVersion(draft.versions.indexOf(adopted));
+      }}><Undo2 size={16}/></button>
     <button type="button" className="titlebar-tool-btn adopt-version" disabled={controlsDisabled || !canSave}
-      onClick={() => { setStored(draft); setViewId(undefined); setChanged(true); }}>采用 v{active.number}</button>
+      onClick={() => { setStored({...draft,branchTip:thread.path.at(-1)?.id}); setViewId(undefined); setChanged(true); }}>采用 v{active.number}</button>
   </>;
   return (
     <main className="studio-agent" data-arriving={arriving && empty || undefined} data-focused={focused || undefined} data-art={!!active || undefined}
@@ -1537,11 +1557,13 @@ export function AgentPage({
           aria-label="Agent 对话"
           hidden={historyOpen || (!draft.turns.length && !referenceTurn)}
         >
-          {[...draft.turns, ...(referenceTurn ? [referenceTurn] : [])].map((turn) => (
+          {[...thread.path, ...(referenceTurn ? [referenceTurn] : [])].map((turn) => (
             <AgentExchange
               key={turn.id}
               turn={turn}
-              settings={{config,catalog,method,latest:turn===draft.turns.at(-1),editing:!!turn.input?.version}}
+              siblings={thread.parents.has(turn.id)?thread.children.get(thread.parents.get(turn.id)??null)??[]:[]}
+              switchBranch={switchBranch}
+              settings={{config,catalog,method,latest:turn===thread.path.at(-1),editing:!!turn.input?.version}}
               resend={!referenceTurn && !busy && !visual.open && !annotations.open && !panel &&
                 turn.input && turn.result.state!=="running" ? (text,options)=>void generate(method,{turn,text,...options}) : undefined}
               live={live?.id === turn.id ? live : undefined}

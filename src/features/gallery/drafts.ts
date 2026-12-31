@@ -32,6 +32,7 @@ export type Draft = Inputs & {
   modified?: number;
   name: string;
   versions: Version[];
+  branchTip?: string;
   turns: AgentTurn[];
   annotations?: Record<string, Annotation[]>;
   original?: string;

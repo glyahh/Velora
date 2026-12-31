@@ -1,4 +1,8 @@
-﻿import { ArrowUpRight, ArrowUp, Plus, Pencil, RotateCcw, X } from "lucide-react";
+import {referenceFromFile, type Reference} from "./reference";
+import {reportFailure} from "@/components/studio/StudioNotice";
+import {ReplayModel, type EngineConfig, type EngineCatalog} from "./AgentEngine";
+import {methodsFor} from "./createSession";
+﻿import { ChevronLeft, ChevronRight, ArrowUpRight, ArrowUp, Plus, Pencil, RotateCcw, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ThoughtChain, ThoughtChainItem, ThoughtChainStep } from "@/components/ui/components-ai-thought-chain";
 
@@ -10,13 +14,10 @@ export type TurnResult =
   | { state: "running" | "stopped" | "interrupted" }
   | { state: "failed"; candidateIssue?: string }
   | { state: "ready"; versionId: string; number: number; summary: string; unverified?: true };
-import {referenceFromFile, type Reference} from "./reference";
-import {reportFailure} from "@/components/studio/StudioNotice";
-import {ReplayModel, type EngineConfig, type EngineCatalog} from "./AgentEngine";
-import {methodsFor} from "./createSession";
 type ReplaySettings={latest:boolean;method:string;editing:boolean;config:EngineConfig;catalog:EngineCatalog};
 export type ReplayOptions = {files:Reference[];engine?:EngineConfig;method?:string};
 export type AgentTurn = {
+  previous?: string|null;
   details?: Partial<Record<ProgressStep,string[]>>;
   requests?: {step:string; frames:number; input:number|null; cached:number|null; output:number|null; estimate:number|null; billed:number|null}[];
   id: string;
@@ -190,8 +191,40 @@ function turnSteps(turn: AgentTurn, live?: LiveTurn): readonly ProgressStep[] {
   return ["read"];
 }
 
+// Older turns were recorded in chronological order. New turns preserve their
+// exact predecessor, including null when replaying the first request.
+export function conversationPath(turns:AgentTurn[], selected?:string){
+  const parents=new Map<string,string|null>();
+  const children=new Map<string|null,AgentTurn[]>();
+  const byId=new Map<string,AgentTurn>();
+  for(const [index,t] of turns.entries()){
+    if(byId.has(t.id))continue;
+    const parent=t.previous===null ? null : t.previous && byId.has(t.previous) ? t.previous : turns[index-1]?.id??null;
+    parents.set(t.id,parent);
+    byId.set(t.id,t);
+    const siblings=children.get(parent)??[];
+    siblings.push(t);
+    children.set(parent,siblings);
+  }
+  function tail(turn:AgentTurn){
+    let next=children.get(turn.id)?.at(-1);
+    while(next){turn=next;next=children.get(turn.id)?.at(-1)}
+    return turn;
+  }
+  const path:AgentTurn[]=[];
+  let node=(selected && byId.get(selected))||turns.at(-1);
+  while(node){
+    path.push(node);
+    const id=parents.get(node.id);
+    if(!id)break;
+    node=byId.get(id)!;
+  }
+  return {path:path.reverse(),parents,children,tail};
+}
+
 function ReplayMessage({text, resend, disabled, initial, settings}: {settings:ReplaySettings; initial:Reference[]; text:string; resend:(text:string, options:ReplayOptions)=>void; disabled:boolean}) {
   const [value,setValue]=useState<string>();
+  const editing=value!==undefined;
   const [engine,setEngine]=useState(settings.config);
   const [mode,setMode]=useState(settings.method);
   const modes=methodsFor(engine.provider,settings.editing);
@@ -199,27 +232,35 @@ function ReplayMessage({text, resend, disabled, initial, settings}: {settings:Re
   const [files,setFiles]=useState(initial);
   const [loading,setLoading]=useState(false);
   const picker=useRef<HTMLInputElement>(null);
+  const load=useRef<AbortController|undefined>(undefined);
+  useLayoutEffect(()=>()=>load.current?.abort(),[]);
   const replacing=useRef<number|undefined>(undefined);
   function pick(index?:number){replacing.current=index;picker.current?.click()}
   async function attach(items:File[]){
     if(!items.length)return;
     const at=replacing.current;
+    load.current?.abort();
+    const controller=new AbortController();
+    load.current=controller;
     setLoading(true);
     try{
-      const added=await Promise.all(items.map(file=>referenceFromFile(file)));
+      const added=await Promise.all(items.map(file=>referenceFromFile(file,controller.signal)));
+      controller.signal.throwIfAborted();
       setFiles(old=>at===undefined?[...old,...added]:[...old.slice(0,at),...added,...old.slice(at+1)]);
-    }catch(e){reportFailure("附件读取失败",e)}
-    finally{setLoading(false)}
+    }catch(e){if(!controller.signal.aborted)reportFailure("附件读取失败",e)}
+    finally{if(load.current===controller)setLoading(false)}
   }
   const pen=useRef<HTMLButtonElement>(null);
   const field=useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(()=>{
-    if(value===undefined)return;
+    if(!editing)return;
     field.current?.focus({preventScroll:true});
     field.current?.select();
     field.current?.closest("form")?.scrollIntoView({block:"nearest"});
-  },[value===undefined]);
+  },[editing]);
   function cancel(){
+    load.current?.abort();
+    setLoading(false);
     setValue(undefined);
     requestAnimationFrame(()=>pen.current?.focus({preventScroll:true}));
   }
@@ -260,7 +301,9 @@ function ReplayMessage({text, resend, disabled, initial, settings}: {settings:Re
   </form>;
 }
 
-export function AgentExchange({ turn, live, versions, activeId, displayedId, previewState, disabled, select, resend, settings }: {
+export function AgentExchange({ turn, live, versions, activeId, displayedId, previewState, disabled, select, resend, settings, siblings, switchBranch }: {
+  siblings: AgentTurn[];
+  switchBranch:(turn:AgentTurn)=>void;
   settings:ReplaySettings;
   resend?: (text:string, options:ReplayOptions)=>void;
   turn: AgentTurn;
@@ -273,6 +316,7 @@ export function AgentExchange({ turn, live, versions, activeId, displayedId, pre
   select: (index: number) => void;
 }) {
   const { result, input } = turn;
+  const position=siblings.indexOf(turn);
   const ready = result.state === "ready";
   const running = result.state === "running";
   const stopped = result.state === "stopped" || result.state === "interrupted";
@@ -340,6 +384,13 @@ export function AgentExchange({ turn, live, versions, activeId, displayedId, pre
     <article className="agent-exchange">
       {resend ? <ReplayMessage settings={settings} initial={input?.files??[]} text={turn.brief} resend={resend} disabled={disabled}/> :
         <p className="agent-message" data-studio-content="user">{turn.brief}</p>}
+      {siblings.length>1 && <div className="turn-branches" role="group" aria-label="消息分支">
+        <button className="agent-icon" type="button" title="上一分支" aria-label="上一分支" disabled={disabled||position<=0}
+          onClick={()=>switchBranch(siblings[position-1])}><ChevronLeft size={15}/></button>
+        <span>{position+1} / {siblings.length}</span>
+        <button className="agent-icon" type="button" title="下一分支" aria-label="下一分支" disabled={disabled||position>=siblings.length-1}
+          onClick={()=>switchBranch(siblings[position+1])}><ChevronRight size={15}/></button>
+      </div>}
       <ThoughtChain>
         {steps.map((step) => {
           const active = step === current && status === "active";

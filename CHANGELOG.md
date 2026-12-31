@@ -1,8 +1,8 @@
 # Changes
 
-## Velora 0.5.4.6 (review snapshot)
+## Velora 0.5.4.7 (review snapshot)
 
-Edit earlier messages before resending.
+Branch the conversation from an earlier turn.
 
 ## [Velora 0.4.1](https://github.com/glyahh/Velora/releases/tag/v0.4.1)
 
