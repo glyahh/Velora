@@ -1,4 +1,4 @@
-import { ArrowUpRight, CodeXml, Columns2, Pencil, X } from "lucide-react";
+import { ArrowUpRight, Pencil, X } from "lucide-react";
 import { useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { changeSelectedText, type EditBox, type TextTarget, type VisualTarget } from "./visualEdit";
 import "./visual-editor.css";
@@ -7,14 +7,12 @@ function validBox(box: EditBox | undefined) {
   return box && [box.x, box.y, box.w, box.h].every(n => Number.isFinite(n) && n >= 0 && n <= 1);
 }
 
-export function useVisualEditor({ stage, version, enabled, annotate, save, source, compare }: {
+export function useVisualEditor({ stage, version, enabled, annotate, save }: {
   stage: RefObject<HTMLDivElement | null>;
   version?: { id: string; html: string; number: number };
   enabled: boolean;
   annotate: (point: { x: number; y: number; target: string }) => void;
   save: (html: string) => void;
-  source?: () => void;
-  compare?: () => void;
 }) {
   const [session, setSession] = useState<{ versionId: string; token: string; frame: HTMLIFrameElement }>();
   const [box, setBox] = useState<EditBox>();
@@ -107,11 +105,9 @@ export function useVisualEditor({ stage, version, enabled, annotate, save, sourc
       style={{ left: `${box.x * 100}%`, top: `${box.y * 100}%`, width: `${box.w * 100}%`, height: `${box.h * 100}%` }}/>,
     editor: open && <form className="agent-visual-editor" onSubmit={event => { event.preventDefault(); confirm(); }}>
       <div className="agent-visual-editor-heading">
-        <strong>局部编辑</strong><span>v{version?.number}</span>
-        {compare && <button type="button" className="agent-icon" aria-label="拖动对照" title="拖动对照"
-          disabled={!!selected && value !== selected.original} onClick={() => { close(false); compare(); }}><Columns2 size={16}/></button>}
-        {source && <button type="button" className="agent-icon" aria-label="编辑 HTML" title="编辑 HTML"
-          disabled={!!selected && value !== selected.original} onClick={() => { close(false); source(); }}><CodeXml size={16}/></button>}
+        <strong>局部编辑</strong>
+        {!selected && <span className="agent-visual-hint">点选画面中的文字或元素</span>}
+        <span className="agent-edit-version" aria-label={`当前版本 v${version?.number}`}>v{version?.number}</span>
         <button type="button" className="agent-icon" aria-label="退出局部编辑" title="退出局部编辑" onClick={() => close()}><X size={16}/></button>
       </div>
       {selected ? <div className="agent-visual-editor-input">
@@ -124,7 +120,7 @@ export function useVisualEditor({ stage, version, enabled, annotate, save, sourc
             }
           }}/>
         <button className="agent-visual-save" type="submit" disabled={value === selected.original}><ArrowUpRight size={16}/>另建修订稿</button>
-      </div> : <span className="agent-visual-hint">点选画面中的文字或元素</span>}
+      </div> : null}
     </form>,
   };
 }

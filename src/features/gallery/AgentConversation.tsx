@@ -91,6 +91,26 @@ function StepTitle({ text, active }: { text: string; active: boolean }) {
   return <span ref={ref} className={active ? "flow-text on" : "flow-text"}>{text}</span>;
 }
 
+function useReceivedCharacters(target: number) {
+  const [shown, setShown] = useState(0);
+  const current = useRef(0);
+  useLayoutEffect(() => {
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const start = performance.now();
+    const from = current.current;
+    let frame = 0;
+    function tick() {
+      const t = motion.matches || target <= from ? 1 : Math.min(1, (performance.now() - start) / 300);
+      current.current = target - Math.round((target - from) * (1 - t) ** 3);
+      setShown(current.current);
+      if (current.current < target) frame = requestAnimationFrame(tick);
+    }
+    tick();
+    return () => cancelAnimationFrame(frame);
+  }, [target]);
+  return shown;
+}
+
 const graphemes = new Intl.Segmenter();
 
 function StreamingDescription({ text }: { text: string }) {
@@ -190,6 +210,9 @@ export function AgentExchange({ turn, live, versions, activeId, displayedId, pre
   const current = steps.at(-1);
   const status = stopped || live?.stopping ? "stopped" : previewFailed || result.state === "failed" ? "failed"
     : running || previewLoading ? "active" : unverified ? "unverified" : "done";
+  const receiving = running && status === "active" && !!live?.chars && ["draft","layout","style","interaction"].includes(current ?? "");
+  const count = useReceivedCharacters(receiving ? live!.chars! : 0);
+  const counter = receiving && <span className="thought-count" aria-live="off">{count.toLocaleString("zh-CN")} 字符</span>;
   const titles: Record<ProgressStep, string> = {
     read: input?.version ? "读取草稿" : "整理需求",
     reference: "查看参考",
@@ -239,8 +262,9 @@ export function AgentExchange({ turn, live, versions, activeId, displayedId, pre
       <ThoughtChain>
         {steps.map((step) => {
           const active = step === current && status === "active";
-          const details = descriptions[step];
+          const details = step === current && candidateIssue ? candidateIssue : descriptions[step];
           const updates = (live?.details ?? turn.details)?.[step] ?? [];
+          const rows = details && (!updates.length || step === "work") ? [details, ...updates] : updates;
           return (
             <ThoughtChainStep
               key={step}
@@ -266,18 +290,15 @@ export function AgentExchange({ turn, live, versions, activeId, displayedId, pre
                 </button>
               )}
             >
-              {details && (!updates.length || step==="work") && (
-                <ThoughtChainItem>
+              {rows.map((label,i)=>{
+                const latest = active && running && i === rows.length - 1;
+                return <ThoughtChainItem key={i}>
                   <span data-studio-content={step === "direction" ? "assistant" : undefined}>
-                    {active && running ? <StreamingDescription text={details} /> : details}
+                    {latest ? <StreamingDescription text={label}/> : label}
                   </span>
-                </ThoughtChainItem>
-              )}
-              {updates.map((label,i)=><ThoughtChainItem key={label}>
-                {active && running && i===updates.length-1 ? <StreamingDescription text={label}/> : label}
-              </ThoughtChainItem>)}
-              {active && running && !!live?.chars && ["draft","layout","style","interaction"].includes(step) &&
-                <ThoughtChainItem>已收到 {live.chars.toLocaleString("zh-CN")} 字符</ThoughtChainItem>}
+                  {latest && counter}
+                </ThoughtChainItem>;
+              })}
               {active && running && !live?.answer && !live?.chars && <StepWait step={step} receivedAt={live?.draftReceivedAt} />}
               {step === "read" && Boolean(input?.frames) && <ThoughtChainItem>{input?.frames} 张参考图</ThoughtChainItem>}
               {step === "read" && (input?.annotations?.length ? input.annotations.map((note, i) => (
