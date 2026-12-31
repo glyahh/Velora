@@ -12,7 +12,9 @@ export type TurnResult =
   | { state: "ready"; versionId: string; number: number; summary: string; unverified?: true };
 import {referenceFromFile, type Reference} from "./reference";
 import {reportFailure} from "@/components/studio/StudioNotice";
-export type ReplayOptions = {files:Reference[]};
+import {ReplayModel, type EngineConfig, type EngineCatalog} from "./AgentEngine";
+type ReplaySettings={config:EngineConfig;catalog:EngineCatalog};
+export type ReplayOptions = {files:Reference[];engine?:EngineConfig};
 export type AgentTurn = {
   details?: Partial<Record<ProgressStep,string[]>>;
   requests?: {step:string; frames:number; input:number|null; cached:number|null; output:number|null; estimate:number|null; billed:number|null}[];
@@ -187,8 +189,9 @@ function turnSteps(turn: AgentTurn, live?: LiveTurn): readonly ProgressStep[] {
   return ["read"];
 }
 
-function LastMessage({text, resend, disabled, initial}: {initial:Reference[]; text:string; resend:(text:string, options:ReplayOptions)=>void; disabled:boolean}) {
+function LastMessage({text, resend, disabled, initial, settings}: {settings:ReplaySettings; initial:Reference[]; text:string; resend:(text:string, options:ReplayOptions)=>void; disabled:boolean}) {
   const [value,setValue]=useState<string>();
+  const [engine,setEngine]=useState(settings.config);
   const [files,setFiles]=useState(initial);
   const [loading,setLoading]=useState(false);
   const picker=useRef<HTMLInputElement>(null);
@@ -220,12 +223,12 @@ function LastMessage({text, resend, disabled, initial}: {initial:Reference[]; te
     <button type="button" className="agent-icon agent-rewrite" title="直接重发" aria-label="直接重发"
       disabled={disabled} onClick={()=>resend(text,{files:initial})}><RotateCcw size={14}/></button>
     <button type="button" ref={pen} className="agent-icon agent-rewrite" title="编辑上一条消息" aria-label="编辑上一条消息"
-      disabled={disabled} onClick={()=>{setFiles(initial);setValue(text)}}><Pencil size={14}/></button>
+      disabled={disabled} onClick={()=>{setEngine(settings.config);setFiles(initial);setValue(text)}}><Pencil size={14}/></button>
     <p className="agent-message" data-studio-content="user">{text}</p>
   </div>;
   return <form className="agent-rewrite-form" onSubmit={e=>{
     e.preventDefault();
-    if(!disabled && !loading && value.trim())resend(value,{files});
+    if(!disabled && !loading && value.trim())resend(value,{files,engine});
   }}>
     <input ref={picker} hidden type="file" multiple aria-label="选择重发附件" onChange={e=>{
       const items=Array.from(e.target.files??[]);e.target.value="";void attach(items)
@@ -240,6 +243,7 @@ function LastMessage({text, resend, disabled, initial}: {initial:Reference[]; te
         if(e.key==="Escape"){e.preventDefault();e.stopPropagation();cancel()}
         if(e.key==="Enter" && !e.shiftKey){e.preventDefault();if(!e.repeat)e.currentTarget.form?.requestSubmit()}
       }}/>
+    <ReplayModel config={engine} catalog={settings.catalog} change={setEngine}/>
     <div className="replay-actions">
       <button type="button" className="agent-icon" disabled={loading} title="添加附件" aria-label="添加重发附件" onClick={()=>pick()}><Plus size={16}/></button>
       <button type="button" className="agent-icon" aria-label="取消修改" title="取消修改" onClick={cancel}><X size={16}/></button>
@@ -249,7 +253,8 @@ function LastMessage({text, resend, disabled, initial}: {initial:Reference[]; te
   </form>;
 }
 
-export function AgentExchange({ turn, live, versions, activeId, displayedId, previewState, disabled, select, resend }: {
+export function AgentExchange({ turn, live, versions, activeId, displayedId, previewState, disabled, select, resend, settings }: {
+  settings:ReplaySettings;
   resend?: (text:string, options:ReplayOptions)=>void;
   turn: AgentTurn;
   live?: LiveTurn;
@@ -326,7 +331,7 @@ export function AgentExchange({ turn, live, versions, activeId, displayedId, pre
 
   return (
     <article className="agent-exchange">
-      {resend ? <LastMessage initial={input?.files??[]} text={turn.brief} resend={resend} disabled={disabled}/> :
+      {resend ? <LastMessage settings={settings} initial={input?.files??[]} text={turn.brief} resend={resend} disabled={disabled}/> :
         <p className="agent-message" data-studio-content="user">{turn.brief}</p>}
       <ThoughtChain>
         {steps.map((step) => {

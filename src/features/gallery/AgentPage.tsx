@@ -1200,14 +1200,16 @@ export function AgentPage({
     if (controlsDisabled || composing.current || annotations.editing || (!message.trim() && !marks.length)) return;
     if (viewId && !retry) return reportFailure("请先采用当前稿或返回原稿");
     if (active && !canSave) return reportFailure("请等待原稿加载完成");
-    if (!reviewEngine.model) return reportFailure("请选择具体模型");
-    if (needsNativeSetup) return configureNative();
+    const selected=retry?.engine??config;
+    const { label: _, ...engine } = engineChoice(selected, catalog);
+    if(retry && selected.provider!==config.provider)choice="直接创作";
+    if (!engine.model) return reportFailure("请选择具体模型");
+    if (engine.provider==="native" && !selected.native) return configureNative();
     const id = crypto.randomUUID();
     const brief = retry ? message : draft.brief.trim() ? draft.brief : `${notes.length} 处标注`;
     const readingReference = !retry && links.length !== linkedReferences.length;
     const steps: readonly ProgressStep[] = readingReference ? ["read", "reference"] : ["read"];
-    const { label: _, ...engine } = engineChoice(config, catalog);
-    const native = engine.provider === "native" ? config.native : undefined;
+    const native = engine.provider === "native" ? selected.native : undefined;
     if (!retry && picks.length !== chosen.length) return report("引用已失效，请重新选择");
     const job = begin(id, false, steps);
     if (!job) return;
@@ -1538,6 +1540,7 @@ export function AgentPage({
             <AgentExchange
               key={turn.id}
               turn={turn}
+              settings={{config,catalog}}
               resend={turn===draft.turns.at(-1) && !referenceTurn && !busy && !visual.open && !annotations.open && !panel &&
                 turn.input && turn.result.state!=="running" ? (text,options)=>void generate(method,{turn,text,...options}) : undefined}
               live={live?.id === turn.id ? live : undefined}
