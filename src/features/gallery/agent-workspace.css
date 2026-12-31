@@ -659,7 +659,7 @@
   height: 100%;
   z-index: 1;
   touch-action: none;
-  cursor: crosshair;
+  cursor: none;
 }
 .agent-output .agent-stage[aria-busy="true"],
 .agent-output .agent-stage:has(> iframe) { background: transparent; }

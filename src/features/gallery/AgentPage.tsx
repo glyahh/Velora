@@ -708,7 +708,7 @@ export function AgentPage({
         ...previous, name: previous.name || name,
         versions: [...previous.versions, version],
         turns: run ? previous.turns.map(turn => turn.id === run.id
-          ? { ...turn, steps: [...run.steps, "pack"], direction: run.direction, result: { state: "ready", versionId: version.id, number, summary, unverified } } : turn) : previous.turns,
+          ? { ...turn, steps: [...run.steps, "pack"], details:run.details, direction: run.direction, result: { state: "ready", versionId: version.id, number, summary, unverified } } : turn) : previous.turns,
       };
       if (!candidate) return {
         ...(active || first ? switchBase(updated, version.id, previous) : updated),
@@ -1323,7 +1323,7 @@ export function AgentPage({
         { state: "failed", candidateIssue: e instanceof CandidateError ? e.message : undefined };
       if (submitted) {
         setDraft(previous => ({ ...previous, turns: previous.turns.map(entry =>
-          entry.id === id ? { ...entry, steps: run.steps, direction: run.direction, result } : entry) }));
+          entry.id === id ? { ...entry, steps: run.steps, details:run.details, direction: run.direction, result } : entry) }));
       } else if (stopped) reportSuccess("已停止");
       if (!stopped) {
         const error=job.signal.reason ?? e;
@@ -1350,7 +1350,7 @@ export function AgentPage({
     if(!reviewEngine.model)return reportFailure("请选择具体模型");
     if(viewId)return reportFailure("请先采用当前稿或返回原稿");
     if(active&&!canSave)return reportFailure("请等待原稿加载完成");
-    setWeb("发送预演");
+    void generate();
   }
   function startExtraction(initial: string) {
     if (needsNativeSetup) { setPanel(undefined); return configureNative(); }
@@ -1668,8 +1668,7 @@ export function AgentPage({
             </div>
           </form>
           <ImportWork file={importFile} open={async (data:Partial<Draft>)=>{if(await flush()){reset({...blank(),...data});setWeb("")}}}/>
-          {web && <WebStudio key={slot} start={web} set={setWeb} confirmSend={()=>void generate()}
-            receipt={[recipient,method==="直接创作"?"1 次":"最多 2 次",active&&"原稿 v"+active.number,(links.length||chosen.length||manualReference||plate)&&"参考资料",extraFrame&&"本稿实拍",notes.length>0&&"标注",instructions&&"偏好",share?"允许回传实拍":"不回传实拍"].filter(Boolean).join(" · ")} draft={draft} active={canSave?active:null}
+          {web && <WebStudio key={slot} start={web} set={setWeb} draft={draft} active={canSave?active:null}
             engine={reviewEngine} composer={composer} field={briefField} home={empty} review={method} mode={setMethod} share={share} toggle={allowFrames}
             close={()=>setWeb("")} source={(v:string)=>{setWeb("");setHtml(v);setPanel("input")}} edit={(v:string)=>{setWeb("");append(v,"手动编辑")}}/>}
           <span className="agent-sr" role="status">

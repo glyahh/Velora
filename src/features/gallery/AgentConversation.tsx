@@ -11,6 +11,7 @@ export type TurnResult =
   | { state: "failed"; candidateIssue?: string }
   | { state: "ready"; versionId: string; number: number; summary: string; unverified?: true };
 export type AgentTurn = {
+  details?: Partial<Record<ProgressStep,string[]>>;
   requests?: {step:string; frames:number; input:number|null; cached:number|null; output:number|null; estimate:number|null; billed:number|null}[];
   id: string;
   brief: string;
@@ -27,6 +28,8 @@ export type AgentTurn = {
   result: TurnResult;
 };
 export type LiveTurn = {
+  details?: AgentTurn["details"];
+  chars?: number;
   id: string;
   steps: readonly ProgressStep[];
   direction?: string;
@@ -237,6 +240,7 @@ export function AgentExchange({ turn, live, versions, activeId, displayedId, pre
         {steps.map((step) => {
           const active = step === current && status === "active";
           const details = descriptions[step];
+          const updates = (live?.details ?? turn.details)?.[step] ?? [];
           return (
             <ThoughtChainStep
               key={step}
@@ -262,14 +266,19 @@ export function AgentExchange({ turn, live, versions, activeId, displayedId, pre
                 </button>
               )}
             >
-              {details && (
+              {details && (!updates.length || step==="work") && (
                 <ThoughtChainItem>
                   <span data-studio-content={step === "direction" ? "assistant" : undefined}>
                     {active && running ? <StreamingDescription text={details} /> : details}
                   </span>
                 </ThoughtChainItem>
               )}
-              {active && running && !live?.answer && <StepWait step={step} receivedAt={live?.draftReceivedAt} />}
+              {updates.map((label,i)=><ThoughtChainItem key={label}>
+                {active && running && i===updates.length-1 ? <StreamingDescription text={label}/> : label}
+              </ThoughtChainItem>)}
+              {active && running && !!live?.chars && ["draft","layout","style","interaction"].includes(step) &&
+                <ThoughtChainItem>已收到 {live.chars.toLocaleString("zh-CN")} 字符</ThoughtChainItem>}
+              {active && running && !live?.answer && !live?.chars && <StepWait step={step} receivedAt={live?.draftReceivedAt} />}
               {step === "read" && Boolean(input?.frames) && <ThoughtChainItem>{input?.frames} 张参考图</ThoughtChainItem>}
               {step === "read" && (input?.annotations?.length ? input.annotations.map((note, i) => (
                 <ThoughtChainItem key={i}><span data-studio-content="user">{i + 1}. {note.text}</span></ThoughtChainItem>

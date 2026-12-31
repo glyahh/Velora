@@ -454,6 +454,9 @@ async fn run_turn(req: &Request, text: String, window: Option<&WebviewWindow>) -
     {
         return Err("Codex 未确认所选模型，已停止精修".into());
     }
+    if let Some(window) = window {
+        emit_stage(window, &req.id, "work.connected");
+    }
     let input = turn_input(text, agent_cli::frame_paths(dir.path(), &req.images)?);
     let mut params = json!({
         "threadId":thread_id, "input":input, "summary":"none", "approvalPolicy":"never",
@@ -515,6 +518,9 @@ async fn collect_turn(
             }
             if method == "turn/started" && turn_id.is_none() {
                 turn_id = p["turn"]["id"].as_str().map(str::to_owned);
+                if let Some(window) = window.filter(|_| turn_id.is_some()) {
+                    emit_stage(window, &req.id, "work.accepted");
+                }
             }
             let Some(id) = turn_id.as_deref() else {
                 continue;
@@ -528,20 +534,20 @@ async fn collect_turn(
             match method {
                 "item/started" => {
                     let item = &p["item"];
-                    if let Some("agentMessage") = item["type"].as_str() {
-                        if let Some(id) = item["id"].as_str() {
-                            if messages.len() >= 16 {
-                                return Err("Codex 同时输出的消息过多".into());
-                            }
-                            messages.insert(
-                                id.to_owned(),
-                                Message {
-                                    phase: item["phase"].as_str().map(str::to_owned),
-                                    ..Message::default()
-                                },
-                            );
-                            next_check = 0;
+                    if let (Some("agentMessage"), Some(id)) =
+                        (item["type"].as_str(), item["id"].as_str())
+                    {
+                        if messages.len() >= 16 {
+                            return Err("Codex 同时输出的消息过多".into());
                         }
+                        messages.insert(
+                            id.to_owned(),
+                            Message {
+                                phase: item["phase"].as_str().map(str::to_owned),
+                                ..Message::default()
+                            },
+                        );
+                        next_check = 0;
                     }
                 }
                 "item/agentMessage/delta" => {
@@ -566,6 +572,7 @@ async fn collect_turn(
                             }
                         }
                     } else {
+                        progress.document(&message.text, false);
                         let mut reached_step = false;
                         if message.text.len() >= next_check {
                             draft.update(&message.text, |stage| {
@@ -630,6 +637,7 @@ async fn collect_turn(
                                 if text.len() > MAX_RESPONSE {
                                     return Err("模型回复过大".into());
                                 }
+                                progress.document(text, true);
                                 draft.update(text, |stage| emit_stage(window, &req.id, stage));
                                 if !draft.started {
                                     progress.update(text);

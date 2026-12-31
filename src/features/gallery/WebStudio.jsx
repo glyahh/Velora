@@ -1,6 +1,5 @@
 import {useState,useRef,useLayoutEffect} from 'react'
-import {ArrowLeft,ArrowUpRight,ArrowDownToLine,Check,ChevronRight,ChevronsLeftRight,Columns2,Copy,Feather,X,CodeXml,Plus} from 'lucide-react'
-import {previewText} from './localTaste'
+import {ArrowLeft,ArrowUpRight,ArrowDownToLine,Check,ChevronRight,ChevronsLeftRight,Columns2,Feather,X,CodeXml,Plus} from 'lucide-react'
 import {packHtml} from './packages'
 import {openDraftPreview,releasePreview} from './preview'
 import {exportArtwork,sha256} from './creationIpc'
@@ -77,7 +76,7 @@ function TrayHeader({tab,active,leave}){
 function TrayActions({apply,label,icon:Icon=Check,disabled=false,tools}){
  return <footer className="w-row">{tools}<button className="w-apply" disabled={disabled} onClick={apply}><Icon size={16}/>{label}</button></footer>
 }
-export function WebStudio({start:tab,set,close,confirmSend,receipt,active,draft,edit,source,engine,composer,field,home,review,mode,share,toggle}){
+export function WebStudio({start:tab,set,close,active,draft,edit,source,engine,composer,field,home,review,mode,share,toggle}){
  const [sign,signature]=useState(''),[name,rename]=useState(draft.name||'我的作品')
  const tray=useRef(null)
  const [find,query]=useState(''),[change,replace]=useState('')
@@ -92,7 +91,7 @@ export function WebStudio({start:tab,set,close,confirmSend,receipt,active,draft,
    const rect=c.getBoundingClientRect()
    const below=home&&innerHeight-rect.bottom>=115
    t.dataset.below=String(below)
-   const width=Math.min(rect.width,tab==='发送预演'?700:560,innerWidth-24)
+   const width=Math.min(rect.width,560,innerWidth-24)
    Object.assign(t.style,{width:width+'px',left:Math.min(innerWidth-width-12,Math.max(12,rect.x+(rect.width-width)/2))+'px',top:below?rect.bottom+10+'px':'auto',bottom:below?'auto':innerHeight-rect.top+10+'px',maxHeight:Math.max(86,below?innerHeight-rect.bottom-24:rect.top-24)+'px'})
   }
   function outside(e){if(!t.contains(e.target)&&!e.target.closest('[data-web-handle]'))close()}
@@ -102,7 +101,7 @@ export function WebStudio({start:tab,set,close,confirmSend,receipt,active,draft,
   observer.observe(c);window.addEventListener('resize',layout)
   document.addEventListener('pointerdown',outside,true)
   window.addEventListener('keydown',escape,true)
-  if(tab!=='发送预演')t.querySelector('button')?.focus({preventScroll:true})
+  t.querySelector('button')?.focus({preventScroll:true})
   return()=>{observer.disconnect();window.removeEventListener('resize',layout);document.removeEventListener('pointerdown',outside,true);window.removeEventListener('keydown',escape,true)}
  },[tab,home])
  const earlier=draft.versions.find(v=>v.id===active?.parentId)||draft.versions.find(v=>v.id!==active?.id)
@@ -118,13 +117,6 @@ export function WebStudio({start:tab,set,close,confirmSend,receipt,active,draft,
  }catch(e){reportFailure('导出失败',e)}finally{taking.current=false}
  }
  const methods=allMethods.slice(0,!['native','codex'].includes(engine.provider)?1:active?3:4)
- async function copy(){
- try{
- const material=previewText(draft.brief)
- if(!material)return reportFailure('还没有可复制的文字')
- await navigator.clipboard.writeText(material);reportSuccess('已复制文字')
- }catch(e){reportFailure('浏览器未允许复制',e)}
- }
  async function modify(){
  try{
  if(!find||change===find||active.html.split(find).length!==2)throw Error('请填写只出现一次的原文和新内容')
@@ -133,10 +125,6 @@ export function WebStudio({start:tab,set,close,confirmSend,receipt,active,draft,
  }
  if(tab==='对照'&&earlier)return <Compare list={[earlier,active]} close={()=>set('编辑')}/>
  return <section ref={tray} className="w-tray" aria-label={tab} key={tab}>
- {tab==='发送预演'?<div className="w-row w-receipt">
- <span role="status"><span className="w-dot"/>{receipt}</span>
- <div><button type="button" className="w-apply" onClick={confirmSend}>确认发送</button><button type="button" onClick={copy} title="复制要求和已启用的创作偏好" aria-label="复制要求"><Copy size={15}/></button><Action icon={X} label="返回输入" action={done}/></div>
- </div>:<>
  <TrayHeader tab={tab} active={active} leave={leave}/>
  {tab==='方式'&&<>
  <div className="w-methods">{methods.map((k,i)=><button key={k} onClick={()=>{mode(k);if(!i)toggle(false)}} aria-pressed={review===k}><Mark index={i}/>{k}</button>)}</div>
@@ -149,7 +137,6 @@ export function WebStudio({start:tab,set,close,confirmSend,receipt,active,draft,
  {tab==='导出'&&active&&<>
  <div className="w-inputs"><input aria-label="作品名称" maxLength={80} value={name} onChange={e=>rename(e.target.value)}/><Feather size={16}/><input placeholder="署名（可选）" aria-label="署名" maxLength={80} value={sign} onChange={e=>signature(e.target.value)}/></div>
  <TrayActions apply={take} disabled={!name.trim()} label="下载 HTML" icon={ArrowDownToLine}/>
- </>}
  </>}
  </section>
 }
