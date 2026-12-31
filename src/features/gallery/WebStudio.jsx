@@ -2,7 +2,7 @@ import {useState,useRef,useLayoutEffect} from 'react'
 import {ArrowDownToLine,Check,Feather,X,Plus} from 'lucide-react'
 import {packHtml} from './packages'
 import {exportArtwork,sha256} from './creationIpc'
-import {methods as allMethods} from './createSession'
+import {methodsFor} from './createSession'
 import {reportFailure,reportSuccess} from '@/components/studio/StudioNotice'
 
 import './web.css'
@@ -91,7 +91,7 @@ export function WebStudio({start:tab,close,active,draft,engine,composer,field,ho
  reportSuccess('已导出到下载目录',saved.path);close()
  }catch(e){reportFailure('导出失败',e)}finally{taking.current=false}
  }
- const methods=allMethods.slice(0,!['native','codex'].includes(engine.provider)?1:active?3:4)
+ const methods=methodsFor(engine.provider,!!active)
  return <section ref={tray} className="w-tray" aria-label={tab} key={tab}>
  <TrayHeader tab={tab} active={active} leave={leave}/>
  {tab==='方式'&&<>

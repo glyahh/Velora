@@ -1202,7 +1202,7 @@ export function AgentPage({
     if (active && !canSave) return reportFailure("请等待原稿加载完成");
     const selected=retry?.engine??config;
     const { label: _, ...engine } = engineChoice(selected, catalog);
-    if(retry && selected.provider!==config.provider)choice="直接创作";
+    if(retry?.method)choice=retry.method;
     if (!engine.model) return reportFailure("请选择具体模型");
     if (engine.provider==="native" && !selected.native) return configureNative();
     const id = crypto.randomUUID();
@@ -1320,7 +1320,7 @@ export function AgentPage({
       // Wait for the real output column after the composer has left the landing view.
       await new Promise<void>(resolve => requestAnimationFrame(()=>requestAnimationFrame(()=>resolve())));
       job.signal.throwIfAborted();
-      const {result,work}=await createSession(request,native,job,measure(stage.current),slot,origin,choice,share,origin ? adopted : undefined);
+      const {result,work}=await createSession(request,native,job,measure(stage.current),slot,origin,choice,!retry?.engine && share,origin ? adopted : undefined);
       const run=job.current();
       if(!run)return;
       job.signal.throwIfAborted();
@@ -1540,7 +1540,7 @@ export function AgentPage({
             <AgentExchange
               key={turn.id}
               turn={turn}
-              settings={{config,catalog}}
+              settings={{config,catalog,method,editing:!!turn.input?.version}}
               resend={turn===draft.turns.at(-1) && !referenceTurn && !busy && !visual.open && !annotations.open && !panel &&
                 turn.input && turn.result.state!=="running" ? (text,options)=>void generate(method,{turn,text,...options}) : undefined}
               live={live?.id === turn.id ? live : undefined}
