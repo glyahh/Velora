@@ -140,3 +140,12 @@
 .gallery-choice img { width: 56px; height: 36px; object-fit: cover; border-radius: var(--radius-xs); }
 .gallery-choice svg { flex: none; margin-inline: 19px; color: var(--studio-ink-secondary); }
 .gallery-choice span { overflow-wrap: anywhere; }
+
+.studio-agent[data-art] .agent-output .composer.agent-composer:has(.engine) {
+  padding-block: 9px 6px;
+  row-gap: 3px;
+}
+.studio-agent[data-art] .agent-output .agent-composer:has(.engine) :is(textarea, .brief-ink) {
+  padding-block: 2px;
+  min-height: calc(2lh + 4px);
+}
