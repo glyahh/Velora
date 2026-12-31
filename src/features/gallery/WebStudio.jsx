@@ -1,7 +1,6 @@
 import {useState,useRef,useLayoutEffect} from 'react'
-import {ArrowLeft,ArrowDownToLine,Check,ChevronsLeftRight,Feather,X,Plus} from 'lucide-react'
+import {ArrowDownToLine,Check,Feather,X,Plus} from 'lucide-react'
 import {packHtml} from './packages'
-import {openDraftPreview,releasePreview} from './preview'
 import {exportArtwork,sha256} from './creationIpc'
 import {methods as allMethods} from './createSession'
 import {reportFailure,reportSuccess} from '@/components/studio/StudioNotice'
@@ -14,28 +13,6 @@ function Mark({index}){
  return <svg className="w-mark" viewBox="0 0 58 36" fill="none" stroke="currentColor" strokeWidth="1.2" aria-hidden="true">
  {[0,1,2,3].map(i=><ellipse key={i} cx={29+(i-1.5)*[0,3,4,1.2][index]} cy="18" rx={index===0?10+i*2.5:16} ry={index===3?6:10} transform={'rotate('+(-23+(i-1.5)*[0,12,0,32][index])+' 29 18)'} opacity={.24+.23*i}/>)}
  <circle cx={index===0?44:29} cy={index===0?12:18} r="2.3" fill="currentColor" stroke="none"/></svg>
-}
-function CompareFrame({version,index,pos}){
- const [url,setUrl]=useState('')
- useLayoutEffect(()=>{
-  let active=true, ticket
-  packHtml(version.html).then(openDraftPreview).then(value=>{
-   if(!active)return releasePreview(value)
-   ticket=value;setUrl(value.url)
-  }).catch(e=>{if(active)reportFailure('无法打开对照稿',e)})
-  return ()=>{active=false;if(ticket)void releasePreview(ticket)}
- },[version])
- return url?<iframe inert title={'稿件 v'+version.number} sandbox="allow-scripts" style={{clipPath:index?'inset(0 0 0 '+pos+'%)':'none'}} src={url}/>:null
-}
-function Compare({list,close}){
- const [pos,set]=useState(53)
- const ref=useRef()
- useLayoutEffect(()=>{const el=ref.current;el.showModal();return()=>el.close()},[])
- return <dialog className="w-compare" aria-label="拖动对照" ref={ref} onCancel={close}>
- <div className="w-row"><Action label="返回编辑" icon={ArrowLeft} action={close}/><strong>对照</strong><span/></div>
- <div className="w-art">{list.map((v,i)=><CompareFrame key={v.id} version={v} index={i} pos={pos}/>)}
- <i style={{left:pos+'%'}}><ChevronsLeftRight/></i><input type="range" aria-label="对照当前稿" value={pos} onChange={e=>set(+e.target.value)}/></div>
- <div className="w-row"><span>v{list[0].number}</span><span>v{list[1].number}</span></div></dialog>
 }
 export function ImportWork({open,file}){
 
@@ -103,7 +80,6 @@ export function WebStudio({start:tab,close,active,draft,engine,composer,field,ho
   t.querySelector('button')?.focus({preventScroll:true})
   return()=>{observer.disconnect();window.removeEventListener('resize',layout);document.removeEventListener('pointerdown',outside,true);window.removeEventListener('keydown',escape,true)}
  },[tab,home])
- const earlier=draft.versions.find(v=>v.id===active?.parentId)||draft.versions.find(v=>v.id!==active?.id)
  const taking=useRef(false)
  async function take(){
  if(!active || taking.current)return
@@ -116,7 +92,6 @@ export function WebStudio({start:tab,close,active,draft,engine,composer,field,ho
  }catch(e){reportFailure('导出失败',e)}finally{taking.current=false}
  }
  const methods=allMethods.slice(0,!['native','codex'].includes(engine.provider)?1:active?3:4)
- if(tab==='对照'&&earlier)return <Compare list={[earlier,active]} close={close}/>
  return <section ref={tray} className="w-tray" aria-label={tab} key={tab}>
  <TrayHeader tab={tab} active={active} leave={leave}/>
  {tab==='方式'&&<>

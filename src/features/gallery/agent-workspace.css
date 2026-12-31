@@ -504,8 +504,25 @@
 .agent-conversation .thought-content {
   transition: grid-template-rows .29s var(--ease-swiss), opacity .19s ease;
 }
-.agent-conversation .thought-step[data-status="active"] .thought-item:first-child::before {
-  background: var(--step-color);
+.agent-conversation .thought-step[data-status="active"] .thought-item:nth-last-child(1 of .thought-item)::before {
+  background: var(--studio-accent);
+}
+.thought-item > .thought-count {
+  margin-left: auto;
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: color-mix(in srgb, var(--step-muted) 82%, transparent);
+}
+@keyframes velora-dot {
+  0%, 100% { opacity: .48; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.42); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .agent-conversation .thought-step[data-status="active"] .thought-item:nth-last-child(1 of .thought-item)::before {
+    animation: velora-dot 1.4s ease-in-out infinite;
+  }
 }
 .agent-step-wait {
   margin: 3px 0 3px 14px;

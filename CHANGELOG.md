@@ -1,8 +1,8 @@
 # Changes
 
-## Velora 0.5.2 (review snapshot)
+## Velora 0.5.3 (review snapshot)
 
-Refine canvas editing and annotations.
+Refine progress feedback and retry handling.
 
 ## [Velora 0.4.1](https://github.com/glyahh/Velora/releases/tag/v0.4.1)
 

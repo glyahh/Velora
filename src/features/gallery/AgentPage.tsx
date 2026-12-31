@@ -550,8 +550,6 @@ export function AgentPage({
     enabled: canSave && !controlsDisabled && !showRef && !annotations.open && !panel && !web,
     annotate: annotations.select,
     save: source => append(source, "局部文字编辑", draft.brief),
-    source: () => { if (active) { setHtml(active.html); setPanel("input"); } },
-    compare: active && draft.versions.some(version => version.id !== active.id) ? () => setWeb("对照") : undefined,
   });
   const { control, focused } = useFocusPreview(stage, canSave && !extracting && !busy && !showRef && !annotations.open && !panel && !visual.open);
   useEffect(()=>{if(focused||panel||busy||historyOpen)setWeb("")},[focused,panel,busy,historyOpen])
@@ -1337,6 +1335,7 @@ export function AgentPage({
       if (!stopped) {
         const error=job.signal.reason ?? e;
         if (String(error).includes("生成超时")) reportFailure("生成超时", error);
+        else if(e instanceof CandidateError) reportFailure("预览失败",error);
         else if(draft.linkTask) reportFailure(/401|403|oauth|unauthorized|登录|密钥|授权/i.test(String(error)) ? "模型授权失败":"模型请求失败",error);
         else report(error);
       }

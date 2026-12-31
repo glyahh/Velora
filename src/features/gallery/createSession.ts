@@ -1,6 +1,6 @@
-import { createArtwork, prepareContinuity, readContinuity, sha256, type Board, type Options, type Request } from './creationIpc';
+import { checkArtwork, createArtwork, prepareContinuity, readContinuity, sha256, type Board, type Options, type Request } from './creationIpc';
 import type { Version } from './drafts';
-import type { NativeSettings } from './nativeAgent';
+import { CandidateError, type NativeSettings } from './nativeAgent';
 import type { useGeneration } from './generation';
 
 type Job = NonNullable<ReturnType<ReturnType<typeof useGeneration>['begin']>>;
@@ -40,7 +40,27 @@ export async function createSession(input:Input, native:NativeSettings|undefined
   });
   job.signal.throwIfAborted();
   if(result.id!==input.id || result.calls.length>options.maxCalls)throw Error('创作回执不一致');
-  if(result.status==='failed') throw Error(result.reason || '未取得可用稿件');
+  if(result.status==='failed'){
+    // Retry only an isolated local preview. Never rerun the provider or accept a failed check.
+    const attempt=result.attempts.find(a=>a.tag==='draft' && !a.study);
+    if(!active || !attempt || attempt.usable || attempt.html===active.html ||
+       result.reason!=='没有可确认的完整稿件，已保留本轮尝试') throw Error(result.reason || '未取得可用稿件');
+    const empty=attempt.views.some(v=>v.findings.includes('empty'));
+    const transient=attempt.error ? ['观察作品超时','无法在隔离画布中观察作品','画板实测尺寸不符','作品观察已结束'].includes(attempt.error) : empty;
+    if(!transient) throw new CandidateError(attempt.error || '草稿未通过试开，原稿已保留');
+    if(attempt.sha256!==await sha256(attempt.html)) throw new CandidateError('草稿内容不一致，原稿已保留');
+    job.signal.throwIfAborted();
+    job.progress('recheck');
+    const check=await checkArtwork(input.id,attempt.html,board);
+    job.signal.throwIfAborted();
+    if(check.id!==input.id || check.sha256!==attempt.sha256 || !check.usable)
+      throw new CandidateError(check.error || '草稿复查未通过，原稿已保留');
+    // The local retry verifies rendering only. Keep the original adopted until manual review.
+    result.status='pending';
+    result.selected='draft';
+    result.reason='已重新试开，交互待确认';
+    result.attempts=result.attempts.map(a=>a===attempt ? {...a,...check,note:result.reason} : a);
+  }
   if(base){
     const latest=(await readContinuity(slot)).base;
     if(result.baseSha256!==base.sourceSha256 || latest?.versionId!==base.versionId ||
