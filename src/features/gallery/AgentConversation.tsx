@@ -441,18 +441,12 @@ export function AgentExchange({ turn, live, versions, activeId, displayedId, pre
         })}
       </ThoughtChain>
       {showStorageLimit && <p className="agent-result" role="status">本稿暂不跨天保存记录</p>}
-      {!!turn.requests?.length && <details className="agent-result">
-        <summary>本轮请求 · {turn.requests.length}</summary>
-        {turn.requests.map((call,i) => <div key={i}>
-          第 {i+1} 次 · {call.frames} 张图 · 输入 {call.input ?? "未知"} · 缓存 {call.cached ?? "未知"} · 输出 {call.output ?? "未知"} · 估价 {call.estimate ?? "未知"} · 实扣 {call.billed ?? "未知"}
-        </div>)}
-      </details>}
       {(result.state === "answered" || (running && live?.answer)) && (
         <p className="agent-reply flow-answer" data-studio-content="assistant">
           {result.state === "answered" ? result.answer : live?.answer}
         </p>
       )}
-      {ready && !previewLoading && result.summary && (
+      {unverified && !previewLoading && result.summary && (
         <p className="agent-reply flow-answer" data-studio-content="assistant">{result.summary}</p>
       )}
       {(running || previewLoading) && current && (
