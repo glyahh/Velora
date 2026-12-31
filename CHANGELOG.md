@@ -1,8 +1,8 @@
 # Changes
 
-## Velora 0.5.4.9 (review snapshot)
+## Velora 0.5.4.10 (review snapshot)
 
-Keep conversation position and spacing stable.
+Reserve two lines in the composer.
 
 ## [Velora 0.4.1](https://github.com/glyahh/Velora/releases/tag/v0.4.1)
 
