@@ -1,4 +1,4 @@
-﻿import { ArrowUpRight, ArrowUp, Pencil, RotateCcw, X } from "lucide-react";
+﻿import { ArrowUpRight, ArrowUp, Plus, Pencil, RotateCcw, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ThoughtChain, ThoughtChainItem, ThoughtChainStep } from "@/components/ui/components-ai-thought-chain";
 
@@ -10,6 +10,9 @@ export type TurnResult =
   | { state: "running" | "stopped" | "interrupted" }
   | { state: "failed"; candidateIssue?: string }
   | { state: "ready"; versionId: string; number: number; summary: string; unverified?: true };
+import {referenceFromFile, type Reference} from "./reference";
+import {reportFailure} from "@/components/studio/StudioNotice";
+export type ReplayOptions = {files:Reference[]};
 export type AgentTurn = {
   details?: Partial<Record<ProgressStep,string[]>>;
   requests?: {step:string; frames:number; input:number|null; cached:number|null; output:number|null; estimate:number|null; billed:number|null}[];
@@ -18,6 +21,7 @@ export type AgentTurn = {
   input?: {
     version?: number;
     versionId?: string;
+    files?: Reference[];
     frames: number;
     annotated: boolean;
     annotations?: { x: number; y: number; text: string }[];
@@ -183,8 +187,23 @@ function turnSteps(turn: AgentTurn, live?: LiveTurn): readonly ProgressStep[] {
   return ["read"];
 }
 
-function LastMessage({text, resend, disabled}: {text:string; resend:(text:string)=>void; disabled:boolean}) {
+function LastMessage({text, resend, disabled, initial}: {initial:Reference[]; text:string; resend:(text:string, options:ReplayOptions)=>void; disabled:boolean}) {
   const [value,setValue]=useState<string>();
+  const [files,setFiles]=useState(initial);
+  const [loading,setLoading]=useState(false);
+  const picker=useRef<HTMLInputElement>(null);
+  const replacing=useRef<number|undefined>(undefined);
+  function pick(index?:number){replacing.current=index;picker.current?.click()}
+  async function attach(items:File[]){
+    if(!items.length)return;
+    const at=replacing.current;
+    setLoading(true);
+    try{
+      const added=await Promise.all(items.map(file=>referenceFromFile(file)));
+      setFiles(old=>at===undefined?[...old,...added]:[...old.slice(0,at),...added,...old.slice(at+1)]);
+    }catch(e){reportFailure("附件读取失败",e)}
+    finally{setLoading(false)}
+  }
   const pen=useRef<HTMLButtonElement>(null);
   const field=useRef<HTMLTextAreaElement>(null);
   useLayoutEffect(()=>{
@@ -199,31 +218,39 @@ function LastMessage({text, resend, disabled}: {text:string; resend:(text:string
   }
   if(value===undefined)return <div className="agent-last-message">
     <button type="button" className="agent-icon agent-rewrite" title="直接重发" aria-label="直接重发"
-      disabled={disabled} onClick={()=>resend(text)}><RotateCcw size={14}/></button>
+      disabled={disabled} onClick={()=>resend(text,{files:initial})}><RotateCcw size={14}/></button>
     <button type="button" ref={pen} className="agent-icon agent-rewrite" title="编辑上一条消息" aria-label="编辑上一条消息"
-      disabled={disabled} onClick={()=>setValue(text)}><Pencil size={14}/></button>
+      disabled={disabled} onClick={()=>{setFiles(initial);setValue(text)}}><Pencil size={14}/></button>
     <p className="agent-message" data-studio-content="user">{text}</p>
   </div>;
   return <form className="agent-rewrite-form" onSubmit={e=>{
     e.preventDefault();
-    if(!disabled && value.trim())resend(value);
+    if(!disabled && !loading && value.trim())resend(value,{files});
   }}>
+    <input ref={picker} hidden type="file" multiple aria-label="选择重发附件" onChange={e=>{
+      const items=Array.from(e.target.files??[]);e.target.value="";void attach(items)
+    }}/>
+    {files.map((file,i)=><div className="replay-file" key={i}>
+      <button type="button" disabled={loading} title={file.label} aria-label={"替换 "+file.label} onClick={()=>pick(i)}>{file.label}</button>
+      <button type="button" className="agent-icon" disabled={loading} aria-label={"移除 "+file.label} onClick={()=>setFiles(files.filter((_,j)=>j!==i))}><X size={13}/></button>
+    </div>)}
     <textarea ref={field} rows={2} aria-label="修改上一条消息" value={value}
       onChange={e=>setValue(e.target.value)} onKeyDown={e=>{
         if(e.nativeEvent.isComposing || e.nativeEvent.keyCode===229)return;
         if(e.key==="Escape"){e.preventDefault();e.stopPropagation();cancel()}
         if(e.key==="Enter" && !e.shiftKey){e.preventDefault();if(!e.repeat)e.currentTarget.form?.requestSubmit()}
       }}/>
-    <div>
+    <div className="replay-actions">
+      <button type="button" className="agent-icon" disabled={loading} title="添加附件" aria-label="添加重发附件" onClick={()=>pick()}><Plus size={16}/></button>
       <button type="button" className="agent-icon" aria-label="取消修改" title="取消修改" onClick={cancel}><X size={16}/></button>
-      <button type="submit" className="agent-icon agent-submit" data-studio-accent disabled={disabled || !value.trim()}
+      <button type="submit" className="agent-icon agent-submit" data-studio-accent disabled={disabled || loading || !value.trim()}
         aria-label="重新发送" title="重新发送"><ArrowUp size={16}/></button>
     </div>
   </form>;
 }
 
 export function AgentExchange({ turn, live, versions, activeId, displayedId, previewState, disabled, select, resend }: {
-  resend?: (text:string)=>void;
+  resend?: (text:string, options:ReplayOptions)=>void;
   turn: AgentTurn;
   live?: LiveTurn;
   versions: readonly { id: string; number: number }[];
@@ -299,7 +326,7 @@ export function AgentExchange({ turn, live, versions, activeId, displayedId, pre
 
   return (
     <article className="agent-exchange">
-      {resend ? <LastMessage text={turn.brief} resend={resend} disabled={disabled}/> :
+      {resend ? <LastMessage initial={input?.files??[]} text={turn.brief} resend={resend} disabled={disabled}/> :
         <p className="agent-message" data-studio-content="user">{turn.brief}</p>}
       <ThoughtChain>
         {steps.map((step) => {

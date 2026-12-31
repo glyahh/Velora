@@ -1,8 +1,8 @@
 # Changes
 
-## Velora 0.5.4.1 (review snapshot)
+## Velora 0.5.4.2 (review snapshot)
 
-Resend a previous request directly.
+Add, replace or remove attachments before resending.
 
 ## [Velora 0.4.1](https://github.com/glyahh/Velora/releases/tag/v0.4.1)
 
