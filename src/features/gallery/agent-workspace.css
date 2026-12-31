@@ -215,7 +215,8 @@
   height: 4px;
   margin-top: 8px;
   border-radius: 50%;
-  background: color-mix(in srgb, var(--studio-bg) 35%, var(--studio-ink));
+  --step-gray: color-mix(in srgb, var(--studio-bg) 35%, var(--studio-ink));
+  background: var(--step-gray);
 }
 .agent-reply { color: color-mix(in srgb, var(--studio-bg) 86%, var(--studio-ink)); }
 .agent-message, .agent-reply { text-wrap: balance; }
@@ -505,7 +506,7 @@
   transition: grid-template-rows .29s var(--ease-swiss), opacity .19s ease;
 }
 .agent-conversation .thought-step[data-status="active"] .thought-item:nth-last-child(1 of .thought-item)::before {
-  background: var(--studio-accent);
+  background: var(--active-dot, var(--studio-accent));
 }
 .thought-item > .thought-count {
   margin-left: auto;
@@ -516,12 +517,12 @@
   color: color-mix(in srgb, var(--step-muted) 82%, transparent);
 }
 @keyframes velora-dot {
-  0%, 100% { opacity: .48; transform: scale(1); }
-  50% { opacity: 1; transform: scale(1.42); }
+  0%, 100% { --active-dot: var(--step-gray); }
+  50% { --active-dot: var(--studio-accent); }
 }
 @media (prefers-reduced-motion: no-preference) {
   .agent-conversation .thought-step[data-status="active"] .thought-item:nth-last-child(1 of .thought-item)::before {
-    animation: velora-dot 1.4s ease-in-out infinite;
+    animation: velora-dot 1.6s steps(1, end) infinite;
   }
 }
 .agent-step-wait {
