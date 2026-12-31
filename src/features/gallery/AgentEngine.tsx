@@ -799,6 +799,7 @@ export function ReplayModel({config,catalog,change}:{
     (t.id==="native" ? !!config.native && !!config.models.native : catalog[t.id]?.available || !!config.commands[t.id]))
   const tool=tools.find(t=>t.id===config.provider)??tools[0]
   const model=selectedModel(config,tool)
+  const levels=availableEfforts(tool,model,catalog)
   return <div className="replay-options">
     <select aria-label="重发模型" title={engineChoice(config,catalog).label} value={JSON.stringify([tool.id,model])}
       onChange={e=>{
@@ -812,5 +813,12 @@ export function ReplayModel({config,catalog,change}:{
         </optgroup>
       })}
     </select>
+    {levels.length>0 && <select aria-label="重发思考强度" title="思考强度"
+      value={engineChoice(config,catalog).effort??""} onChange={e=>change({...config,efforts:{
+        ...config.efforts,[tool.id]:{...config.efforts[tool.id],[model]:e.target.value}
+      }})}>
+      <option value="">默认</option>
+      {levels.map(level=><option key={level} value={level}>{effortLabels[level]}</option>)}
+    </select>}
   </div>
 }

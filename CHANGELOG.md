@@ -1,8 +1,8 @@
 # Changes
 
-## Velora 0.5.4.3 (review snapshot)
+## Velora 0.5.4.4 (review snapshot)
 
-Choose a model independently for a resend.
+Select reasoning effort for a resend.
 
 ## [Velora 0.4.1](https://github.com/glyahh/Velora/releases/tag/v0.4.1)
 
