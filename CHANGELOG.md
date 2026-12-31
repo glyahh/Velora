@@ -1,8 +1,8 @@
 # Changes
 
-## Velora 0.5.4.16 (review snapshot)
+## Velora 0.5.4.17 (review snapshot)
 
-Fade in the title bar after entering Agent.
+Share composer spacing across the start and editing views.
 
 ## [Velora 0.4.1](https://github.com/glyahh/Velora/releases/tag/v0.4.1)
 
