@@ -10,10 +10,9 @@ import { copyFrontend, frontendDigest, frontendOverride, publicSourceTree, unrev
 const root = fileURLToPath(new URL("..", import.meta.url));
 const target = "x86_64-pc-windows-msvc";
 const embeddedCheck = "velora-embedded-frontend-v1";
-const packageCheck = "velora-windows-package-v1";
+const packageCheck = "velora-windows-package-v2";
 const json = file => JSON.parse(readFileSync(file, "utf8"));
 const sha256 = file => createHash("sha256").update(readFileSync(file)).digest("hex");
-const productionApplication = { identifier: "com.personal-design-studio.desktop", executable: "personal-design-studio.exe" };
 
 function windowsApplication(config) {
   const { identifier, mainBinaryName = "personal-design-studio" } = config;
@@ -45,11 +44,31 @@ export function verifyEmbedded(executable, directory) {
   }
 }
 
-export function verifyInstallPackage(receiptPath, installerPath) {
+async function readNsisExecutable(installer, name) {
+  // Extract only the application, into an empty in-memory filesystem. Reject duplicate names.
+  const { default: SevenZip } = await import("7z-wasm");
+  const archive = await SevenZip({ print() {}, printErr() {} });
+  const fs = archive.FS;
+  fs.writeFile("/setup.exe", installer);
+  fs.mkdir("/payload");
+  fs.chdir("/payload");
+  // Emscripten also sets the host exit code. Propagate failure through the assertion.
+  const previous = process.exitCode;
+  try {
+    assert.equal(archive.callMain(["e", "-tNsis", "-aou", "/setup.exe", name]), 0, "NSIS extraction failed");
+  } finally {
+    process.exitCode = previous;
+  }
+  assert.deepEqual(fs.readdir(".").filter(file => file !== "." && file !== ".."), [name],
+    "Expected exactly one NSIS application executable");
+  return Buffer.from(fs.readFile(name));
+}
+
+export async function verifyInstallPackage(receiptPath, installerPath) {
   const receipt = json(receiptPath);
   assert.equal(receipt.check, packageCheck, "A verified Windows package receipt is required");
   const application = windowsApplication(json(join(root, "src-tauri/tauri.conf.json")));
-  assert.deepEqual(receipt.application ?? productionApplication, application,
+  assert.deepEqual(receipt.application, application,
     "The package was built for a different Windows application");
   const installer = realpathSync(installerPath);
   const checkInstaller = () =>
@@ -60,6 +79,8 @@ export function verifyInstallPackage(receiptPath, installerPath) {
   };
   checkInstaller();
   checkInputs();
+  const payload = await readNsisExecutable(readFileSync(installer), application.executable);
+  assert(payload.equals(readFileSync(receipt.executable.path)), "NSIS payload differs from the verified executable");
   assert.deepEqual(verifyEmbedded(receipt.executable.path, receipt.frontend.directory), receipt.embedded,
     "Embedded frontend verification differs from the package receipt");
   checkInputs();
@@ -68,14 +89,14 @@ export function verifyInstallPackage(receiptPath, installerPath) {
 }
 
 export function checkBundledExecutable(compiled, bundled) {
-  if (compiled.equals(bundled)) return;
-  // Tauri 2.9 resolves the marker through the PE section and replaces three bytes.
-  assert.equal(compiled.length, bundled.length, "Bundling changed the executable size");
-  const marker = compiled.findIndex((byte, offset) => byte !== bundled[offset]);
+  const marker = Buffer.from("__TAURI_BUNDLE_TYPE_VAR_UNK");
+  const start = compiled.indexOf(marker);
+  const end = start + marker.length;
   assert(
-    compiled.subarray(marker, marker + 3).equals(Buffer.from("UNK")) &&
-      bundled.subarray(marker, marker + 3).equals(Buffer.from("NSS")) &&
-      compiled.subarray(marker + 3).equals(bundled.subarray(marker + 3)),
+    start >= 0 && compiled.lastIndexOf(marker) === start &&
+      compiled.subarray(0, end - 3).equals(bundled.subarray(0, end - 3)) &&
+      bundled.subarray(end - 3, end).equals(Buffer.from("NSS")) &&
+      compiled.subarray(end).equals(bundled.subarray(end)),
     "Bundling changed the executable beyond its Tauri NSIS marker",
   );
 }
@@ -134,25 +155,32 @@ export async function packageWindows({ approved, evidence, verifyInput, cache })
   assert(readFileSync(executable).equals(compiled), "Executable changed during frontend verification");
   run(["bundle", "--target", target, "--features", "tauri/custom-protocol", "--bundles", "nsis", "--config", config]);
   await check();
-  const bundled = readFileSync(executable);
-  checkBundledExecutable(compiled, bundled);
-  assert.deepEqual(verifyEmbedded(executable, directory), embedded, "Bundled executable differs from the verified frontend");
-  const executableSha256 = createHash("sha256").update(bundled).digest("hex");
-  assert.equal(sha256(executable), executableSha256, "Bundled executable changed during frontend verification");
-  await check();
-
   const nsis = join(release, "bundle", "nsis");
   const version = json(join(root, "src-tauri/tauri.conf.json")).version;
   const installers = readdirSync(nsis).filter(name => name.endsWith(`_${version}_x64-setup.exe`));
   assert.equal(installers.length, 1, "Expected exactly one NSIS release candidate");
   const installer = join(nsis, installers[0]);
+  // Tauri restores the build output after writing the NSIS marker to the packaged copy.
+  const setup = readFileSync(installer);
+  const installerSha256 = createHash("sha256").update(setup).digest("hex");
+  const bundled = await readNsisExecutable(setup, application.executable);
+  checkBundledExecutable(compiled, bundled);
+  const payload = join(evidence, "payload", application.executable);
+  mkdirSync(dirname(payload));
+  writeFileSync(payload, bundled, { flag: "wx" });
+  const executableSha256 = createHash("sha256").update(bundled).digest("hex");
+  assert.deepEqual(verifyEmbedded(payload, directory), embedded, "NSIS payload differs from the verified frontend");
+  await check();
+  assert.equal(sha256(payload), executableSha256, "NSIS payload changed during verification");
+  assert.equal(sha256(installer), installerSha256, "Installer changed during verification");
   const receipt = {
     check: packageCheck,
     application,
     frontend: { ...approved, directory },
     embedded,
-    executable: { path: executable, sha256: executableSha256 },
-    installer: { path: installer, sha256: sha256(installer) },
+    compiledSha256: createHash("sha256").update(compiled).digest("hex"),
+    executable: { path: payload, sha256: executableSha256 },
+    installer: { path: installer, sha256: installerSha256 },
     version,
   };
   writeFileSync(join(evidence, "package-receipt.json"), JSON.stringify(receipt, null, 2), { flag: "wx" });
@@ -197,7 +225,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const [action, proof, output] = process.argv.slice(2);
   if (action === "verify-install") {
     assert(proof && output, "Pass the verified package receipt and the installer path");
-    console.log(JSON.stringify(verifyInstallPackage(proof, output)));
+    console.log(JSON.stringify(await verifyInstallPackage(proof, output)));
   } else if (action === "package-app") {
     assert(proof && output, "Pass the accepted browser entry and a new package directory");
     await packageAcceptedApp(proof, output);

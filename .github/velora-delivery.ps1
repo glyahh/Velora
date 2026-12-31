@@ -178,8 +178,8 @@ function Install-DeliveryCandidate($Run, $Candidate, $Backup) {
     & "$PSScriptRoot/velora-install.ps1" @install
 }
 
-function Start-DeliveryApplication($Run, $Candidate, $Backup, [string]$Executable) {
-    if ((Get-FileHash -LiteralPath $Executable -Algorithm SHA256).Hash -ne $Candidate.Verified.executableSha256) {
+function Open-DeliveryWindow($Run, [string]$Executable, [string]$ExpectedHash) {
+    if ((Get-FileHash -LiteralPath $Executable -Algorithm SHA256).Hash -ne $ExpectedHash) {
         throw 'The installed executable changed before launch.'
     }
     $process = Start-Process -FilePath $Executable -WorkingDirectory $Run.InstallDirectory -WindowStyle Normal -PassThru
@@ -193,6 +193,11 @@ function Start-DeliveryApplication($Run, $Candidate, $Backup, [string]$Executabl
     if ($process.MainWindowTitle -ne 'Velora' -or $process.MainWindowHandle -eq [IntPtr]::Zero -or $process.Path -ine $Executable) {
         throw 'The verified executable did not display its Velora window.'
     }
+    return $process
+}
+
+function Start-DeliveryApplication($Run, $Candidate, $Backup, [string]$Executable) {
+    $process = Open-DeliveryWindow $Run $Executable $Candidate.Verified.executableSha256
     $after = Join-Path $Run.Evidence 'library-after-launch.json'
     Invoke-DeliveryStep $Run.Node @("$PSScriptRoot/velora-library-proof.mjs", $Backup.Database, $after, $Backup.Receipt.LibraryBefore) (
         Join-Path $Run.Evidence 'library-after-launch.log')

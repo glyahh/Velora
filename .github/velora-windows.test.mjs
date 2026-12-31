@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { copyFileSync, existsSync, mkdirSync, mkdtempDisposableSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempDisposableSync, readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,7 +21,8 @@ function fixture(t) {
   writeFileSync(installer, "installer checked at packaging time");
   const sha256 = createHash("sha256").update("installer checked at packaging time").digest("hex");
   const result = {
-    check: "velora-windows-package-v1",
+    check: "velora-windows-package-v2",
+    application: { identifier: "com.personal-design-studio.desktop", executable: "personal-design-studio.exe" },
     installer: { path: installer, sha256 },
     executable: { path: installer, sha256 },
     frontend: { directory, digest: frontendDigest(directory) },
@@ -68,44 +69,72 @@ test("a Git-clean checkout with ignored private artwork cannot issue a public re
   assert.throws(publicSourceTree, /private artwork/i);
 });
 
-test("a legacy receipt cannot authorize an install", t => {
+test("a legacy receipt without a verified NSIS payload cannot authorize an install", async t => {
   const { installer, receipt, result } = fixture(t);
-  writeFileSync(receipt, JSON.stringify({ installer: result.installer }));
-  assert.throws(() => verifyInstallPackage(receipt, installer), /verified Windows package receipt is required/);
+  writeFileSync(receipt, JSON.stringify({ ...result, check: "velora-windows-package-v1" }));
+  await assert.rejects(() => verifyInstallPackage(receipt, installer), /verified Windows package receipt is required/);
 });
 
-test("the installer selected for an upgrade must match its verified package", t => {
+test("the installer selected for an upgrade must match its verified package", async t => {
   const { directory, installer, receipt, result } = fixture(t);
   writeFileSync(receipt, JSON.stringify(result));
   const otherInstaller = join(directory, "other-setup.exe");
   writeFileSync(otherInstaller, "a different installer");
-  assert.throws(() => verifyInstallPackage(receipt, otherInstaller), /Installer differs/);
+  await assert.rejects(() => verifyInstallPackage(receipt, otherInstaller), /Installer differs/);
   writeFileSync(installer, "modified after packaging");
-  assert.throws(() => verifyInstallPackage(receipt, installer), /Installer differs/);
+  await assert.rejects(() => verifyInstallPackage(receipt, installer), /Installer differs/);
 });
 
-test("a package for another application cannot authorize this profile's upgrade", t => {
+test("a package for another application cannot authorize this profile's upgrade", async t => {
   const { installer, receipt, result } = fixture(t);
   result.application = { identifier: "com.example.delivery", executable: "example.exe" };
   writeFileSync(receipt, JSON.stringify(result));
-  assert.throws(() => verifyInstallPackage(receipt, installer), /different Windows application/);
+  await assert.rejects(() => verifyInstallPackage(receipt, installer), /different Windows application/);
 });
 
-test("the embedded verifier cannot be replaced with an ordinary executable", t => {
+test("a matching checksum alone cannot authorize a non-NSIS file", async t => {
   const { directory, installer, receipt, frontend, result } = fixture(t);
   assert.throws(() => verifyEmbedded(installer, directory), /no embedded frontend verifier/);
   writeFileSync(receipt, JSON.stringify(result));
-  assert.throws(() => verifyInstallPackage(receipt, installer), /no embedded frontend verifier/);
+  await assert.rejects(() => verifyInstallPackage(receipt, installer), /NSIS/);
   // A modification of the staged frontend is rejected before any executable is run.
   writeFileSync(frontend, "<title>Changed after packaging</title>");
-  assert.throws(() => verifyInstallPackage(receipt, installer), /Verified frontend differs/);
+  await assert.rejects(() => verifyInstallPackage(receipt, installer), /Verified frontend differs/);
 });
 
 test("bundling may only change the Tauri NSIS marker", () => {
   const compiled = Buffer.from("program __TAURI_BUNDLE_TYPE_VAR_UNK assets");
-  checkBundledExecutable(compiled, Buffer.from(compiled));
+  assert.throws(() => checkBundledExecutable(compiled, Buffer.from(compiled)));
   checkBundledExecutable(compiled, Buffer.from("program __TAURI_BUNDLE_TYPE_VAR_NSS assets"));
-  checkBundledExecutable(Buffer.from("program\0UNK\0assets"), Buffer.from("program\0NSS\0assets"));
+  assert.throws(() => checkBundledExecutable(Buffer.from("program\0UNK\0assets"), Buffer.from("program\0NSS\0assets")));
+  assert.throws(() => checkBundledExecutable(compiled, Buffer.from("program __TAURI_BUNDLE_TYPE_VAR_MSI assets")));
   assert.throws(() => checkBundledExecutable(compiled, Buffer.from("program __TAURI_BUNDLE_TYPE_VAR_NSS asSetS")),
     /changed the executable beyond/);
 });
+
+if (process.env.VELORA_PACKAGE_RECEIPT) {
+  test("real NSIS extraction rejects a receipt pointing at a different build output", async t => {
+    const receipt = process.env.VELORA_PACKAGE_RECEIPT;
+    const result = JSON.parse(readFileSync(receipt, "utf8"));
+    const verified = await verifyInstallPackage(receipt, result.installer.path);
+    assert.equal(verified.executableSha256, result.executable.sha256);
+    const scratch = mkdtempDisposableSync(join(tmpdir(), "velora-wrong-payload-"));
+    t.after(() => scratch.remove());
+    const bytes = readFileSync(result.executable.path);
+    const marker = Buffer.from("__TAURI_BUNDLE_TYPE_VAR_NSS");
+    const original = Buffer.from(bytes);
+    // The executable also contains a literal NSS string in its bundle type lookup.
+    for (let offset = bytes.indexOf(marker); ; offset = bytes.indexOf(marker, offset + 1)) {
+      assert.notEqual(offset, -1, "No Tauri marker reproduces the compiled binary");
+      original.write("UNK", offset + marker.length - 3);
+      if (createHash("sha256").update(original).digest("hex") === result.compiledSha256) break;
+      original.write("NSS", offset + marker.length - 3);
+    }
+    const wrong = join(scratch.path, "compiled.exe");
+    writeFileSync(wrong, original);
+    const stale = join(scratch.path, "stale.json");
+    result.executable = { path: wrong, sha256: result.compiledSha256 };
+    writeFileSync(stale, JSON.stringify(result));
+    await assert.rejects(verifyInstallPackage(stale, result.installer.path), /NSIS payload differs/);
+  });
+}

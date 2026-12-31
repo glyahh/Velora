@@ -99,6 +99,15 @@ jobs:
           "$digest  $($setup.Name)" | Set-Content -LiteralPath "$($setup.FullName).sha256" -Encoding ascii
           $package.installer.path = $setup.FullName
           $package | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $receipt
+      - name: Check the actual NSIS payload against the receipt
+        shell: pwsh
+        run: |
+          $env:VELORA_PACKAGE_RECEIPT = "$env:VELORA_RUN/windows/package-receipt.json"
+          node --test --test-name-pattern="real NSIS" .github/velora-windows.test.mjs
+      - name: Upgrade Velora 0.4.1 on the isolated Windows runner
+        shell: pwsh
+        timeout-minutes: 6
+        run: ./.github/velora-upgrade.test.ps1 -PackageReceipt "$env:VELORA_RUN/windows/package-receipt.json"
       - uses: actions/upload-artifact@v6
         with:
           name: windows-x64-installer
@@ -106,5 +115,6 @@ jobs:
             ${{ env.VELORA_RUN }}/windows/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
             ${{ env.VELORA_RUN }}/windows/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe.sha256
             ${{ env.VELORA_RUN }}/windows/package-receipt.json
+            ${{ env.VELORA_RUN }}/windows/upgrade-proof.json
           if-no-files-found: error
           retention-days: 7

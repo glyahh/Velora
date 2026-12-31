@@ -282,6 +282,7 @@
 !/.github/velora-install.ps1
 !/.github/velora-delivery.ps1
 !/.github/velora-delivery.test.ps1
+!/.github/velora-upgrade.test.ps1
 !/.github/velora-library-proof.mjs
 !/src-tauri/src/frontend_attestation.rs
 !/src/features/gallery/resourceLinks.ts

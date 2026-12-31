@@ -33,6 +33,7 @@
     }
   },
   "devDependencies": {
+    "7z-wasm": "1.2.0",
     "@tailwindcss/vite": "4.1.18",
     "@tauri-apps/cli": "2.13.1",
     "@types/node": "20.19.43",
