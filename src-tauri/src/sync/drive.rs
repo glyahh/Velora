@@ -82,7 +82,7 @@ pub(super) async fn bytes(mut response: Response, max: usize, access: &str) -> R
             && (retry.is_some() || header("x-ratelimit-remaining") == Some(0))
     {
         let reset = header("x-ratelimit-reset")
-            .map(|v| v.saturating_sub(chrono::Utc::now().timestamp() as u64));
+            .map(|v| v.saturating_sub(time::UtcDateTime::now().unix_timestamp() as u64));
         return Err(limited(retry.or(reset).unwrap_or(60)));
     }
     match response.status() {

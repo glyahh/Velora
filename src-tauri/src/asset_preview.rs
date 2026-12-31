@@ -42,6 +42,8 @@ const MAX_METADATA_BYTES: usize = 3 * 1024 * 1024;
 const MAX_COVER_BYTES: usize = 2 * 1024 * 1024;
 const MAX_CACHED_VERSIONS: usize = 64;
 const MAX_WARMED_PREVIEWS: usize = 2;
+// Three deck covers, two transition layers and concurrent trial/validation previews.
+const MAX_DRAFT_PREVIEWS: usize = 8;
 const MAX_WARMED_BYTES: usize = 4 * 1024 * 1024;
 const CONCURRENT_RESOURCE_READS: usize = 12;
 const OPEN_TIMEOUT: Duration = Duration::from_secs(30);
@@ -85,7 +87,24 @@ pub struct PreviewServer {
     covers: RwLock<HashMap<String, String>>,
 }
 
-type ActivePreview = Arc<RwLock<Option<Preview>>>;
+type ActivePreview = Arc<RwLock<PreviewLayers>>;
+
+#[derive(Default)]
+struct PreviewLayers {
+    current: Option<Preview>,
+    retained: Option<Preview>,
+    drafts: HashMap<String, Preview>,
+}
+
+impl PreviewLayers {
+    fn find(&self, session: &str) -> Option<&Preview> {
+        self.current
+            .iter()
+            .chain(&self.retained)
+            .find(|p| p.session == session)
+            .or_else(|| self.drafts.get(session))
+    }
+}
 
 struct Preview {
     grant: AuthorizedAsset,
@@ -285,7 +304,7 @@ impl PreviewServer {
         };
         self.active.read().is_ok_and(|active| {
             active
-                .as_ref()
+                .find(session)
                 .is_some_and(|preview| preview.resource(session, file).is_some())
         })
     }
@@ -380,6 +399,17 @@ impl PreviewServer {
         variant_id: Option<&str>,
         warmed_only: bool,
     ) -> Result<PreviewTicket, PreviewError> {
+        self.open_retaining(grant, variant_id, warmed_only, None)
+            .await
+    }
+
+    pub(crate) async fn open_retaining(
+        &self,
+        grant: AuthorizedAsset,
+        variant_id: Option<&str>,
+        warmed_only: bool,
+        retain: Option<&str>,
+    ) -> Result<PreviewTicket, PreviewError> {
         if !self.guard_ready.load(Ordering::Acquire) {
             return Err(PreviewError::ServerUnavailable);
         }
@@ -390,6 +420,7 @@ impl PreviewServer {
                 grant.clone(),
                 variant_id,
                 warmed_only && grant.local.is_none(),
+                retain,
                 deadline,
             ),
         )
@@ -402,30 +433,50 @@ impl PreviewServer {
         grant: AuthorizedAsset,
         variant_id: Option<&str>,
         warmed_only: bool,
+        retain: Option<&str>,
         deadline: Instant,
     ) -> Result<PreviewTicket, PreviewError> {
         let _opening = self.opening.lock().await;
         ensure_authorized(&grant)?;
         let port = *self.port.get_or_try_init(|| self.listen()).await?;
-        {
+        // A draft ticket belongs to its caller, not to the last request to reach this lock.
+        let draft = grant.local.is_some() && grant.version.path == "draft";
+        if !draft {
             let mut active = self
                 .active
                 .write()
                 .map_err(|_| PreviewError::ServerUnavailable)?;
             ensure_open(&grant, deadline)?;
-            if let Some(preview) = active
-                .as_mut()
-                .filter(|preview| same_version(&preview.grant, &grant))
+            if active
+                .current
+                .as_ref()
+                .is_some_and(|p| retain == Some(p.session.as_str()))
             {
+                active.retained = active.current.take();
+            }
+            let reuse = active
+                .current
+                .iter()
+                .chain(
+                    active
+                        .retained
+                        .iter()
+                        .filter(|p| retain == Some(p.session.as_str())),
+                )
+                .find(|preview| same_version(&preview.grant, &grant));
+            if let Some(preview) = reuse {
                 let entry = preview_entry(&preview.bundle.manifest, variant_id)?;
                 let (ticket, policy) = new_ticket(port, entry);
-                preview.session = ticket.session.clone();
-                preview.policy = policy;
-                preview.grant = grant;
+                active.current = Some(Preview {
+                    grant,
+                    session: ticket.session.clone(),
+                    bundle: preview.bundle.clone(),
+                    policy,
+                });
                 return Ok(ticket);
             }
             if !warmed_only {
-                *active = None;
+                active.current = None;
             }
         }
 
@@ -456,12 +507,20 @@ impl PreviewServer {
             .write()
             .map_err(|_| PreviewError::ServerUnavailable)?;
         ensure_open(&grant, deadline)?;
-        *active = Some(Preview {
+        let preview = Preview {
             grant,
             session: ticket.session.clone(),
             bundle,
             policy,
-        });
+        };
+        if draft {
+            if active.drafts.len() >= MAX_DRAFT_PREVIEWS {
+                return Err(PreviewError::BundleUnavailable);
+            }
+            active.drafts.insert(ticket.session.clone(), preview);
+        } else {
+            active.current = Some(preview);
+        }
         Ok(ticket)
     }
 
@@ -557,6 +616,7 @@ impl PreviewServer {
             .read()
             .map_err(|_| PreviewError::ServerUnavailable)?;
         let manifest = active
+            .current
             .as_ref()
             .filter(|preview| same_version(&preview.grant, grant))
             .map(|preview| preview.bundle.manifest.clone());
@@ -599,12 +659,11 @@ impl PreviewServer {
 
     pub fn close(&self, session: &str) {
         if let Ok(mut active) = self.active.write() {
-            if active
-                .as_ref()
-                .is_some_and(|preview| preview.session == session)
-            {
-                *active = None;
-            }
+            active.drafts.remove(session);
+            active.current.take_if(|preview| preview.session == session);
+            active
+                .retained
+                .take_if(|preview| preview.session == session);
         }
     }
 
@@ -703,7 +762,7 @@ async fn serve(State(active): State<ActivePreview>, uri: Uri) -> Response {
     let Ok(active) = active.read() else {
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     };
-    let Some(preview) = active.as_ref() else {
+    let Some(preview) = active.find(session) else {
         return StatusCode::NOT_FOUND.into_response();
     };
     let Some(resource) = preview.resource(session, asset) else {

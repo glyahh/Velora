@@ -1,7 +1,7 @@
 import { limit } from "./archive";
 import { separateLinks } from "./resourceLinks";
 import { reportFailure, reportSuccess } from "@/components/studio/StudioNotice";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, Layers, Type, WandSparkles } from "lucide-react";
 import { Archive, CodeXml, FileUp, Folder, Link2, X } from "lucide-react";
 import type { SaveItem } from "./catalog";
@@ -17,7 +17,7 @@ export function Sheet({
   close: () => void;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
     return () => dialog?.close();
@@ -104,13 +104,13 @@ export function Collect({
   initialKind,
   save,
   close,
-  added,
+  showSaved,
 }: {
   create: (task: {url:string; more?:string[]; name:string; brief:string; kind:string}) => void;
   initialKind?: string;
   save: SaveItem;
   close: () => void;
-  added: (id: string) => void;
+  showSaved: (id: string) => void;
 }) {
   const [mode, choose] = useState<(typeof inputs)[number]["key"]>("link");
   const [busy, setBusy] = useState(false);
@@ -149,14 +149,15 @@ export function Collect({
   }
   async function submit(form: HTMLFormElement, make: boolean) {
     if (busy) return;
-    setBusy(true);
+    const dialog = form.closest("dialog");
     try {
       const data = new FormData(form);
+      setBusy(true);
       const name = String(data.get("name") || "").trim();
       const content = String(data.get(mode) || "").trim();
       const files = mode==="folder" && folder ? folder : data
         .getAll(mode)
-        .filter((file): file is File => file instanceof File && file.size > 0);
+        .filter((file): file is File => file instanceof File && file.name !== "");
       const first = files[0];
       const image = mode === "file" && first?.type.startsWith("image/");
       const link = mode === "link";
@@ -190,7 +191,7 @@ export function Collect({
             ? await packHtml(content)
             : await importFiles(files);
       await save(item, pack, false, {original:picture?.original, allowDuplicate:duplicate});
-      added(item.id);
+      if (dialog?.isConnected && dialog.open) showSaved(item.id);
       reportSuccess("已保存到画廊");
     } catch (e) {
       if (e === "duplicate-asset") return setDuplicate(true);
@@ -201,80 +202,82 @@ export function Collect({
   }
   return (
     <Sheet title="收集素材" close={close}>
-      <form className="collect-form create-asset" noValidate onChange={() => setDuplicate(false)}
+      <form className="collect-form create-asset" aria-busy={busy} noValidate onChange={() => setDuplicate(false)}
         onSubmit={(e) => {
           e.preventDefault();
           void submit(e.currentTarget, (e.nativeEvent as SubmitEvent).submitter?.getAttribute("value") === "create");
         }}
       >
-        <div className="library-tabs">
-          {inputs.map(({ key, label, Icon }) => (
-            <button
-              key={key}
-              type="button"
-              title={label}
-              aria-label={label}
-              aria-pressed={mode === key}
-              onClick={() => {
-                setDuplicate(false);
-                choose(key);
-              }}
-            >
-              <Icon size={16} />
-              {label}
-            </button>
-          ))}
-        </div>
-        {mode === "link" && <label className="collect-field"><Link2/>
-          <input type="url" name="link" aria-label="参考链接" placeholder="粘贴参考链接" value={linkText}
-            onPaste={pasteLink} onChange={e=>setLinkText(e.target.value)}/>
-        </label>}
-        <textarea hidden={mode !== "code"} name="code" aria-label="HTML 源码" rows={5} placeholder="HTML" />
-        {(["file","folder"] as const).map(key => <label key={key} hidden={mode!==key} className="local-picker"
-          data-folder={key==="folder" || undefined}
-          data-dragging={key==="folder" && dragging || undefined}
-          onDragOver={key==="folder"?e=>{e.preventDefault();setDragging(true)}:undefined}
-          onDragLeave={()=>setDragging(false)}
-          onDrop={key==="folder"?dropFolder:undefined}>
-          {key==="file"?<FileUp/>:<Folder/>}
-          <span>{selection[key] || (key==="file"?"选择文件":"选择文件夹或拖到这里")}</span>
-          <input type="file" disabled={busy} name={key} aria-label={key==="file"?"收集文件":"收集文件夹"}
-            multiple={key==="folder"} accept={key==="file"?".html,.htm,.zip,.png,.webp,.jpeg,.jpg,.gif":undefined}
-            ref={node=>{if(key==="folder") node?.setAttribute("webkitdirectory","")}}
-            onChange={e=>{
-              const files=e.target.files;
-              if(key==="folder")setFolder(undefined);
-              const first=files?.[0];
-              if(key==="file") setImage(!!first?.type.startsWith("image/"));
-              setSelection({...selection,[key]:first?.webkitRelativePath.split("/")[0] || first?.name || ""});
-            }}/>
-        </label>)}
-        <label className="collect-field"><Type/>
-          <input name="name" maxLength={120} aria-label="名称" placeholder="名称（可选）"
-            value={names[mode] ?? ""} onChange={event => setNames({...names, [mode]:event.target.value})}/>
-        </label>
-        {mode==="link" && <label className="collect-field description"><WandSparkles/>
-          <textarea aria-label="创作描述" rows={3} placeholder="想参考哪一部分？希望做成什么样？"
-            maxLength={3000} value={brief} onChange={e=>setBrief(e.target.value)}/>
-        </label>}
-        <div className="collect-actions" data-link={mode==="link" || undefined}>
-          {!(mode === "file" && isImage) && <label className="collect-kind">{mode==="link" && <span>素材分类</span>}
-            <Layers/>{kind}<ChevronDown/>
-            <select aria-label="素材分类" value={kind} onChange={e=>setKind(e.target.value)}>
-              {categories.map(o=><option key={o.value}>{o.label}</option>)}
-            </select>
+        <fieldset disabled={busy} className="contents">
+          <div className="library-tabs">
+            {inputs.map(({ key, label, Icon }) => (
+              <button
+                key={key}
+                type="button"
+                title={label}
+                aria-label={label}
+                aria-pressed={mode === key}
+                onClick={() => {
+                  setDuplicate(false);
+                  choose(key);
+                }}
+              >
+                <Icon size={16} />
+                {label}
+              </button>
+            ))}
+          </div>
+          {mode === "link" && <label className="collect-field"><Link2/>
+            <input type="url" name="link" aria-label="参考链接" placeholder="粘贴参考链接" value={linkText}
+              onPaste={pasteLink} onChange={e=>setLinkText(e.target.value)}/>
           </label>}
-          {mode==="link" ? <>
-            <button className="collect-link" type="submit" value="save" aria-label="保存参考" disabled={busy}>
-              {busy?"正在保存…":duplicate?"仍然保存":"仅保存链接"}
-            </button>
-            <button className="studio-btn-primary" type="submit" value="create" disabled={busy}>
-              <WandSparkles size={16}/>交给 Agent 制作
-            </button>
-          </> : <button className="studio-btn-primary" disabled={busy}>
-            <Archive size={15} />{busy ? "正在保存…" : duplicate ? "已有相同素材，仍然保存" : "保存到画廊"}
-          </button>}
-        </div>
+          <textarea hidden={mode !== "code"} name="code" aria-label="HTML 源码" rows={5} placeholder="HTML" />
+          {(["file","folder"] as const).map(key => <label key={key} hidden={mode!==key} className="local-picker"
+            data-folder={key==="folder" || undefined}
+            data-dragging={key==="folder" && dragging || undefined}
+            onDragOver={key==="folder"?e=>{e.preventDefault();if (!busy) setDragging(true)}:undefined}
+            onDragLeave={()=>setDragging(false)}
+            onDrop={key==="folder"?dropFolder:undefined}>
+            {key==="file"?<FileUp/>:<Folder/>}
+            <span>{selection[key] || (key==="file"?"选择文件":"选择文件夹或拖到这里")}</span>
+            <input type="file" name={key} aria-label={key==="file"?"收集文件":"收集文件夹"}
+              multiple={key==="folder"} accept={key==="file"?".html,.htm,.zip,.png,.webp,.jpeg,.jpg,.gif":undefined}
+              ref={node=>{if(key==="folder") node?.setAttribute("webkitdirectory","")}}
+              onChange={e=>{
+                const files=e.target.files;
+                if(key==="folder")setFolder(undefined);
+                const first=files?.[0];
+                if(key==="file") setImage(!!first?.type.startsWith("image/"));
+                setSelection({...selection,[key]:first?.webkitRelativePath.split("/")[0] || first?.name || ""});
+              }}/>
+          </label>)}
+          <label className="collect-field"><Type/>
+            <input name="name" maxLength={120} aria-label="名称" placeholder="名称（可选）"
+              value={names[mode] ?? ""} onChange={event => setNames({...names, [mode]:event.target.value})}/>
+          </label>
+          {mode==="link" && <label className="collect-field description"><WandSparkles/>
+            <textarea aria-label="创作描述" rows={3} placeholder="想参考哪一部分？希望做成什么样？"
+              maxLength={3000} value={brief} onChange={e=>setBrief(e.target.value)}/>
+          </label>}
+          <div className="collect-actions" data-link={mode==="link" || undefined}>
+            {!(mode === "file" && isImage) && <label className="collect-kind">{mode==="link" && <span>素材分类</span>}
+              <Layers/>{kind}<ChevronDown/>
+              <select aria-label="素材分类" value={kind} onChange={e=>setKind(e.target.value)}>
+                {categories.map(o=><option key={o.value}>{o.label}</option>)}
+              </select>
+            </label>}
+            {mode==="link" ? <>
+              <button className="collect-link" type="submit" value="save" aria-label="保存参考">
+                {busy?"正在保存…":duplicate?"仍然保存":"仅保存链接"}
+              </button>
+              <button className="studio-btn-primary" type="submit" value="create">
+                <WandSparkles size={16}/>交给 Agent 制作
+              </button>
+            </> : <button className="studio-btn-primary">
+              <Archive size={15} />{busy ? "正在保存…" : duplicate ? "已有相同素材，仍然保存" : "保存到画廊"}
+            </button>}
+          </div>
+        </fieldset>
       </form>
     </Sheet>
   );

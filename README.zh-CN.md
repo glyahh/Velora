@@ -3,11 +3,11 @@
 
 <p align="center"><img src="media/cover.png" width="100%" alt="Velora"></p>
 
-<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.4.1/Velora-0.4.1-Windows-x64-setup.exe"><img src="media/windows-zh.svg" width="264" alt="下载 Windows 版 0.4.1"></a></p>
+<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.5.0/Velora-0.5.0-Windows-x64-setup.exe"><img src="media/windows-zh.svg" width="264" alt="下载 Windows 版 0.5.0"></a></p>
 
 <p align="center"><sub>Velora 是一款为 Windows 设计的本地素材库。收集界面灵感，离线试用交互，再和 Agent 一起打磨细节。</sub></p>
 
-<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.4.1">更新说明</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">历史版本</a></sub></p>
+<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.5.0">更新说明</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">历史版本</a></sub></p>
 
 <p align="center"><a href="#gallery"><picture><source media="(prefers-color-scheme: dark)" srcset="media/tab0-gold.svg"><img src="media/tab0.svg" width="31%" alt="画廊"></picture></a> <a href="#sync"><picture><source media="(prefers-color-scheme: dark)" srcset="media/tab1-gold.svg"><img src="media/tab1.svg" width="31%" alt="云端同步"></picture></a> <a href="#agent"><picture><source media="(prefers-color-scheme: dark)" srcset="media/tab2-gold.svg"><img src="media/tab2.svg" width="31%" alt="Agent 微调"></picture></a></p>
 
@@ -41,13 +41,13 @@
 <details open>
 <summary><strong>Ⅲ　Agent 微调</strong></summary>
 
-<p>从画廊选一件作品作参考，在画布上标出想改的细节。Agent 能按多处标注一次改稿。</p>
+<p>用一句话开始创作，也可以选用画廊里的参考，或导入独立 HTML 文件。在画布上直接改文字，或标出多处细节交给 Agent 一起修改。</p>
 
 <blockquote>保留花瓣的轮廓，把红色调深一点。等花完全展开，再沿着最外层的花瓣描一道金边。</blockquote>
 
 <p align="center"><img src="media/agent.png" width="100%" alt="改稿示意，同一朵郁金香的线稿、水彩稿和描金稿"></p>
 
-<p>各版草稿都能回看和比较。即使已经改到第五稿，也能把第二稿单独存进画廊，不影响手上的版本。也可以选中草稿的一部分，单独试用后存为可复用的组件。</p>
+<p>重发早先的要求，就能从那一步试出另一条分支。比较版本后，选定一稿继续创作。也可以把选中的部分存为组件，或将支持的作品导出为单个 HTML 文件，署名可选。</p>
 
 </details>
 
@@ -61,7 +61,7 @@
 
 <p><strong>Windows 10 / 11 x64</strong><br>运行应用需要 Microsoft Edge WebView2 Runtime。</p>
 
-<p><a href="https://github.com/glyahh/Velora/releases/download/v0.4.1/Velora-0.4.1-Windows-x64-setup.exe">下载安装包</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.4.1/Velora-0.4.1-Windows-x64-setup.exe.sha256">下载校验文件</a></p>
+<p><a href="https://github.com/glyahh/Velora/releases/download/v0.5.0/Velora-0.5.0-Windows-x64-setup.exe">下载安装包</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.5.0/Velora-0.5.0-Windows-x64-setup.exe.sha256">下载校验文件</a></p>
 
 <p><strong>第一次安装</strong>　运行安装包，选好安装目录。</p>
 
@@ -71,7 +71,7 @@
 
 <p><strong>核对下载文件</strong>　把安装包和校验文件放在同一个文件夹，在该文件夹打开 PowerShell，运行下面的命令。结果为 <code>True</code> 表示校验值相符。若为 <code>False</code>，请重新下载后再核对。</p>
 
-<pre><code>$file = 'Velora-0.4.1-Windows-x64-setup.exe'
+<pre><code>$file = 'Velora-0.5.0-Windows-x64-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected</code></pre>
 
@@ -94,13 +94,18 @@ $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')
 <pre><code>pnpm install --frozen-lockfile
 pnpm tauri dev</code></pre>
 
-<p>如果需要生成 Windows 安装包，退出开发模式后运行下面的命令。</p>
+<p>生成经过检查的 Windows 安装包时，在安装了 Microsoft Edge 的 Windows 上，从干净检出用 PowerShell 运行以下命令。</p>
 
-<pre><code>pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis -- --locked</code></pre>
+<pre><code>$run = ".build/windows-$([guid]::NewGuid().ToString('N'))"
+pnpm build --outDir "$run/frontend"
+$env:VELORA_SMOKE_TOOLS = "$run/smoke-tools"
+npm install --prefix $env:VELORA_SMOKE_TOOLS --ignore-scripts --no-audit --no-fund @playwright/test@1.57.0
+node .github/velora-smoke.mjs "$run/frontend" "$run/edge-receipt.json"
+node .github/velora-windows.mjs package "$run/edge-receipt.json" "$run/windows"</code></pre>
 
-<p>安装包保存在 <code>src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis</code>。</p>
+<p>安装包保存在 <code>$run/windows/target/x86_64-pc-windows-msvc/release/bundle/nsis</code>。打包凭证记录通过检查的前端，以及主程序和安装包的哈希。</p>
 
-<p>公开版用代码绘制背景，不包含三张可选的本机图片。分发安装包前，请从干净的公开源码重新构建。</p>
+<p>公开版用代码绘制背景，不包含私有图片和音频。审美测试中的部分试听需要本机素材。分发安装包前，请从干净的公开源码重新构建。</p>
 
 </details>
 
@@ -119,7 +124,7 @@ pnpm tauri dev</code></pre>
 
 <p>首次连接或切换同步位置时，Velora 会列出待上传、待取回和有冲突的作品，确认后再同步。</p>
 
-<p>Agent 会把当前稿代码、修改要求、标注和参考资料发给你选的工具。使用远程模型前，请确认这些内容适合发送。色相、饱和度和亮度可以在本机直接调整。</p>
+<p>在发送预演中核对接收方和材料，再确认发送。根据你的选择，工具可能收到代码、制作要求、标注、参考资料、偏好和画面截图。费用以服务商为准。色相、饱和度和亮度可以在本机直接调整。</p>
 
 </details>
 

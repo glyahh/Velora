@@ -1,4 +1,4 @@
-export function createScene(canvas, source, cycle) {
+export function prepareScene(canvas, cycle) {
   const gl = canvas.getContext("webgl2", {
     antialias: false,
     preserveDrawingBuffer: true,
@@ -17,7 +17,7 @@ export function createScene(canvas, source, cycle) {
  in vec2 st;
  out vec4 color;
  uniform sampler2D src;
- uniform float time; uniform vec4 state;
+ uniform float time; uniform vec2 state; uniform float opening;
  const float tau=6.28318530718;
  vec3 sampleAt(vec2 q){return textureLod(src,vec2(.5-q.y,.5+q.x*.5625),0.).rgb;}
  float bell(float x){return exp(-x*x);}
@@ -217,27 +217,20 @@ export function createScene(canvas, source, cycle) {
    return lit;
  }
  void main(){
+   // Match the still texture before any motion or lighting is blended in.
+   if(opening<=0.){color=vec4(sampleAt(st),1.);return;}
    float settle=1.-smoothstep(.0,2.35,state.x);
    float drift=.5-.5*cos(time);
    vec2 uv=(st-vec2(0.,.024))*(1.-.016*drift-.106*settle*settle)+vec2(.003*sin(time),.024);
+   if(opening<1.) uv=mix(st,uv,opening);
    vec2 shoreDelta=uv-vec2(0.,shore);
    float w=max(0.,shoreDelta.y);
    float y=st.y+.5;
-   if(w>.0&&state.z>0.){
-     float front=w-.36*state.z;
-     float impulse=bell(front/.053)*(1.-smoothstep(.42,1.12,state.z));
-     uv.y+=sin(front*179.)*.005*impulse*smoothstep(.0,.046,w);
-   }
    vec3 c=ignition(uv,portal(uv));
    float deep=bell((y-.74)/.31);
    float focus=state.y;
    c*=1.-focus*(.095+.25*deep);
    c*=1.-.14*smoothstep(.31,.5,w);
-   float fly=state.w;
-   if(fly>.0){
-    float caustic=bell((uv.x-(fly*2.-1.)*.7)/.085);
-    c+=blue*caustic*smoothstep(.09,.32,w)*.073;
-   }
    float l=luma(c);
    c=mix(vec3(l),c,1.075);
    float shadow=smoothstep(.026,.24,l);
@@ -249,6 +242,7 @@ export function createScene(canvas, source, cycle) {
    c+=vec3(.022,.055,.097)*bell((uv.y-.004)/.03)*bell(uv.x/.33);
     vec3 high=max(c-.64,vec3(0.));
    color=vec4(min(c,vec3(.64))+.34*(1.-exp(-high/.36)),1.);
+   if(opening<1.) color.rgb=mix(sampleAt(uv),color.rgb,opening);
  }`;
   const program = gl.createProgram();
   for (const [type, sourceText] of [
@@ -258,27 +252,51 @@ export function createScene(canvas, source, cycle) {
     const shader = gl.createShader(type);
     gl.shaderSource(shader, sourceText);
     gl.compileShader(shader);
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
-      throw new Error(gl.getShaderInfoLog(shader));
     gl.attachShader(program, shader);
+    gl.deleteShader(shader);
   }
+  const parallel = gl.getExtension("KHR_parallel_shader_compile");
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS))
-    throw new Error(gl.getProgramInfoLog(program));
-  gl.useProgram(program);
-  const tex = gl.createTexture();
-  gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  for (let axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
-    gl.texParameteri(gl.TEXTURE_2D, axis, gl.CLAMP_TO_EDGE);
-  const time = gl.getUniformLocation(program, "time");
-  const state = gl.getUniformLocation(program, "state");
-  return (t, params) => {
-    gl.uniform4fv(state, params);
-    gl.viewport(0, 0, canvas.width, canvas.height);
-    gl.uniform1f(time, ((t % cycle) / cycle) * Math.PI * 2);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  return (source, force = false) => {
+    if (!force && parallel && !gl.isContextLost() &&
+        !gl.getProgramParameter(program, parallel.COMPLETION_STATUS_KHR)) return;
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+      const logs = (gl.getAttachedShaders(program) ?? []).map(shader => gl.getShaderInfoLog(shader));
+      const message = [gl.getProgramInfoLog(program), ...logs].filter(Boolean).join("\n");
+      gl.deleteProgram(program);
+      throw Error(message);
+    }
+    gl.useProgram(program);
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    for (let axis of [gl.TEXTURE_WRAP_S, gl.TEXTURE_WRAP_T])
+      gl.texParameteri(gl.TEXTURE_2D, axis, gl.CLAMP_TO_EDGE);
+    const time = gl.getUniformLocation(program, "time");
+    const state = gl.getUniformLocation(program, "state");
+    const opening = gl.getUniformLocation(program, "opening");
+    const draw = (t, elapsed, focus, mix = 1) => {
+      gl.uniform2f(state, elapsed, focus);
+      gl.uniform1f(opening, mix);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.uniform1f(time, ((t % cycle) / cycle) * Math.PI * 2);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    };
+    draw.firstFrame = () => {
+      const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (!fence) return null;
+      gl.flush();
+      return {
+        poll() {
+          const status = gl.clientWaitSync(fence, 0, 0);
+          if (status === gl.TIMEOUT_EXPIRED) return "pending";
+          return status === gl.WAIT_FAILED ? "failed" : "ready";
+        },
+        dispose: () => gl.deleteSync(fence),
+      };
+    };
+    return draw;
   };
 }

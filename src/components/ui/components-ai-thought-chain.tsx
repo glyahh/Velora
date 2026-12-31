@@ -1,12 +1,13 @@
 import { Check, Circle, CircleAlert, Loader2, Minus } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 
-type StepStatus = "done" | "active" | "pending" | "stopped" | "failed";
+type StepStatus = "done" | "active" | "pending" | "unverified" | "stopped" | "failed";
 
 const statusLabels: Record<StepStatus, string> = {
   done: "已完成",
   active: "进行中",
   pending: "等待中",
+  unverified: "主交互尚未验证",
   stopped: "未完成",
   failed: "生成失败",
 };
@@ -20,7 +21,7 @@ function StatusIcon({ status }: { status: StepStatus }) {
 }
 
 export function ThoughtChain({ children }: { children: ReactNode }) {
-  return <div className="thought-chain" role="group" aria-label="处理记录">{children}</div>;
+  return <div className="thought-chain" role="group" aria-label="创作进度">{children}</div>;
 }
 
 export function ThoughtChainStep({
@@ -31,7 +32,7 @@ export function ThoughtChainStep({
   action,
   children,
 }: {
-  title: string;
+  title: ReactNode;
   status: StepStatus;
   statusLabel?: string;
   expanded?: boolean;

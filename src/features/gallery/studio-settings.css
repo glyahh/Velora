@@ -1,0 +1,263 @@
+.studio-settings-page button,.studio-settings-page input,.studio-settings-page textarea { color: inherit; font: inherit; background: none; padding: 0; border: 0; min-width: 0 }
+.studio-settings-page button,.studio-settings-page label,.studio-settings-page input[type=checkbox],.studio-settings-page input[type=radio] { cursor: pointer; -webkit-tap-highlight-color: transparent }
+.studio-settings-page button { transition: color .2s,opacity .2s,background .22s,transform .24s var(--ease); white-space: nowrap }
+.studio-settings-page button:active:not(:disabled) { transform: scale(.97) }
+.studio-settings-page button:disabled { cursor: default; opacity: .38 }
+.studio-settings-page button:focus-visible,.studio-settings-page input:focus-visible { outline: 1.5px solid var(--accent,#fff); outline-offset: 3px }
+.studio-settings-page :where(button, header, footer, .row, .identity, .line, .pair, .tabs, .field, .pills, .pair>span, .line>label, .switches, .switches label) { display: flex; align-items: center; }
+.studio-settings-page button { justify-content: center; gap: 9px; }
+.studio-settings-page svg { flex: none; vertical-align: middle; display: block }
+.studio-settings-page [data-icon] { display: inline-grid; place-items: center; flex-shrink: 0 }
+.studio-settings-page [hidden] { display: none!important }
+.studio-settings-page header { position: absolute; inset: 0 0 auto; height: 76px; padding: 0 clamp(20px,3vw,56px); justify-content: flex-end; z-index: 3; pointer-events: none }
+.studio-settings-page header button { pointer-events: auto }
+.studio-settings-page .settings-close {
+  position: relative; width: 44px; height: 44px; border-radius: 50%; color: #ecf3ff;
+}
+.settings-close::before, .settings-close::after {
+  content: ""; position: absolute; pointer-events: none; opacity: 0;
+}
+.settings-close::before {
+  inset: 2px; border-radius: 50%; background: #d5e7ff16;
+  box-shadow: inset 0 0 0 1px #daeaff4a; transition: opacity .25s;
+}
+.settings-close::after {
+  top: 4px; right: 6px; width: 9px; height: 9px; background: #c9eaff;
+  clip-path: polygon(50% 0,63% 37%,100% 50%,63% 63%,50% 100%,37% 63%,0 50%,37% 37%);
+}
+.settings-close svg { position: relative; transform: rotate(-7deg) }
+.settings-close path + path { stroke: var(--accent) }
+.settings-close:enabled:is(:hover,:focus-visible)::before { opacity: 1 }
+@media (prefers-reduced-motion: no-preference) {
+  .settings-close:enabled:is(:hover,:focus-visible) path {
+    stroke-dasharray: 1; animation: settings-draw .45s var(--ease) backwards;
+  }
+  .settings-close:enabled:is(:hover,:focus-visible) path + path { animation-delay: .15s }
+  .settings-close:enabled:is(:hover,:focus-visible)::after { animation: settings-spark .54s .27s ease-out }
+  .studio-library dialog.studio-settings-page[open][inert] {
+    animation: settings-dismiss .4s .12s cubic-bezier(.58,0,.75,.25) forwards;
+  }
+  .studio-settings-page[inert] .settings-close svg { animation: settings-fold .34s ease-in forwards }
+}
+@keyframes settings-draw { from { stroke-dashoffset: 1 } to { stroke-dashoffset: 0 } }
+@keyframes settings-spark {
+  from { transform: translate(-6px,6px) scale(.56) }
+  48% { opacity: 1 }
+  to { transform: translate(2px,-2px) scale(1.16) }
+}
+@keyframes settings-fold { to { transform: rotate(90deg) scale(.12); opacity: 0 } }
+@keyframes settings-dismiss {
+  to { clip-path: circle(0 at var(--close-x) var(--close-y)); opacity: .08 }
+}
+.studio-settings-page .row { gap: 17px }
+/* One panorama: keep the lunar disk circular while the form width changes. */
+.studio-library dialog.studio-settings-page { --paper: var(--studio-bg); --ease: var(--ease-swiss); --night: #060912; --line: #d2dbfc24; color-scheme: dark; font: 14px var(--font-sans); border-radius: 0; box-shadow: none; --accent: #ffcfb9; --shine: #ffae91; --center: 26.7%; --close-x: calc(100% - clamp(20px,3vw,56px) - 22px); --close-y: 38px; position: fixed; inset: 0; margin: 0; border: 0; padding: 0; max-height: none; max-width: none; width: 100%; height: 100%; color: var(--paper); background: var(--night); isolation: isolate; overflow: auto; opacity: 0; clip-path: circle(0 at var(--close-x) var(--close-y)); transition: opacity .28s,clip-path .65s var(--ease),display .65s allow-discrete,overlay .65s allow-discrete }
+.studio-library dialog.studio-settings-page::backdrop { background: none; backdrop-filter: none }
+.studio-library dialog.studio-settings-page[open] { display: grid; grid-template-columns: 52% 48%; align-items: safe center; opacity: 1; clip-path: circle(148% at var(--close-x) var(--close-y)) }
+@starting-style{
+.studio-library dialog.studio-settings-page[open] { clip-path: circle(0 at var(--close-x) var(--close-y)); opacity: 0 }}
+.studio-library dialog.studio-settings-page.personal { --accent: #b9ddff; --shine: #91c9ff }
+.studio-settings-page .art { position: absolute; inset: 0; pointer-events: none; overflow: hidden; isolation: isolate; z-index: -1; background: radial-gradient(ellipse 65% 85% at 68% 53%,#1b243c 0%,#0c1120 39%,#060912 82%) }
+.studio-settings-page .art:before,.studio-settings-page .art:after,.studio-settings-page .world:after { content: ''; position: absolute; inset: 0; pointer-events: none }
+.studio-settings-page .art:before { background: radial-gradient(ellipse 43% 37% at 60% 68%,#73455255,transparent 80%); transition: opacity .65s }
+.studio-settings-page.personal .art:before { opacity: 0 }
+.studio-settings-page .art:after { background: url(./selene/tint.png) center/100% 100% no-repeat }
+.studio-settings-page .world { position: absolute; width: min(100svh,84vw); aspect-ratio: 1; left: var(--center); top: 50%; transform: translate(-50%,-50%); transition: transform .94s var(--ease); isolation: isolate }
+.studio-library dialog.studio-settings-page:not([open]) .world { transform: translate(-50%,-50%) scale(1.22) }
+.studio-settings-page .world>img { position: absolute; inset: 0 auto 0 -25%; height: 100%; width: 200%; mask-image: linear-gradient(to right,transparent,black 15% 50%,#0007 64%,transparent 88%); user-select: none; z-index: -1 }
+.studio-settings-page .world .dusk { opacity: 0; transition: opacity .82s cubic-bezier(.29,0,.16,1) }
+.studio-settings-page.personal .dusk { opacity: 1 }
+.studio-settings-page .orbits { position: absolute; inset: 0; transform-origin: 50% 39.1%; transition: transform .96s var(--ease) }
+.studio-settings-page.personal .orbits { transform: rotate(21deg) }
+/* The orbit export covers x=100..900 and y=125..625 of its 1000-unit viewBox. */
+.studio-settings-page .trace { width: 80%; height: 50%; position: absolute; left: 10%; top: 12.5%; opacity: .9 }
+.studio-settings-page .satellite { position: absolute; inset: 0; transform-origin: 50% 39.1%; transform: rotate(-6deg) }
+.studio-settings-page .satellite i { position: absolute; display: grid; place-items: center; left: var(--point-x,19%); top: var(--point-y,50.8%); translate: -50% -50%; width: 1.1%; aspect-ratio: 1; background: url(./selene/light.png) center/100% 100% no-repeat; border-radius: 50%; border-image: url(./selene/star.png) 144 fill / 72px / 72px }
+.studio-settings-page .satellite i:before,.studio-settings-page .satellite i:after { content: ''; position: absolute; width: 780%; height: 1px; background: url(./selene/flare.png) center/100% 100% no-repeat; transform: rotate(-9deg) }
+.studio-settings-page .satellite i:after { width: 250%; transform: rotate(81deg) }
+@media(max-aspect-ratio:25/21){
+.studio-settings-page .world>img { mask-image: linear-gradient(to bottom,transparent,#000 13% 87%,transparent),linear-gradient(90deg,transparent,#000 15% 50%,transparent 81%); mask-composite: intersect }}
+/* Spread the first raster passes over the existing circular reveal. */
+@media (prefers-reduced-motion: no-preference) {
+  .studio-settings-page[data-first-visit] .art .world,
+  .studio-settings-page[data-first-visit] .art .orbits {
+    animation: settings-light .14s ease-out .13s backwards;
+  }
+  .studio-settings-page[data-first-visit] .art .orbits { animation-delay: .24s; animation-duration: .12s }
+}
+@keyframes settings-rim { from { box-shadow: none } }
+@keyframes settings-light {
+  from { visibility: hidden; opacity: 0 }
+  to { visibility: visible; opacity: 1 }
+}
+/* Editing surface, no outer modal. */
+.studio-settings-page .editor { grid-column: 2; width: min(82%,466px); position: relative; margin: clamp(62px,8vh,112px) 0 clamp(34px,7vh,120px); transition: opacity .32s,transform .47s var(--ease); z-index: 2 }
+.studio-library dialog.studio-settings-page:not([open]) .editor { opacity: 0; transform: translateY(16px) }
+@starting-style{
+.studio-library dialog.studio-settings-page[open] .editor { opacity: 0; transform: translateY(20px) }}
+.studio-settings-page .identity { gap: 13px; margin-bottom: clamp(25px,4.3vh,48px); padding-left: 3px }
+.studio-settings-page .emblem { width: 47px; height: 43px; filter: drop-shadow(0 4px 12px #e6baff19); transition: filter .75s }
+.studio-settings-page.personal .emblem { filter: saturate(.62) hue-rotate(187deg) }
+.studio-settings-page h1 { font: 400 39px/1.1 var(--font-sans); font-variation-settings: "wght" 480; letter-spacing: -2.3px; margin: 0; background: linear-gradient(174deg,#fff 22%,#e5e5ee 66%,#b7b8c3); background-clip: text; color: transparent; padding: 0 3px 5px 0 }
+.studio-settings-page .tabs { position: relative; margin: 0 0 24px; isolation: isolate; background: linear-gradient(176deg,#070b1399,#11131d9e); border-radius: 17px; padding: 5px; box-shadow: inset 0 1px 5px #02040a66,0 1px #fff1,0 -1px #0004 }
+.studio-settings-page .tabs button { height: 40px; flex: 1; position: relative; gap: 9px; color: #bfc1cf; letter-spacing: .04em; font-size: 13px }
+.studio-settings-page .tabs button[aria-selected=true],.studio-settings-page .tabs button:hover { color: #fff }
+.studio-settings-page .tabs button[aria-selected=true] [data-icon] { color: var(--accent) }
+.studio-settings-page .orbit { position: absolute; left: 5px; inset-block: 5px; width: calc(50% - 5px); border-radius: 13px; z-index: -1; transition: transform .39s var(--ease); background: url(./selene/tab.png) center/100% 100% no-repeat; box-shadow: 0 3px 10px #0003,inset 0 0 0 1px #ffffff10,inset 0 1px #ffffff17 }
+.studio-settings-page .orbit:after { content: ''; position: absolute; left: 20%; width: 60%; height: 1px; bottom: 0; background: linear-gradient(90deg,transparent,var(--accent),#fff,var(--accent),transparent); filter: drop-shadow(0 0 4px var(--shine)) }
+.studio-settings-page.personal .orbit { transform: translateX(100%); background: radial-gradient(70% 140% at 50% 146%,#76bfff55,transparent),#ffffff14 }
+.studio-settings-page .studio-settings-form { position: relative; isolation: isolate }
+.studio-settings-page section:has(.menu) { z-index: 3 }
+.studio-settings-page section { position: relative; display: grid; grid-auto-rows: 78px; isolation: isolate; border-radius: 24px; padding: 1px 19px; background: linear-gradient(122deg,#869dcc12 9%,#ffffff04 44%,#e3c6ff09 95%),#141823b3; backdrop-filter: blur(30px) saturate(1.35); box-shadow: 0 12px 28px #02050e30,inset 0 1px 1px #fff1; animation: settings-enter .32s var(--ease) }
+.studio-settings-page section:after,.studio-settings-page section:before { position: absolute; content: ''; inset: 0; border-radius: inherit; pointer-events: none }
+.studio-settings-page section:before { background: url(./selene/grain.png); opacity: .034; z-index: -1 }
+.studio-settings-page section:after { background: radial-gradient(160px 88px at var(--mx,0) var(--my,55%),#f8dcce96,transparent),linear-gradient(136deg,#d2e1fc41,#d3c1dc21 40%,#ffffff0e 61%,#b8bdce30); padding: 1px; mask: linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0); mask-composite: exclude }
+@keyframes settings-enter{from{ opacity: .2; transform: translateY(5px)}to{ opacity: 1; transform: none}}
+.studio-settings-page .line,.studio-settings-page .pair,.studio-settings-page .switches { position: relative; min-width: 0 }
+.studio-settings-page .line { flex-direction: column; align-items: stretch; justify-content: center; padding-left: 54px; gap: 1px }
+.studio-settings-page .line+.line:before,.studio-settings-page .pair+.pair:before,.studio-settings-page .switches:before { position: absolute; content: ''; height: 1px; left: 52px; right: 0; top: 0; background: linear-gradient(90deg,#e1e6ff21,#dce5ff0d) }
+.studio-settings-page .line label { font-size: 11.5px; color: #b1b4c4; letter-spacing: .024em; width: fit-content; line-height: 19px; transition: color .2s }
+.studio-settings-page .line:focus-within label { color: var(--accent) }
+.studio-settings-page .line label img { width: 37px; height: 37px; position: absolute; left: 0; top: 50%; translate: 0 -50%; filter: drop-shadow(0 3px 4px #02040b69); transition: transform .38s var(--ease) }
+.studio-settings-page .line:hover label img,.studio-settings-page .line:focus-within label img { transform: translateY(-1px) rotate(-5deg) }
+.studio-settings-page .field { height: 28px; gap: 4px; min-width: 0 }
+.studio-settings-page .field input { min-width: 0; flex: 1; height: 29px; outline: none; font: 400 15px var(--font-sans); font-variation-settings: "wght" 470; letter-spacing: -.016em; color: #f5f5fb; caret-color: var(--accent); text-overflow: ellipsis }
+.studio-settings-page .field input[type=password] { letter-spacing: .18em; font-size: 13px }
+.studio-settings-page .field input::placeholder { font-size: 13px; font-weight: 400; font-variation-settings: "wght" 410; color: #a7abbb; letter-spacing: 0 }
+.studio-settings-page .field input[aria-invalid=true] { color: #ffc4ab }
+.studio-settings-page .line:has([aria-invalid=true]) label { color: #ffbdac }
+.studio-settings-page .icon { position: relative; bottom: 10px; flex: none; height: 32px; width: 32px; border-radius: 50%; color: #dddfeb; margin-right: -3px; background: #ffffff07; box-shadow: inset 0 0 0 1px #ffffff10 }
+.studio-settings-page .icon:hover:enabled,.studio-settings-page .icon[aria-expanded=true] { background: #ffffff18; color: #fff }
+.studio-settings-page .icon svg { transition: transform .27s var(--ease) }
+.studio-settings-page .icon[aria-expanded=true] svg { transform: rotate(.5turn) }
+.studio-settings-page .menu { position: absolute; inset: calc(100% - 4px) -7px auto; z-index: 6; isolation: isolate; background: #171b28fa; box-shadow: 0 14px 42px #0008,inset 0 1px #ffffff24,0 0 0 1px #ffffff14; border-radius: 17px; padding: 6px; backdrop-filter: blur(32px); font-size: 13px; animation: settings-enter .19s var(--ease) }
+.studio-settings-page .menu.above { inset: auto -7px calc(100% - 4px) }
+.studio-settings-page .menu button,.studio-settings-page .menu [role=option] { display: flex; width: 100%; justify-content: space-between; align-items: center; padding: 10px 12px; border-radius: 11px; gap: 10px; min-height: 40px; cursor: pointer }
+.studio-settings-page .menu button:hover,.studio-settings-page .menu [role=option][aria-selected=true] { background: #ffffff10; color: white }
+.studio-settings-page .menu small { font-size: 11px; color: #bec2cc }
+.studio-settings-page .menu p { font-size: 12px; color: #acafbc; margin: 7px 12px 5px }
+.studio-settings-page .menu [role=option] svg { color: var(--accent) }
+.studio-settings-page .pair,.studio-settings-page .switches { justify-content: space-between }
+.studio-settings-page .pair>span,.studio-settings-page .switches label { display: flex; gap: 10px; align-items: center; flex: none; font-size: 13px; color: #eeeef7 }
+.studio-settings-page .pair [data-icon],.studio-settings-page .switches [data-icon] { color: var(--accent); width: 21px }
+.studio-settings-page .pair+.pair:before,.studio-settings-page .switches:before { left: 31px }
+.studio-settings-page .pills { border-radius: 13px; min-height: 40px; padding: 4px; background: #080d1a80; box-shadow: inset 0 2px 4px #0002,0 1px #fff1; position: relative; isolation: isolate }
+.studio-settings-page .pills label { width: clamp(56px,5.6vw,69px); position: relative; text-align: center; line-height: 33px; min-height: 33px; color: #bdc0d0; font-size: 12px; transition: color .24s }
+.studio-settings-page .pills label:has(:checked),.studio-settings-page .pills label:hover { color: var(--paper) }
+.studio-settings-page .pills:before { content: ''; position: absolute; background: linear-gradient(#ffffff20,#ffffff0f); box-shadow: 0 2px 7px #0003,inset 0 1px #ffffff21; left: 4px; top: 4px; bottom: 4px; width: calc((100% - 8px)/3); border-radius: 9px; transition: transform .32s var(--ease); z-index: -1 }
+.studio-settings-page .pills:has(label:nth-child(2) :checked):before { transform: translateX(100%) }
+.studio-settings-page .pills:has(label:nth-child(3) :checked):before { transform: translateX(200%) }
+.studio-settings-page .pills input { appearance: none; position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; border-radius: 8px }
+.studio-settings-page .switches { gap: 12px }
+.studio-settings-page .switches label { gap: 7px; min-height: 42px }
+.studio-settings-page .switches input { appearance: none; position: relative; margin: 0 0 0 4px; height: 22px; width: 38px; background: #0e1320; box-shadow: inset 0 1px 4px #0007,0 1px #fff2; border-radius: 14px; transition: background .3s }
+.studio-settings-page .switches input:checked { background: #73b1ed; box-shadow: inset 0 1px 3px #004693,0 1px #ffffff21 }
+.studio-settings-page .switches input:after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 1px 3px #0005,inset 0 1px #fffc; background: linear-gradient(160deg,#fff,#bcc7d8); transition: transform .28s var(--ease) }
+.studio-settings-page .switches input:checked:after { transform: translateX(16px) }
+.studio-settings-page footer { position: relative; margin-top: 26px; justify-content: space-between; gap: 10px; font-size: 13px; padding-left: 5px }
+.studio-settings-page footer button { min-height: 41px; color: #c8cbd8 }
+.studio-settings-page footer button:hover { color: var(--paper) }
+.studio-settings-page .flat { gap: 8px }
+.studio-settings-page .flat [data-icon] { color: var(--accent) }
+.studio-settings-page footer .row { gap: 22px }
+.studio-settings-page .save { isolation: isolate; border-radius: 24px; padding: 0 21px; color: #16141a; font-weight: 600; font-variation-settings: "wght" 580; gap: 7px; min-height: 43px; box-shadow: inset 0 1px #fffd,inset 0 -2px 2px #b59d9c,0 3px 6px #01031038,0 6px 24px #ffcab21c; background: url(./selene/save.png) center/100% 100% no-repeat; position: relative; overflow: hidden }
+.studio-settings-page .save:before { content: ''; background: linear-gradient(111deg,transparent 28%,#fff9,transparent 70%); position: absolute; inset: 0; transform: translateX(-120%); z-index: -1 }
+.studio-settings-page .save:hover { color: #110f13 }
+.studio-settings-page .save:hover:before { transform: translateX(120%); transition: transform .78s var(--ease) }
+.studio-settings-page.personal .save { background: linear-gradient(155deg,#fff,#daedff 46%,#bbd7ff 76%,#f4f9ff); box-shadow: inset 0 1px #fffd,inset 0 -2px 2px #96accf,0 3px 6px #01031038,0 6px 24px #b5dbff1c }
+.studio-settings-page .studio-settings-result { position: fixed; left: 50%; top: 20px; translate: -50% 0; background: #141825ed; box-shadow: 0 6px 30px #0004,inset 0 0 0 1px #ffffff1c; backdrop-filter: blur(20px); border-radius: 20px; max-width: 90vw; padding: 10px 18px; z-index: 8; font-size: 13px; pointer-events: none; width: max-content; animation: settings-enter .25s var(--ease) }
+.studio-settings-page .studio-settings-result:empty { display: none }
+.studio-settings-page .studio-settings-result[data-error] { color: #ffbfa5 }
+/* Spread cold shadow rasterization over the first reveal. Keep controls live
+   from the first frame and stop staging on the first tab change. */
+@media (prefers-reduced-motion: no-preference) {
+  .studio-settings-page[data-first-visit] {
+    --rim: settings-rim 1ms step-end backwards;
+    .icon { animation: var(--rim) 65ms }
+    .tabs { animation: var(--rim) 80ms }
+    .orbit { animation: var(--rim) 110ms }
+    section { animation: settings-enter .32s var(--ease), var(--rim) 150ms }
+    .save { animation: var(--rim) 205ms }
+  }
+}
+@media(min-width:1560px){
+.studio-settings-page .editor { width: min(77%,540px) }
+.studio-settings-page section { grid-auto-rows: 85px }}
+@media(max-width:980px){
+.studio-library dialog.studio-settings-page[open] { grid-template-columns: 49% 51% }
+.studio-library dialog.studio-settings-page { --center: 24% }
+.studio-settings-page .editor { width: 91% }
+.studio-settings-page .switches [data-icon] { display: none }
+.studio-settings-page .pair>span,.studio-settings-page .switches label { gap: 6px; font-size: 12px }
+.studio-settings-page .world { width: min(100svh,79vw) }}
+@media(min-width:741px) and (max-height:590px){
+.studio-library dialog.studio-settings-page { --close-y: 27.5px }
+.studio-settings-page header { height: 55px }
+.studio-settings-page .identity { margin-bottom: 13px }
+.studio-settings-page h1 { font-size: 30px }
+.studio-settings-page .emblem { height: 34px; width: 38px }
+.studio-settings-page .editor { margin: 40px 0 24px }
+.studio-settings-page .tabs { margin-bottom: 14px }
+.studio-settings-page section { grid-auto-rows: 66px }
+.studio-settings-page footer { margin-top: 16px }}
+@media(max-width:740px){
+.studio-library dialog.studio-settings-page[open] { display: block }
+.studio-library dialog.studio-settings-page { --close-x: calc(100% - 34px); --close-y: 28px }
+.studio-settings-page header { height: 56px; padding: 0 12px }
+
+.studio-settings-page .art { position: relative; height: clamp(247px,calc(100svh - 386px),490px); max-height: 95vw; min-height: 235px; container-type: size }
+.studio-settings-page .world { width: 116cqh; top: 57%; left: 50% }
+.studio-settings-page .world>img { mask-image: linear-gradient(90deg,transparent,black 12% 62%,transparent 78%) }
+.studio-settings-page .art:after { background: linear-gradient(0deg,#060912 0%,#060912c2 11%,transparent 35%,transparent 79%,#0609124d 100%) }
+.studio-settings-page .editor { width: min(90%,464px); margin: -27px auto 0; padding: 0 0 22px }
+.studio-settings-page .identity { justify-content: center; gap: 7px; margin: 0 auto 15px; position: relative; z-index: 1 }
+.studio-settings-page .emblem { width: 32px; height: 30px }
+.studio-settings-page h1 { font-size: 28px; letter-spacing: -1.6px }
+.studio-settings-page .tabs { margin-bottom: 15px }
+.studio-settings-page .tabs button { height: 35px; font-size: 12.5px; gap: 8px }
+.studio-settings-page section { grid-auto-rows: 69px; padding-inline: 15px; border-radius: 20px }
+.studio-settings-page .line { padding-left: 45px }
+.studio-settings-page .line label img { width: 31px; height: 31px }
+.studio-settings-page .line+.line:before { left: 45px }
+.studio-settings-page .line label { font-size: 11px }
+.studio-settings-page .field input { font-size: 14px }
+.studio-settings-page .field input::placeholder { font-size: 12px }
+.studio-settings-page .icon { width: 29px; height: 29px }
+.studio-settings-page .menu { inset-inline: -7px }
+.studio-settings-page .menu button { gap: 5px }
+.studio-settings-page .menu small { font-size: 10px }
+.studio-settings-page .pills { padding: 4px }
+.studio-settings-page .pills label { width: clamp(49px,15vw,62px) }
+.studio-settings-page .pair>span,.studio-settings-page .switches label { font-size: 12px }
+.studio-settings-page .pair+.pair:before,.studio-settings-page .switches:before { left: 0 }
+.studio-settings-page .switches { gap: 7px }
+.studio-settings-page .switches label { gap: 4px }
+.studio-settings-page footer { margin-top: 17px; font-size: 12px; gap: 6px; padding: 0 2px }
+.studio-settings-page .save { padding: 0 17px; min-height: 40px; gap: 5px }
+.studio-settings-page footer .row { gap: 16px }
+.studio-settings-page .studio-settings-result { top: 51px; font-size: 12px }
+}
+@media(max-width:360px){
+.studio-settings-page .switches label { font-size: 11px }
+.studio-settings-page .switches input { margin: 0 }
+.studio-settings-page .pair [data-icon] { display: none }
+.studio-settings-page .editor { width: 93% }
+.studio-settings-page .field input::placeholder { font-size: 11px }
+.studio-settings-page .pills label { width: 48px }
+.studio-settings-page .line { padding-left: 40px }
+.studio-settings-page section { padding-inline: 12px }
+.studio-settings-page .save { padding: 0 13px }}
+@media(prefers-reduced-motion:reduce){
+.studio-settings-page *,.studio-settings-page :before,.studio-settings-page :after { animation: none!important; transition: none!important }}
+.studio-settings-page fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
+.studio-settings-page .emblem, .studio-settings-page .trace { max-width: none; }
+.studio-settings-page .world > img { max-width: none; }
+.studio-settings-page header { pointer-events: auto; }
+.studio-settings-page .menu { max-height: min(245px, 38vh); overflow-y: auto; scrollbar-width: thin; }
+.studio-settings-page .menu [role=option] { overflow-wrap: anywhere; }
+.studio-settings-page .line:has(.menu) { z-index: 2; }
+.studio-settings-page .studio-settings-result { overflow-wrap: anywhere; }
+.studio-settings-page .satellite i { transition: left .56s var(--ease), top .56s var(--ease); }
+@media (prefers-reduced-motion: reduce) {
+  .studio-library dialog.studio-settings-page { transition: none; }
+}

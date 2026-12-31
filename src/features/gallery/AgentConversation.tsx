@@ -1,24 +1,17 @@
 ﻿import { ArrowUpRight } from "lucide-react";
-import { useLayoutEffect, useRef } from "react";
-import type { NativePhase } from "./nativeAgent";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ThoughtChain, ThoughtChainItem, ThoughtChainStep } from "@/components/ui/components-ai-thought-chain";
 
-const activityNames = {
-  reply: "生成回复",
-  command: "运行命令",
-  files: "修改文件",
-  search: "搜索",
-  mcp: "MCP 调用",
-};
+export type ProgressStep = "read" | "reference" | "work" | "direction" | "output" | "draft" | "style" | "layout" | "interaction" | "check" | "refine" | "recheck" | "pack"
+  | "observe" | "critique" | "polish" | "replay";
 
-type ProgressPhase = "read" | "work" | "pack";
-
-export type Activity = { id: string; kind: keyof typeof activityNames; state: "started" | "completed" | "failed" };
 export type TurnResult =
   | { state: "answered"; answer: string }
-  | { state: "running" | "stopped" | "interrupted" | "failed" }
-  | { state: "ready"; versionId: string; number: number; summary: string };
+  | { state: "running" | "stopped" | "interrupted" }
+  | { state: "failed"; candidateIssue?: string }
+  | { state: "ready"; versionId: string; number: number; summary: string; unverified?: true };
 export type AgentTurn = {
+  requests?: {step:string; frames:number; input:number|null; cached:number|null; output:number|null; estimate:number|null; billed:number|null}[];
   id: string;
   brief: string;
   input?: {
@@ -26,21 +19,20 @@ export type AgentTurn = {
     frames: number;
     annotated: boolean;
     annotations?: { x: number; y: number; text: string }[];
-    provider: string;
     nativeScope?: string;
   };
-  activity: Activity[];
-  phase?: ProgressPhase;
+  direction?: string;
+  steps?: readonly ProgressStep[];
+  phase?: "read" | "work" | "pack";
   result: TurnResult;
 };
 export type LiveTurn = {
   id: string;
-  activity: Activity[];
-  phase: ProgressPhase;
-  receiving?: boolean;
+  steps: readonly ProgressStep[];
+  direction?: string;
   answer?: string;
   stopping?: boolean;
-  nativePhase?: NativePhase;
+  draftReceivedAt?: number;
 };
 
 export function draftMetadata(source: string) {
@@ -57,7 +49,7 @@ const sweepWidth = 48;
 const sweepSpeed = 90;
 const sweepPause = 1000;
 
-function StepMessage({ text, active }: { text: string; active: boolean }) {
+function StepTitle({ text, active }: { text: string; active: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
   useLayoutEffect(() => {
     const node = ref.current;
@@ -96,38 +88,83 @@ function StepMessage({ text, active }: { text: string; active: boolean }) {
   return <span ref={ref} className={active ? "flow-text on" : "flow-text"}>{text}</span>;
 }
 
-function ActivityList({ steps, running }: { steps: readonly Activity[]; running: boolean }) {
-  const current = running ? steps.reduce<Activity | undefined>(
-    (active, step) => step.state === "started" ? step : active,
-    undefined,
-  ) : undefined;
-  return (
-    <ul className="agent-activity">
-      {steps.map((step) => (
-        <li key={step.id} data-state={step.state}>
-          <ThoughtChainItem>
-            <StepMessage text={activityNames[step.kind]} active={step === current} />
-            {step.state === "completed" && <span className="agent-sr">已完成</span>}
-            {step.state === "started" && !running && " · 未完成"}
-            {step.state === "failed" && " · 失败"}
-          </ThoughtChainItem>
-        </li>
-      ))}
-    </ul>
-  );
+const graphemes = new Intl.Segmenter();
+
+function StreamingDescription({ text }: { text: string }) {
+  const [visible, setVisible] = useState("");
+  useLayoutEffect(() => {
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    if (motion.matches) {
+      setVisible(text);
+      return;
+    }
+
+    const offsets = Array.from(graphemes.segment(text), part => part.index);
+    const msPerCharacter = Math.min(36, 2200 / offsets.length);
+    const start = performance.now();
+    let frame = 0;
+    function stop() {
+      cancelAnimationFrame(frame);
+      motion.removeEventListener("change", reveal);
+    }
+    function reveal() {
+      const count = 1 + Math.floor((performance.now() - start) / msPerCharacter);
+      if (motion.matches || count >= offsets.length) {
+        stop();
+        setVisible(text);
+        return;
+      }
+      setVisible(text.slice(0, offsets[count]));
+      frame = requestAnimationFrame(reveal);
+    }
+    motion.addEventListener("change", reveal);
+    reveal();
+    return stop;
+  }, [text]);
+  return visible;
 }
 
-function activePhase(turn: AgentTurn, live?: LiveTurn): ProgressPhase {
-  if (turn.result.state === "ready") return "pack";
-  if (turn.result.state !== "running") return turn.phase ?? "work";
-  return live?.phase ?? "read";
+function StepWait({ step, receivedAt }: { step: ProgressStep; receivedAt?: number }) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    const start = receivedAt ?? performance.now();
+    const update = () => setSeconds(Math.max(0, Math.floor((performance.now() - start) / 1000)));
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => clearInterval(timer);
+  }, [receivedAt]);
+  if (receivedAt === undefined && seconds < 10) return null;
+  const minutes = Math.floor(seconds / 60);
+  const time = minutes ? `${minutes} 分 ${seconds % 60} 秒` : `${seconds} 秒`;
+  const waiting = step === "direction" ? "方向已收到，等待草稿内容" : step === "work" ? "等待首段内容" : "当前阶段";
+  const text = receivedAt !== undefined
+    ? seconds < 2 ? "刚收到草稿内容" : `距上次收到草稿内容 · ${time}`
+    : `${waiting} · ${time}`;
+  return <p className="agent-step-wait" aria-live="off" data-draft-received={receivedAt}>{text}</p>;
 }
 
-export function AgentExchange({ turn, live, versions, activeId, previewState, disabled, select }: {
+const recordKeeping = [
+  /记账|账本|日记本|手账|打卡|记录(?:本|器|工具)/,
+  /(?:每天|每日|长期|持续|跨天|按天|每周).{0,16}(?:记录|追踪|保存)/,
+  /(?:重开|下次打开|重新打开|明天打开|刷新后|关闭后|本地|持久化).{0,16}(?:保留|保存|恢复|还在|记录|数据)/,
+  /(?:保存|保留|记住).{0,10}(?:数据|记录|进度)/,
+  /\b(?:habit tracker|expense tracker|daily journal|persistent storage)\b/i,
+];
+
+function turnSteps(turn: AgentTurn, live?: LiveTurn): readonly ProgressStep[] {
+  if (live) return live.steps;
+  if (turn.steps?.length) return turn.steps;
+  if (turn.phase === "pack") return ["read", "work", "pack"];
+  if (turn.phase === "work") return ["read", "work"];
+  return ["read"];
+}
+
+export function AgentExchange({ turn, live, versions, activeId, displayedId, previewState, disabled, select }: {
   turn: AgentTurn;
   live?: LiveTurn;
   versions: readonly { id: string; number: number }[];
   activeId?: string;
+  displayedId?: string;
   previewState?: "loading" | "failed" | "ready";
   disabled: boolean;
   select: (index: number) => void;
@@ -140,81 +177,114 @@ export function AgentExchange({ turn, live, versions, activeId, previewState, di
   const previewFailed = selected && previewState === "failed";
   const previewLoading = selected && previewState === "loading";
   const previewReady = selected && previewState === "ready";
+  const unverified = ready && result.unverified;
+  const showStorageLimit = (running || ready) && !live?.answer && !live?.stopping &&
+    recordKeeping.some(pattern => pattern.test(turn.brief) || input?.annotations?.some(note => pattern.test(note.text)));
+  const candidateIssue = result.state === "failed" ? result.candidateIssue : undefined;
   const versionIndex = ready ? versions.findIndex((version) => version.id === result.versionId) : -1;
-  const phase = activePhase(turn, live);
-  const steps = (running ? live?.activity : undefined) ?? turn.activity;
-  const status = stopped ? "stopped" : previewFailed || result.state === "failed" ? "failed"
-    : running || previewLoading ? "active" : "done";
-
-  const readTitle = input?.version ? "读取草稿" : "整理需求";
-  const workTitle = result.state === "answered" || live?.answer ? "回答问题"
-    : !input && !turn.phase && !running ? "处理记录"
-    : input?.version ? "调整组件" : "制作组件";
-  const packTitle = ready && !previewLoading
-    ? `${versionIndex >= 0 ? "草稿 v" : "已生成 v"}${result.number}`
-    : "整理草稿";
-  const showRead = phase === "read" || Boolean(input || turn.phase || live);
-  const showWork = phase !== "read" && (!ready || Boolean(input) || steps.length > 0 || turn.phase === "pack");
-  const workRunning = running && phase === "work";
-  const packMessage = previewFailed ? "预览失败" : previewLoading ? "载入预览"
-    : previewReady ? "已生成预览" : ready ? "已生成草稿" : "准备预览";
+  const history = turnSteps(turn, live);
+  const steps = ready && history.at(-1) !== "pack" ? [...history, "pack" as const] : history;
+  const current = steps.at(-1);
+  const status = stopped || live?.stopping ? "stopped" : previewFailed || result.state === "failed" ? "failed"
+    : running || previewLoading ? "active" : unverified ? "unverified" : "done";
+  const titles: Record<ProgressStep, string> = {
+    read: input?.version ? "读取草稿" : "整理需求",
+    reference: "查看参考",
+    work: result.state === "answered" && current === "work" ? "回答问题"
+      : input?.version ? "构思本次修改" : "构思设计",
+    direction: "提炼设计方向",
+    output: live?.answer || result.state === "answered" ? "形成答复" : "方案成形",
+    draft: "草稿开始成形",
+    style: "编排视觉样式",
+    layout: "搭建画面布局",
+    interaction: "加入交互",
+    check: "检查草稿",
+    refine: "调整草稿",
+    observe: "体验作品",
+    critique: "审视画面",
+    polish: "艺术精修",
+    replay: "回看新稿",
+    recheck: "复查草稿",
+    pack: ready && !previewLoading
+      ? `${versionIndex >= 0 ? "草稿 v" : "已生成 v"}${result.number}`
+      : "载入草稿预览",
+  };
+  const descriptions: Record<ProgressStep, string> = {
+    read: input?.version ? `基于草稿 v${input.version} 处理本次要求` : "已收到本次制作要求",
+    reference: "读取本次选用的参考",
+    work: input?.version ? "梳理要调整的部分" : "梳理布局与交互方向",
+    direction: live?.direction ?? turn.direction ?? "",
+    output: live?.answer || result.state === "answered" ? "按本次要求组织答复" : "生成本轮内容",
+    draft: "已收到首段草稿内容",
+    style: "已收到部分页面样式",
+    layout: "已收到页面布局内容",
+    interaction: "已收到部分交互内容",
+    check: current === "check" && candidateIssue ? candidateIssue : "检查布局与交互是否可用",
+    refine: "处理检查发现的问题",
+    observe: "在独立画布体验原稿",
+    critique: "结合实拍与操作反馈判断改动",
+    polish: "保留原稿，制作新版本",
+    replay: "检查新版本并重放体验",
+    recheck: candidateIssue ?? "再次确认布局与交互",
+    pack: previewFailed ? "预览失败" : previewLoading || !ready ? "准备可操作的画布" :
+      unverified ? "主交互尚未验证，可在草稿中试用" : "已生成草稿",
+  };
 
   return (
     <article className="agent-exchange">
       <p className="agent-message" data-studio-content="user">{turn.brief}</p>
       <ThoughtChain>
-        {showRead && (
-          <ThoughtChainStep title={readTitle} status={phase === "read" ? status : "done"} expanded={phase === "read" && !stopped}>
-            <ThoughtChainItem>
-              <StepMessage
-                text={input?.version ? `载入草稿 v${input.version}` : "读取制作要求"}
-                active={running && phase === "read"}
-              />
-            </ThoughtChainItem>
-            {Boolean(input?.frames) && <ThoughtChainItem>{input?.frames} 张参考图</ThoughtChainItem>}
-            {input?.annotations?.length ? input.annotations.map((note, i) => (
-              <ThoughtChainItem key={i}><span data-studio-content="user">{i + 1}. {note.text}</span></ThoughtChainItem>
-            )) : input?.annotated && <ThoughtChainItem>定位画布标注</ThoughtChainItem>}
-          </ThoughtChainStep>
-        )}
-        {showWork && (
-          <ThoughtChainStep title={workTitle} status={phase === "work" ? status : "done"} expanded={phase === "work" && !stopped && result.state !== "answered"}>
-            {(input?.provider || steps.length > 0 || workRunning) && (
-              <>
-                {input?.provider && <ThoughtChainItem>{input.provider}</ThoughtChainItem>}
-                {steps.length > 0 && <ActivityList steps={steps} running={workRunning} />}
-                {workRunning && !live?.answer && !steps.some(step => step.state === "started") && (
-                  <ThoughtChainItem><StepMessage text={live?.nativePhase === "checking" ? "检查候选稿" :
-                    live?.nativePhase === "repairing" ? "修复候选稿" : live?.receiving ? "接收回复" : "等待模型回复"} active /></ThoughtChainItem>
-                )}
-              </>
-            )}
-          </ThoughtChainStep>
-        )}
-        {phase === "pack" && (
-          <ThoughtChainStep
-            title={packTitle}
-            status={status}
-            expanded={status === "active" || status === "failed"}
-            statusLabel={previewFailed ? "预览失败" : previewLoading ? "正在加载预览" : undefined}
-            action={ready && !previewLoading && versionIndex >= 0 && (
-              <button
-                type="button"
-                className="agent-conversation-draft"
-                disabled={disabled}
-                title={`预览草稿 v${result.number}`}
-                aria-label={`预览草稿 v${result.number}`}
-                aria-pressed={previewReady}
-                onClick={() => select(versionIndex)}
-              >
-                <ArrowUpRight size={15} aria-hidden="true" />
-              </button>
-            )}
-          >
-            <ThoughtChainItem><StepMessage text={packMessage} active={status === "active"} /></ThoughtChainItem>
-          </ThoughtChainStep>
-        )}
+        {steps.map((step) => {
+          const active = step === current && status === "active";
+          const details = descriptions[step];
+          return (
+            <ThoughtChainStep
+              key={step}
+              title={<StepTitle text={titles[step]} active={active} />}
+              status={step === current ? status : "done"}
+              expanded={active || (step === current && (previewFailed || !!candidateIssue || !!unverified))}
+              statusLabel={step === "pack" ? (
+                previewFailed ? "预览失败" : previewLoading ? "正在加载预览" :
+                  unverified ? "主交互尚未验证" : undefined
+              ) : undefined}
+              action={step === "pack" && ready && !previewLoading && versionIndex >= 0 && (
+                <button
+                  type="button"
+                  className="agent-conversation-draft"
+                  disabled={disabled}
+                  title={`预览草稿 v${result.number}`}
+                  aria-label={`预览草稿 v${result.number}`}
+                  aria-pressed={previewReady}
+                  data-displayed={displayedId === result.versionId || undefined}
+                  onClick={() => select(versionIndex)}
+                >
+                  <ArrowUpRight size={15} aria-hidden="true" />
+                </button>
+              )}
+            >
+              {details && (
+                <ThoughtChainItem>
+                  <span data-studio-content={step === "direction" ? "assistant" : undefined}>
+                    {active && running ? <StreamingDescription text={details} /> : details}
+                  </span>
+                </ThoughtChainItem>
+              )}
+              {active && running && !live?.answer && <StepWait step={step} receivedAt={live?.draftReceivedAt} />}
+              {step === "read" && Boolean(input?.frames) && <ThoughtChainItem>{input?.frames} 张参考图</ThoughtChainItem>}
+              {step === "read" && (input?.annotations?.length ? input.annotations.map((note, i) => (
+                <ThoughtChainItem key={i}><span data-studio-content="user">{i + 1}. {note.text}</span></ThoughtChainItem>
+              )) : input?.annotated && <ThoughtChainItem>定位画布标注</ThoughtChainItem>)}
+            </ThoughtChainStep>
+          );
+        })}
       </ThoughtChain>
+      {showStorageLimit && <p className="agent-result" role="status">本稿暂不跨天保存记录</p>}
+      {!!turn.requests?.length && <details className="agent-result">
+        <summary>本轮请求 · {turn.requests.length}</summary>
+        {turn.requests.map((call,i) => <div key={i}>
+          第 {i+1} 次 · {call.frames} 张图 · 输入 {call.input ?? "未知"} · 缓存 {call.cached ?? "未知"} · 输出 {call.output ?? "未知"} · 估价 {call.estimate ?? "未知"} · 实扣 {call.billed ?? "未知"}
+        </div>)}
+      </details>}
       {(result.state === "answered" || (running && live?.answer)) && (
         <p className="agent-reply flow-answer" data-studio-content="assistant">
           {result.state === "answered" ? result.answer : live?.answer}
@@ -223,8 +293,8 @@ export function AgentExchange({ turn, live, versions, activeId, previewState, di
       {ready && !previewLoading && result.summary && (
         <p className="agent-reply flow-answer" data-studio-content="assistant">{result.summary}</p>
       )}
-      {running && (
-        <span className="agent-sr" role="status">{phase === "read" ? readTitle : phase === "work" ? workTitle : packTitle}</span>
+      {(running || previewLoading) && current && (
+        <span className="agent-sr" role="status">{live?.stopping ? "正在停止" : titles[current]}</span>
       )}
       {stopped && (
         <p className="agent-result" role="status">{result.state === "stopped" ? "已停止" : "生成已中断"}</p>

@@ -8,7 +8,6 @@ import {
   MotionConfig,
   motionValue,
   useInView,
-  useReducedMotion,
   type MotionValue,
 } from "motion/react";
 
@@ -142,24 +141,21 @@ type GlyphBackgroundProps = React.ComponentProps<"div"> & {
   shapeColor?: string;
   fontSize?: number;
   interactive?: boolean;
-  paused?: boolean;
+  playback?: "live" | "still" | "inactive";
   rest?: number;
   haze?: number;
   hoverInk?: number;
 };
 
-function usePageVisible() {
-  const [visible, setVisible] = React.useState(
-    () => typeof document === "undefined" || document.visibilityState !== "hidden",
-  );
+const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-  React.useEffect(() => {
-    const onChange = () => setVisible(document.visibilityState !== "hidden");
-    document.addEventListener("visibilitychange", onChange);
-    return () => document.removeEventListener("visibilitychange", onChange);
-  }, []);
-
-  return visible;
+function subscribeToPlayback(onChange: () => void) {
+  reducedMotion.addEventListener("change", onChange);
+  document.addEventListener("visibilitychange", onChange);
+  return () => {
+    reducedMotion.removeEventListener("change", onChange);
+    document.removeEventListener("visibilitychange", onChange);
+  };
 }
 
 function compile(gl: WebGLRenderingContext, type: number, source: string) {
@@ -167,7 +163,8 @@ function compile(gl: WebGLRenderingContext, type: number, source: string) {
   if (!shader) return null;
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
-  return gl.getShaderParameter(shader, gl.COMPILE_STATUS) ? shader : null;
+  // Check the linked program once instead of waiting for each shader.
+  return shader;
 }
 
 function toRgb(color: string): [number, number, number] {
@@ -219,7 +216,12 @@ function createRenderer(gl: WebGLRenderingContext) {
   gl.attachShader(program, vertex);
   gl.attachShader(program, fragment);
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+    gl.deleteProgram(program);
+    gl.deleteShader(vertex);
+    gl.deleteShader(fragment);
+    return null;
+  }
   gl.useProgram(program);
 
   const buffer = gl.createBuffer();
@@ -308,7 +310,7 @@ function GlyphBackgroundContent({
   shapeColor,
   fontSize = 10,
   interactive = true,
-  paused = false,
+  playback = "live",
   rest = 0,
   haze = 0.1,
   hoverInk = 0.3,
@@ -323,17 +325,20 @@ function GlyphBackgroundContent({
   React.useImperativeHandle(ref, () => containerRef.current as HTMLDivElement);
 
   const inView = useInView(containerRef);
-  const pageVisible = usePageVisible();
-  const reduce = useReducedMotion() ?? false;
-  const playing = !paused && inView && pageVisible && !reduce;
+  const mode = React.useSyncExternalStore(subscribeToPlayback, () => {
+    if (document.hidden || playback === "inactive") return "inactive";
+    return reducedMotion.matches ? "still" : playback;
+  });
+  const active = mode !== "inactive";
+  const playing = mode === "live" && inView;
 
   const wavesRef = React.useRef<Wave[]>([]);
   const trailRef = React.useRef<{ x: number; y: number; t: number }[]>([]);
-  const drawRef = React.useRef<(time: number, looping?: boolean) => void>(
-    () => {},
-  );
+  const surface = React.useRef<{
+    resize: () => boolean;
+    draw: (time: number, looping?: boolean) => void;
+  } | null>(null);
   const timeRef = React.useRef(0);
-  const resizeRef = React.useRef(() => {});
   const activityRef = React.useRef({ value: 0, at: 0 });
 
   const options = { glowColor, shapeColor, fontSize, rest, haze, hoverInk };
@@ -368,7 +373,7 @@ function GlyphBackgroundContent({
     }
   };
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     const canvas = canvasRef.current;
     const container = containerRef.current;
     if (!canvas || !container) return;
@@ -383,6 +388,7 @@ function GlyphBackgroundContent({
     let width = 0;
     let height = 0;
     let dpr = 1;
+    let atlasSize = 0;
     let cell: [number, number] = [7, 13];
     let frames = 0;
     let colorKey = "";
@@ -393,22 +399,27 @@ function GlyphBackgroundContent({
 
     const resize = () => {
       const rect = container.getBoundingClientRect();
+      const ratio = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
+      const size = optionsRef.current.fontSize * ratio;
+      if (width === rect.width && height === rect.height && dpr === ratio && size === atlasSize) return false;
       width = rect.width;
       height = rect.height;
-      dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 2));
+      dpr = ratio;
       canvas.width = Math.max(1, Math.round(width * dpr));
       canvas.height = Math.max(1, Math.round(height * dpr));
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
-      const { fontSize: currentFontSize } = optionsRef.current;
-      const font = `${currentFontSize * dpr}px Menlo, ui-monospace, SFMono-Regular, Consolas, monospace`;
+      if (size === atlasSize) return true;
+      atlasSize = size;
+      const font = `${size}px Menlo, ui-monospace, SFMono-Regular, Consolas, monospace`;
       const measure = document.createElement("canvas").getContext("2d")!;
       measure.font = font;
       cell = [
         Math.max(4, Math.round(measure.measureText("0").width)),
-        Math.max(6, Math.round(currentFontSize * 1.25 * dpr)),
+        Math.max(6, Math.round(size * 1.25)),
       ];
       renderer.atlas(drawAtlas(cell[0], cell[1], font));
+      return true;
     };
 
     const draw = (time: number, looping = false) => {
@@ -479,40 +490,40 @@ function GlyphBackgroundContent({
       });
     };
 
-    drawRef.current = draw;
-    resizeRef.current = resize;
-    resize();
-    draw(timeRef.current);
-    const observer = new ResizeObserver(() => {
-      resize();
-      draw(timeRef.current);
-    });
-    observer.observe(container);
+    surface.current = { draw, resize };
     return () => {
-      observer.disconnect();
-      drawRef.current = () => {};
-      resizeRef.current = () => {};
+      surface.current = null;
       renderer.dispose();
     };
   }, []);
 
-  React.useEffect(() => {
-    resizeRef.current();
-    drawRef.current(timeRef.current);
-  }, [fontSize]);
+  React.useLayoutEffect(() => {
+    const layer = surface.current;
+    if (!active || !layer) return;
+    layer.resize();
+    layer.draw(timeRef.current);
+    const observer = new ResizeObserver(() => {
+      if (layer.resize()) layer.draw(timeRef.current);
+    });
+    observer.observe(containerRef.current!);
+    return () => observer.disconnect();
+  }, [active, fontSize, glowColor, shapeColor, rest, haze, hoverInk]);
 
-  React.useEffect(() => {
-    drawRef.current(timeRef.current);
-  }, [glowColor, shapeColor, rest, haze, hoverInk]);
-
-  React.useEffect(() => {
-    if (!playing) return;
+  React.useLayoutEffect(() => {
+    const layer = surface.current;
+    if (!playing || !layer) return;
     const tick = ({ delta }: { delta: number }) => {
       timeRef.current += Math.min(delta, 64);
-      drawRef.current(timeRef.current, true);
+      layer.draw(timeRef.current, true);
     };
     frame.render(tick, true);
-    return () => cancelFrame(tick);
+    return () => {
+      cancelFrame(tick);
+      for (const wave of wavesRef.current) wave.age.stop();
+      wavesRef.current = [];
+      trailRef.current = [];
+      activityRef.current.value = 0;
+    };
   }, [playing]);
 
   const point = (event: React.PointerEvent<HTMLDivElement>) => {
@@ -528,7 +539,7 @@ function GlyphBackgroundContent({
       {...props}
       onPointerMove={(event) => {
         onPointerMove?.(event);
-        if (!interactive || reduce) return;
+        if (!interactive || !playing) return;
         const { x, y } = point(event);
         const now = timeRef.current;
         const trail = trailRef.current;
@@ -552,7 +563,7 @@ function GlyphBackgroundContent({
       }}
       onPointerDown={(event) => {
         onPointerDown?.(event);
-        if (!interactive || reduce) return;
+        if (!interactive || !playing) return;
         const { x, y } = point(event);
         spawn(x, y);
       }}

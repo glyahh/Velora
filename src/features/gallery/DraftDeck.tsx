@@ -2,14 +2,16 @@ import { useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, Ellipsis, FileCode2, FileText, FolderOpen, Pencil, RefreshCw, Trash2, X } from "lucide-react";
 import { Sheet } from "./LibraryTools";
 import type { DraftSlot } from "./catalog";
-import type { Draft } from "./drafts";
+import { selectedVersion, type Draft } from "./drafts";
+import { previewReferences } from "./reference";
 import "./draft-deck.css";
 
 export type Card = { key: DraftSlot; draft: Draft };
-export const cardName = (d: Draft) => d.name.trim() || d.reference?.label || d.turns[0]?.brief.slice(0, 30) || "未命名草稿";
+export const cardName = (d: Draft) => d.name.trim() || d.reference?.label || d.linkReferences[0]?.reference.label || d.turns[0]?.brief.slice(0, 30) || "未命名草稿";
 
 export function canReference({ draft }: Card) {
-  return !!(draft.versions.length || draft.reference?.source || draft.reference?.frames.length);
+  const reference = previewReferences(draft.reference, draft.linkReferences);
+  return !!(draft.versions.length || reference?.source || reference?.frames.length);
 }
 
 export function collectReferences(cards: Card[], selections?: Draft["frameSelections"]) {
@@ -17,9 +19,10 @@ export function collectReferences(cards: Card[], selections?: Draft["frameSelect
   const sources: string[] = [];
   const labels = cards.map(({ draft, key }, index) => {
     const label = `附件 ${index + 1} · ${cardName(draft)}`;
-    const code = draft.versions.at(-1)?.html || draft.reference?.source;
+    const reference = previewReferences(draft.reference, draft.linkReferences);
+    const code = selectedVersion(draft)?.html || reference?.source;
     if (code) sources.push(label + "\n" + code);
-    const frames = draft.versions.length ? [] : draft.reference?.frames.filter((_, i) =>
+    const frames = draft.versions.length ? [] : reference?.frames.filter((_, i) =>
       !selections?.[key] || selections[key].includes(i)) ?? [];
     const first = images.length + 1;
     images.push(...frames);
@@ -29,7 +32,7 @@ export function collectReferences(cards: Card[], selections?: Draft["frameSelect
   return {
     images,
     source: sources.join("\n\n"),
-    brief: labels.length ? "\n以下附件按选择顺序排列，仅作参考。根据本轮要求生成独立的新作品。\n" + labels.join("\n") : "",
+    brief: labels.length ? "\n以下附件按选择顺序排列，仅作参考。本轮要求和当前稿优先。\n" + labels.join("\n") : "",
   };
 }
 
@@ -40,14 +43,23 @@ function Icon({ draft }: { draft: Draft }) {
 }
 
 type Selection = { chosen: Card[]; toggle: (key: DraftSlot) => void; disabled: boolean };
-export function Attachments({ chosen, toggle, disabled, preview }: Selection & {preview:()=>void}) {
+export function Attachments({ chosen, missing, toggle, disabled, preview, sample }: Selection & {missing: DraftSlot[]; preview:()=>void; sample?:{ image?: string; remove:()=>void }}) {
   return <div className="draft-chips" role="group" aria-label="已引用">
+    {missing.map((key,i) => <div className="ref-chip" key={key}>
+      <button type="button" disabled={disabled} aria-label={"移除失效引用 "+(i+1)} onClick={()=>toggle(key)}>引用失效<X size={14}/></button>
+    </div>)}
     {chosen.map(({key,draft},i)=><div className="ref-chip" key={key} title={cardName(draft)}>
       <button type="button" disabled={disabled} onClick={preview} aria-label={"查看 "+cardName(draft)}>
         <Icon draft={draft}/><i>{i+1}</i><span data-studio-content="user">{cardName(draft).replace(/\.[a-z0-9]{1,10}$/i,"")}</span>{cardName(draft).match(/\.[a-z0-9]{1,10}$/i)?.[0]}
       </button>
       <button type="button" disabled={disabled} aria-label={"取消引用 "+cardName(draft)} onClick={()=>toggle(key)}><X size={14}/></button>
     </div>)}
+    {sample && <div className="ref-chip">
+      <button type="button" disabled={disabled} onClick={preview} aria-label="查看审美参考">
+        {sample.image && <img alt="" src={sample.image}/>}<span>审美参考</span>
+      </button>
+      <button type="button" disabled={disabled} aria-label="取消引用审美参考" onClick={sample.remove}><X size={14}/></button>
+    </div>}
   </div>;
 }
 
@@ -85,7 +97,7 @@ export function DraftDeck({ cards, chosen, toggle, disabled, preview, resume, re
             <span className="draft-cover" data-studio-content="artwork">
               {preview(draft) ?? <Icon draft={draft}/>}
             </span>
-            <small>{draft.versions.length ? "草稿 · v" + draft.versions.at(-1)!.number : draft.gallery ? "画廊" : draft.upload ? "文件" : "草稿"}</small>
+            <small>{draft.versions.length ? "草稿 · v" + selectedVersion(draft)!.number : draft.gallery ? "画廊" : draft.upload ? "文件" : "草稿"}</small>
             <b data-studio-content="user">{name}</b>
             {selected >= 0 && <i>{selected+1}</i>}
           </button>

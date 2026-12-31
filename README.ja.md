@@ -3,11 +3,11 @@
 
 <p align="center"><img src="media/cover.png" width="100%" alt="Velora"></p>
 
-<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.4.1/Velora-0.4.1-Windows-x64-setup.exe"><img src="media/windows-ja.svg" width="264" alt="Windows 版を入手 0.4.1"></a></p>
+<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.5.0/Velora-0.5.0-Windows-x64-setup.exe"><img src="media/windows-ja.svg" width="264" alt="Windows 版を入手 0.5.0"></a></p>
 
 <p align="center"><sub>Windows 用のデザイン素材集。気になる UI を集め、オフラインで動きを試し、Agent と一緒に細部を仕上げられます。</sub></p>
 
-<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.4.1">更新内容</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">過去のバージョン</a></sub></p>
+<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.5.0">更新内容</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">過去のバージョン</a></sub></p>
 
 <p align="center"><a href="#gallery"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ja-tab0-gold.svg"><img src="media/ja-tab0.svg" width="31%" alt="ギャラリー"></picture></a> <a href="#sync"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ja-tab1-gold.svg"><img src="media/ja-tab1.svg" width="31%" alt="クラウド同期"></picture></a> <a href="#agent"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ja-tab2-gold.svg"><img src="media/ja-tab2.svg" width="31%" alt="Agent"></picture></a></p>
 
@@ -41,13 +41,13 @@
 <details open>
 <summary><strong>Ⅲ　Agent で仕上げる</strong></summary>
 
-<p>ギャラリーから参考作品を選び、キャンバス上の直したい箇所にメモを添えます。複数の修正をまとめて Agent に依頼できます。</p>
+<p>一言の依頼から制作を始められます。ギャラリーの参考作品を選んだり、単体の HTML ファイルを読み込んだりすることもできます。キャンバス上で文字を直接編集し、複数の修正箇所にメモを付けて Agent に依頼できます。</p>
 
 <blockquote>花びらの形はそのままで、赤をもう少し深く。花が開ききったら、いちばん外側の花びらだけを細い金の線で縁取って。</blockquote>
 
 <p align="center"><img src="media/agent.png" width="100%" alt="鉛筆画、水彩画、金彩で描いたチューリップ"></p>
 
-<p>過去の稿を見返して比べられます。第5稿の作業中でも、手元の稿を変えずに第2稿だけをギャラリーに保存できます。稿の一部を選んで単独で試し、再利用できるコンポーネントとして保存できます。</p>
+<p>過去の依頼を再送すると、そこから別の案を試せます。各案を比べて、作業を続ける稿を選びましょう。一部をコンポーネントとして保存したり、対応する作品を単一の HTML ファイルに書き出したりできます。作者名の表示は任意です。</p>
 
 </details>
 
@@ -61,7 +61,7 @@
 
 <p><strong>Windows 10 / 11 x64</strong><br>Microsoft Edge WebView2 Runtime が必要です。</p>
 
-<p><a href="https://github.com/glyahh/Velora/releases/download/v0.4.1/Velora-0.4.1-Windows-x64-setup.exe">インストーラー</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.4.1/Velora-0.4.1-Windows-x64-setup.exe.sha256">チェックサム</a></p>
+<p><a href="https://github.com/glyahh/Velora/releases/download/v0.5.0/Velora-0.5.0-Windows-x64-setup.exe">インストーラー</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.5.0/Velora-0.5.0-Windows-x64-setup.exe.sha256">チェックサム</a></p>
 
 <p><strong>初回インストール</strong>　インストーラーを実行し、インストール先を選びます。</p>
 
@@ -71,7 +71,7 @@
 
 <p><strong>ダウンロードの確認</strong>　両方のファイルを同じフォルダーに保存し、そこで PowerShell を開いて次のコマンドを実行します。結果が <code>True</code> ならチェックサムは一致しています。<code>False</code> なら両方のファイルをダウンロードし直して再確認してください。</p>
 
-<pre><code>$file = 'Velora-0.4.1-Windows-x64-setup.exe'
+<pre><code>$file = 'Velora-0.5.0-Windows-x64-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected</code></pre>
 
@@ -94,13 +94,18 @@ $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')
 <pre><code>pnpm install --frozen-lockfile
 pnpm tauri dev</code></pre>
 
-<p>Windows インストーラーを作成するには、開発サーバーを停止して次のコマンドを実行します。</p>
+<p>検証済みの Windows インストーラーを作成するには、Microsoft Edge をインストールした Windows で、クリーンなチェックアウトから PowerShell で次のコマンドを実行します。</p>
 
-<pre><code>pnpm tauri build --target x86_64-pc-windows-msvc --bundles nsis -- --locked</code></pre>
+<pre><code>$run = ".build/windows-$([guid]::NewGuid().ToString('N'))"
+pnpm build --outDir "$run/frontend"
+$env:VELORA_SMOKE_TOOLS = "$run/smoke-tools"
+npm install --prefix $env:VELORA_SMOKE_TOOLS --ignore-scripts --no-audit --no-fund @playwright/test@1.57.0
+node .github/velora-smoke.mjs "$run/frontend" "$run/edge-receipt.json"
+node .github/velora-windows.mjs package "$run/edge-receipt.json" "$run/windows"</code></pre>
 
-<p>インストーラーの出力先　<code>src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis</code>。</p>
+<p>インストーラーは <code>$run/windows/target/x86_64-pc-windows-msvc/release/bundle/nsis</code> に保存されます。ビルド記録には、検証済みのフロントエンドと実行ファイルおよびインストーラーのハッシュが含まれます。</p>
 
-<p>公開版では背景をコードで描画します。任意で追加できるローカル画像3点は含まれません。インストーラーを配布する際は、公開ソースを新たに取得してビルドしてください。</p>
+<p>公開版では背景をコードで描画し、非公開の画像や音声は同梱しません。好みを調べるテストの一部の試聴には端末上の素材が必要です。配布用のインストーラーは公開ソースを新たに取得してビルドしてください。</p>
 
 </details>
 
@@ -119,7 +124,7 @@ pnpm tauri dev</code></pre>
 
 <p>初回接続時や同期先を変更したときは、アップロード、ダウンロード、競合の一覧を確認してから同期できます。</p>
 
-<p>Agent は編集中のコード、指示、注釈、参考資料を選択したツールに送ります。リモートモデルを使う前に送信内容を確認してください。色相、彩度、明るさは端末上で調整できます。</p>
+<p>送信プレビューで送信先と内容を確認してから送信します。選択に応じて、コード、指示、注釈、参考資料、好みの設定、スクリーンショットがツールに渡ります。料金は各サービスでご確認ください。色相、彩度、明るさは端末上で調整できます。</p>
 
 </details>
 

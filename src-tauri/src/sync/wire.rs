@@ -239,11 +239,12 @@ pub(super) fn unpack(lib: &Library, bytes: &[u8], key: &str) -> Result<(), Strin
     let mut budget = LIMIT;
     for i in 0..zip.len() {
         let mut f = zip.by_index(i).map_err(|_| BAD)?;
+        let name = f.name().map_err(|_| BAD)?.into_owned();
         if !f.is_file()
             || f.is_symlink()
             || f.size() > budget as u64
-            || !asset_preview::valid_member(f.name())
-            || files.contains_key(f.name())
+            || !asset_preview::valid_member(&name)
+            || files.contains_key(&name)
         {
             return Err(BAD.into());
         }
@@ -253,7 +254,7 @@ pub(super) fn unpack(lib: &Library, bytes: &[u8], key: &str) -> Result<(), Strin
             .read_to_end(&mut b)
             .map_err(|_| BAD)?;
         budget = budget.checked_sub(b.len()).ok_or(BAD)?;
-        files.insert(f.name().to_owned(), STANDARD.encode(b));
+        files.insert(name, STANDARD.encode(b));
     }
     validate(&files)?;
     if hash(&serde_json::to_vec(&files).map_err(|_| BAD)?) != key || lib.stage(&files)? != key {

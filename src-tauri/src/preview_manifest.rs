@@ -49,9 +49,7 @@ impl PreviewManifest {
 
 impl PreviewFile {
     fn has_valid_integrity(&self) -> bool {
-        self.bytes > 0
-            && self.sha256.len() == 64
-            && self.sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
+        self.sha256.len() == 64 && self.sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
     }
 }
 
@@ -64,7 +62,12 @@ pub fn decode(body: &[u8]) -> Result<PreviewManifest, serde_json::Error> {
     let mut seen = HashSet::new();
     let mut bytes = 0usize;
     for file in &manifest.files {
+        let allows_empty_content = matches!(
+            file.path.rsplit_once('.').map(|(_, extension)| extension),
+            Some("css" | "js" | "mjs")
+        );
         if !file.has_valid_integrity()
+            || (file.bytes == 0 && !allows_empty_content)
             || !file
                 .path
                 .strip_prefix("preview/")
@@ -100,7 +103,7 @@ pub fn decode(body: &[u8]) -> Result<PreviewManifest, serde_json::Error> {
             || !variant_entries.insert(variant.entry.as_str())
             || variant.snippet.path != format!("src/variants/{id}.html")
             || !variant.snippet.has_valid_integrity()
-            || variant.snippet.bytes > MAX_VARIANT_SNIPPET_BYTES
+            || !(1..=MAX_VARIANT_SNIPPET_BYTES).contains(&variant.snippet.bytes)
         {
             return Err(serde::de::Error::custom("invalid preview variant"));
         }

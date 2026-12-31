@@ -1,11 +1,13 @@
-import { createScene } from "./sea";
+import { prepareScene } from "./sea";
 import { starField } from "./stars";
 import { arrival } from "./arrival";
-import { makeTunnel } from "./tunnel";
+import { prepareTunnel } from "./tunnel";
 import { ocean } from "./artwork";
 
 const clamp = (v) => Math.min(1, Math.max(0, v));
 const smooth = (v) => clamp(v) ** 2 * (3 - 2 * clamp(v));
+// Keep the shortest reveal visible even if rendering a tunnel frame stalls.
+const maxPassageFrame = 120;
 const release = (canvas) =>
   canvas
     .getContext("webgl2")
@@ -13,14 +15,28 @@ const release = (canvas) =>
     ?.loseContext();
 
 // W1 — Liquid Effect Animation (minhxthanh, 21st 9172), threejs-components 0.0.22.
-async function water(form, signal, reduce) {
+function waterResources() {
   const image = new Image();
   image.src = ocean;
-  const [{ default: LiquidBackground }] = await Promise.all([
-    import("./liquid"),
-    image.decode(),
-  ]);
-  if (signal.aborted) return;
+  return Promise.all([import("./liquid"), image.decode()]).then(([module]) => ({
+    LiquidBackground: module.default, image,
+  }));
+}
+
+// Let decoding and module loading overlap the initial React and glyph setup.
+// A direct route or reduced-motion launch has no use for the liquid renderer.
+let waterAssets;
+export function preloadWater() {
+  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    waterAssets ??= waterResources().catch(() => undefined);
+  }
+}
+
+async function water(form, signal, visible) {
+  const resources = await waterAssets ?? await waterResources();
+  waterAssets = undefined;
+  const { LiquidBackground, image } = resources;
+  if (!visible()) return;
   const tex = document.createElement("canvas");
   tex.width = 1440;
   tex.height = 590;
@@ -49,31 +65,41 @@ async function water(form, signal, reduce) {
   });
   await app.loadImage(tex);
   if (signal.aborted) return;
-  let lastStroke = null;
-  form.addEventListener(
-    "pointermove",
-    (event) => {
-      if (reduce.matches || (!event.movementX && !event.movementY)) return;
-      lastStroke = performance.now();
-      const r = form.getBoundingClientRect();
-      mesh.addDrop(
-        ((event.clientX - r.x) / r.width) * 2 - 1,
-        (r.height - 2 * (event.clientY - r.y)) / (r.width * 0.41),
-        0.025,
-        0.0025,
-      );
-    },
-    { signal },
-  );
-  // Damp both height and velocity. The final zero step restores a flat surface
-  // even if the last frame was skipped. Keep the still frame until a new stroke.
-  function draw(attenuation) {
-    mesh.attenuation = attenuation;
+  // Swell: sample the path on the simulation clock, not once per mouse event.
+  const step = 10;
+  let previous, pointer, lastStroke, lastFrame;
+  function lift() {
+    previous = pointer = undefined;
+  }
+  function reset() {
+    lift();
+    lastStroke = lastFrame = undefined;
+    mesh.attenuation = 0;
     mesh.update();
     app.three.renderer.render(app.three.scene, app.three.camera);
   }
+  form.addEventListener("pointermove", event => {
+    if (!visible() || !event.isPrimary || event.target.closest("button")) return lift();
+    if (!event.movementX && !event.movementY) return;
+    const r = form.getBoundingClientRect();
+    if (!r.width) return;
+    const x = (event.clientX - r.left) / r.width;
+    const y = (r.top + r.height / 2 - event.clientY) / r.width;
+    if (pointer && pointer.x === x && pointer.y === y) return;
+    // A single movement across the edge starts a short wake at the entry point.
+    if (!pointer) {
+      const dx = event.movementX / r.width, dy = event.movementY / r.width;
+      const scale = Math.min(1, 0.0056 / Math.hypot(dx, dy));
+      previous = { x: x - dx * scale, y: y + dy * scale };
+    }
+    pointer = { x, y };
+    lastStroke = performance.now();
+  }, { signal });
+  form.addEventListener("pointerleave", lift, { signal });
+  form.addEventListener("pointercancel", lift, { signal });
   let ratio = 0;
   function fitWater() {
+    if (!visible()) return;
     const width = form.clientWidth;
     if (!width || (width === size.width && ratio === devicePixelRatio)) return;
     size.width = width;
@@ -83,25 +109,51 @@ async function water(form, signal, reduce) {
     // Three writes integer CSS pixels. Let the form supply its fractional width.
     canvas.style.width = "100%";
     canvas.style.height = "auto";
-    lastStroke = null;
-    draw(0);
+    reset();
   }
   const observer = new ResizeObserver(fitWater);
   observer.observe(form);
   signal.addEventListener("abort", () => observer.disconnect());
   window.addEventListener("resize", fitWater, { signal });
   fitWater();
-  return (now) => {
-    if (ratio !== devicePixelRatio) fitWater();
-    if (lastStroke === null) return;
-    const age = now - lastStroke;
-    const fade = clamp((age - 900) / 1700);
-    draw(0.995 * (1 - fade ** 4));
-    if (fade === 1) lastStroke = null;
+  return {
+    resume() {
+      fitWater();
+      if (lastStroke !== undefined) reset();
+      else lift();
+    },
+    tick(now) {
+      if (ratio !== devicePixelRatio) fitWater();
+      if (lastStroke === undefined) return;
+      const age = now - lastStroke;
+      if (age >= 2600) return reset();
+      const elapsed = lastFrame === undefined ? step : Math.min(4 * step, now - lastFrame);
+      const steps = Math.floor(elapsed / step);
+      if (steps < 1) return;
+      const fade = clamp((age - 900) / 1700);
+      mesh.attenuation = 0.994 * (1 - fade ** 4);
+      const moving = pointer !== previous;
+      const dx = moving ? (pointer.x - previous.x) / steps : 0;
+      const dy = moving ? (pointer.y - previous.y) / steps : 0;
+      const speed = moving ? Math.min(1, Math.hypot(dx, dy) / 0.0056) : 0;
+      for (let i = 1; i <= steps; i++) {
+        if (moving) {
+          const x = previous.x + dx * i, y = previous.y + dy * i;
+          const strength = speed * (0.8 + 0.35 * Math.cos(35 + x * 130)) * 0.0018;
+          // A broad trough and a narrow crest refract the existing reflection.
+          mesh.addDrop(2 * x - 1, 2 * y / 0.41, 0.032, -0.42 * strength);
+          mesh.addDrop(2 * x - 1, 2 * y / 0.41, 0.018, 1.42 * strength);
+        }
+        mesh.update();
+      }
+      previous = pointer;
+      lastFrame = now - elapsed % step;
+      app.three.renderer.render(app.three.scene, app.three.camera);
+    },
   };
 }
 
-export function mount(home) {
+export function mount(home, present) {
   const controller = new AbortController(),
     { signal } = controller;
   const film = home.querySelector(".portal-film"),
@@ -110,11 +162,19 @@ export function mount(home) {
   const reduce = matchMedia("(prefers-reduced-motion: reduce)");
   let frame = 0,
     render,
-    drawWater,
+    liquid,
     stars,
     finish,
     origin = performance.now();
   const layer = document.createElement("canvas");
+  const surface = document.createElement("div");
+  surface.className = "portal-live";
+  surface.ariaHidden = "true";
+  surface.hidden = true;
+  const nativeStartup = Boolean(present);
+  let sceneReady = false, sceneFailed = false, decoded = false;
+  let blendElapsed = nativeStartup ? 460 : 0, blendPrevious = null;
+  let waterTask;
   let ceiling = 1080;
   let previous = 0;
   let activeAt = origin;
@@ -126,12 +186,21 @@ export function mount(home) {
   }
   layer.className = "portal-sky";
   function paint(now) {
-    const t = (now - origin) / 1000;
-    render(t, [t, Number(form.contains(document.activeElement)), 0, 0]);
+    if (!sceneReady) return;
+    const t = Math.max(0, (now - origin) / 1000);
+    // A stalled frame must not skip the handoff and turn it into a cut.
+    if (blendElapsed < 460) {
+      if (blendPrevious !== null)
+        blendElapsed += Math.min(36, Math.max(0, now - blendPrevious));
+      blendPrevious = now;
+    }
+    const mix = smooth(blendElapsed / 460);
+    render(t, t, Number(form.contains(document.activeElement)), mix);
+    stars.setFade(mix);
     stars.draw(t);
   }
   function repeat(now) {
-    if (document.hidden || reduce.matches || signal.aborted) return;
+    if (!skyVisible()) return;
     // Allow the entire 2.6 s liquid decay to finish before throttling.
     const interval = 16 + 48 * smooth((now - activeAt - 3000) / 7000);
     if (now - previous >= interval) {
@@ -141,12 +210,12 @@ export function mount(home) {
       }
       previous = now;
       paint(now);
-      drawWater?.(now);
+      liquid?.tick(now);
     }
     frame = requestAnimationFrame(repeat);
   }
   function resize() {
-    if (!stars || home.dataset.inactive) return false;
+    if (!stars || sceneFailed) return false;
     const unit = Math.min(
       ceiling,
       Math.round(picture.clientWidth * Math.min(1.5, devicePixelRatio)),
@@ -157,46 +226,212 @@ export function mount(home) {
     stars.fitStars();
     return true;
   }
+  function fitScene() {
+    if (!resize()) return;
+    if (sceneReady) paint(performance.now());
+    else if (render) primeSky();
+  }
   function sync() {
     previous = 0;
+    blendPrevious = null;
     wake();
     cancelAnimationFrame(frame);
-    if (!render) return;
-    layer.hidden = reduce.matches;
-    if (!reduce.matches && !document.hidden && !home.dataset.inactive && !finish)
-      frame = requestAnimationFrame(repeat);
+    surface.hidden = !sceneReady || reduce.matches;
+    if (nativeStartup) picture.style.visibility = surface.hidden ? "" : "hidden";
+    if (!skyVisible()) {
+      if (!present) pauseSkyCheck();
+      return;
+    }
+    if (!render && !sceneFailed) {
+      if (decoded || !finishScene) void init();
+      return;
+    }
+    fitScene();
+    if (render) loadWater();
+    liquid?.resume();
+    if (sceneReady) frame = requestAnimationFrame(repeat);
+    else watchSky();
   }
-  const init = () =>
-    picture
-      .decode()
-      .then(() => {
-        if (signal.aborted || reduce.matches || render) return;
-        render = createScene(layer, picture, 10);
-        if (!render) return;
-        film.append(layer);
-        stars = starField(home, film, layer, picture, signal);
-        origin = performance.now() - (finish ? 3400 : 0);
-        resize();
-        if (finish || home.dataset.inactive) paint(origin + 3400);
-        sync();
-        water(form, signal, reduce)
-          .then((draw) => {
-            drawWater = draw;
-          })
-          .catch(console.warn);
+  let finishScene, firstFrame;
+  let scenePoll = 0, sceneRetry = 0;
+  let frameCheck = 0, frameRetry = 0, submittedAt = 0;
+  let sceneAllocated = false, skyGeneration = 0;
+
+  function sceneVisible() {
+    return !signal.aborted && !reduce.matches &&
+      (present || (!document.hidden && !home.dataset.inactive));
+  }
+  function skyVisible() {
+    return !finish && sceneVisible();
+  }
+  function finishStartup(phase) {
+    if (!present || signal.aborted) return;
+    const show = present;
+    present = undefined;
+    performance.mark("velora:portal:" + phase);
+    show(phase);
+  }
+  function fallback() {
+    if (!decoded) return;
+    if (reduce.matches) finishStartup("reducedMotion");
+    else if (sceneFailed) finishStartup("gpuUnavailable");
+  }
+  function pauseSkyCheck() {
+    cancelAnimationFrame(frameCheck);
+    clearTimeout(frameRetry);
+    frameCheck = frameRetry = 0;
+  }
+  function dropSky() {
+    cancelAnimationFrame(scenePoll);
+    clearTimeout(sceneRetry);
+    pauseSkyCheck();
+    firstFrame?.dispose();
+    firstFrame = undefined;
+    finishScene = undefined;
+    sceneFailed = true;
+    sceneReady = false;
+    sync();
+    fallback();
+  }
+  layer.addEventListener("webglcontextlost", dropSky, { signal });
+
+  function watchSky() {
+    if (!firstFrame || frameCheck || frameRetry || !skyVisible()) return;
+    if (present) {
+      // Hidden WebViews do not guarantee animation-frame callbacks.
+      frameRetry = setTimeout(() => {
+        frameRetry = 0;
+        checkFirstFrame(performance.now());
+      }, performance.now() - submittedAt < 650 ? 8 : 48);
+    } else if (performance.now() - submittedAt < 650) {
+      frameCheck = requestAnimationFrame(checkFirstFrame);
+    } else {
+      // A slow GPU or a trip into the gallery is not a lost context.
+      // Keep the photo and poll less often until the same frame is ready.
+      frameRetry = setTimeout(() => {
+        frameRetry = 0;
+        if (firstFrame && skyVisible()) frameCheck = requestAnimationFrame(checkFirstFrame);
+      }, 96);
+    }
+  }
+  function checkFirstFrame(now) {
+    frameCheck = 0;
+    if (!firstFrame || !skyVisible()) return;
+    const status = firstFrame.poll();
+    if (status === "pending") {
+      watchSky();
+      return;
+    }
+    if (status === "failed") {
+      dropSky();
+      return;
+    }
+    firstFrame.dispose();
+    firstFrame = undefined;
+    const generation = skyGeneration;
+    const ready = (at) => {
+      if (signal.aborted || sceneFailed || generation !== skyGeneration) return;
+      sceneReady = true;
+      origin = at;
+      if (!nativeStartup) paint(at);
+      sync();
+      if (reduce.matches) fallback();
+      else finishStartup("animated");
+    };
+    if (present && waterTask) {
+      // W1 builds an environment map on the same GPU. Do not let that first
+      // heavy draw suspend the welcome animation immediately after reveal.
+      void waterTask.then(() => ready(performance.now()));
+    } else ready(now);
+  }
+  function primeSky() {
+    pauseSkyCheck();
+    firstFrame?.dispose();
+    skyGeneration++;
+    const mix = Number(nativeStartup);
+    render(0, 0, 0, mix);
+    stars.setFade(mix);
+    stars.draw(0);
+    firstFrame = render.firstFrame();
+    if (!firstFrame) {
+      dropSky();
+      return;
+    }
+    submittedAt = performance.now();
+    if (present) performance.mark("velora:portal:submitted");
+    watchSky();
+  }
+
+  function loadWater() {
+    waterTask ??= water(form, signal, sceneVisible)
+      .then(layer => {
+        liquid = layer;
+        if (!layer) waterTask = undefined;
       })
       .catch(console.warn);
-  init();
+  }
+  function activateScene() {
+    if (!sceneVisible() || render || !finishScene || sceneFailed) return;
+    try {
+      const ready = finishScene(picture);
+      if (!ready) {
+        if (present) sceneRetry = setTimeout(activateScene, 8);
+        else scenePoll = requestAnimationFrame(activateScene);
+        return;
+      }
+      render = ready;
+      finishScene = undefined;
+      film.append(surface);
+      surface.append(layer);
+      stars = starField(home, film, layer, picture, signal, surface);
+      resize();
+      primeSky();
+      loadWater();
+    } catch (error) {
+      dropSky();
+      console.warn(error);
+    }
+  }
+  const image = picture.decode().then(() => { decoded = true; });
+  const init = async () => {
+    try {
+      if (present) performance.mark("velora:portal:loading");
+      if (sceneVisible() && !render && !sceneFailed) {
+        finishScene ??= prepareScene(layer, 10);
+        sceneAllocated = Boolean(finishScene);
+        if (!finishScene) dropSky();
+        else if (present) loadWater();
+      }
+      await image;
+      if (signal.aborted) return;
+      if (present) performance.mark("velora:portal:decoded");
+      fallback();
+      activateScene();
+    } catch (error) {
+      console.warn(error);
+      // A failed decode cannot produce either legitimate startup scene.
+      if (!decoded) {
+        try { await image; } catch {
+          finishStartup("failed");
+          return;
+        }
+      }
+      dropSky();
+    }
+  };
+  present?.("loading");
+  void init();
   window.addEventListener("resize", () => {
+    if (!sceneVisible()) return;
     wake();
-    if (resize() && finish && !reduce.matches) paint(performance.now());
+    fitScene();
   }, { signal });
   document.addEventListener("visibilitychange", sync, { signal });
   reduce.addEventListener(
     "change",
     () => {
-      if (!reduce.matches && !render) init();
-      else sync();
+      fallback();
+      sync();
     },
     { signal },
   );
@@ -205,18 +440,32 @@ export function mount(home) {
   const canvas = document.createElement("canvas");
   canvas.className = "portal-flight";
   canvas.ariaHidden = "true";
-  let tunnel;
-  function prepare() {
+  let tunnel, finishTunnel;
+  let pending = 0;
+  function prepare(force = false) {
     if (tunnel !== undefined || signal.aborted || reduce.matches || document.hidden) return;
+    cancelAnimationFrame(pending);
     try {
-      tunnel = makeTunnel(canvas);
-      tunnel?.(0.4);
+      finishTunnel ??= prepareTunnel(canvas);
+      if (!finishTunnel) {
+        tunnel = null;
+        return;
+      }
+      const ready = finishTunnel(force);
+      if (!ready) {
+        // Don't wait for the tunnel link during the window reveal.
+        pending = requestAnimationFrame(() => prepare());
+        return;
+      }
+      finishTunnel = undefined;
+      tunnel = ready;
+      tunnel(0.4);
     } catch (error) {
       tunnel = null;
       console.warn(error);
     }
   }
-  const warmup = requestAnimationFrame(prepare);
+  let warmup = 0;
   // Keep camera and input movement on the compositor while React mounts
   // the gallery. Both directions use the same path as the tunnel shader.
   function moveHome(forward, start) {
@@ -234,10 +483,16 @@ export function mount(home) {
       opacity: 1 - smooth(t / 0.182),
       transform: `translateY(${-28 * smooth(t / 0.235)}vh)`,
     })), options);
-    camera.startTime = input.startTime = start;
-    return () => {
-      camera.cancel();
-      input.cancel();
+    function align(nextStart) {
+      camera.startTime = input.startTime = nextStart;
+    }
+    align(start);
+    return {
+      align,
+      cancel() {
+        camera.cancel();
+        input.cancel();
+      },
     };
   }
   const controls = home.parentElement.querySelector(".studio-titlebar");
@@ -251,7 +506,6 @@ export function mount(home) {
       if (home.dataset.inactive) {
         form.reset();
         stars?.reset();
-        drawWater?.(Infinity);
       }
       sync();
       return;
@@ -260,7 +514,7 @@ export function mount(home) {
       done();
       return;
     }
-    prepare();
+    prepare(true);
     if (!tunnel) {
       done();
       return;
@@ -268,8 +522,8 @@ export function mount(home) {
     cancelAnimationFrame(frame);
     const forward = direction === "in";
     const workspace = document.querySelector(".studio-workspace");
-    let art = forward && !workspace?.dataset.searching && workspace?.querySelector(".default-cover img");
-    let wall, stopHome;
+    let lookForArt = forward && !workspace?.dataset.searching;
+    let wall, homeMotion;
     let duration = forward ? 1840 : 1520;
     let raf = 0;
     const complete = (cancelled = false) => {
@@ -281,7 +535,7 @@ export function mount(home) {
       wall?.dispose();
       home.style.visibility = forward ? "hidden" : "";
       controls?.style.setProperty("--passage-controls", "1");
-      stopHome?.();
+      homeMotion?.cancel();
       if (workspace) {
         workspace.style.opacity = "";
         workspace.style.transform = "";
@@ -292,24 +546,32 @@ export function mount(home) {
     const retarget = () => wall?.resize();
     const interrupt = () => complete();
     finish = complete;
+    pauseSkyCheck();
     window.addEventListener("resize", retarget);
     reduce.addEventListener("change", interrupt);
     document.addEventListener("visibilitychange", interrupt);
     document.body.append(canvas);
-    let start;
+    let start, lastFrame;
     function draw(now) {
       try {
         if (start === undefined) {
           start = now;
-          stopHome = moveHome(forward, start);
+          homeMotion = moveHome(forward, start);
+        } else {
+          const overrun = now - lastFrame - maxPassageFrame;
+          if (overrun > 0) {
+            start += overrun;
+            homeMotion.align(start);
+          }
         }
+        lastFrame = now;
         const ms = now - start;
         const s = forward ? ms / 1840 : 1 - ms / duration;
-        // Decide once, under full cover. Never extend the timeline for an
-        // missing or unavailable example.
-        if (art && s >= 0.43) {
-          if (art.naturalWidth) wall = arrival(art, smooth);
-          art = null;
+        // Look up the prepared card once, when the tunnel fully covers it.
+        if (lookForArt && s >= 0.43) {
+          lookForArt = false;
+          const art = workspace?.querySelector(".default-cover img");
+          if (art?.naturalWidth) wall = arrival(art, smooth);
           if (wall) duration = 3340;
         }
         if (ms >= duration) {
@@ -319,10 +581,10 @@ export function mount(home) {
         const t = clamp(s);
         // Warm the live scene under the opaque tunnel and keep advancing its
         // original clock until the regular animation loop takes over.
+        home.style.visibility = t < 0.45 ? "" : "hidden";
         if (!forward && render && t <= 0.52) paint(now);
         const remaining = duration - ms;
         controls?.style.setProperty("--passage-controls", smooth((390 - remaining) / 310));
-        home.style.visibility = t < 0.45 ? "" : "hidden";
         if (t >= 0.45 && workspace && !wall) {
           const k = smooth((t - 0.475) / 0.506);
           workspace.style.transform = `scale(${1 - 0.19 * (1 - k) ** 2})`;
@@ -339,20 +601,33 @@ export function mount(home) {
     }
     if (!forward) {
       home.style.visibility = "hidden";
-      resize();
+      fitScene();
+      liquid?.resume();
     }
     raf = requestAnimationFrame(draw);
   }
   return {
+    warm() {
+      // Begin linking on the first visible frame. Waiting for idle can leave
+      // the entire compile on the Enter key path during continuous animation.
+      cancelAnimationFrame(warmup);
+      warmup = requestAnimationFrame(() => prepare());
+    },
     transition,
     dispose() {
       controller.abort();
       finish?.(true);
       cancelAnimationFrame(warmup);
+      cancelAnimationFrame(pending);
+      cancelAnimationFrame(scenePoll);
+      clearTimeout(sceneRetry);
       cancelAnimationFrame(frame);
-      if (tunnel) release(canvas);
-      if (render) release(layer);
-      layer.remove();
+      picture.style.visibility = "";
+      pauseSkyCheck();
+      if (tunnel || finishTunnel) release(canvas);
+      firstFrame?.dispose();
+      if (sceneAllocated) release(layer);
+      surface.remove();
     },
   };
 }

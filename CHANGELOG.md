@@ -1,5 +1,9 @@
 # Changes
 
+## Velora 0.5.0 (review snapshot)
+
+Introduce the Agent canvas, local design preferences and standalone export.
+
 ## [Velora 0.4.1](https://github.com/glyahh/Velora/releases/tag/v0.4.1)
 
 - Save a draft version from the Agent toolbar, or select parts to preview and save as separate components.

@@ -1,5 +1,4 @@
 import { isTauri } from "@tauri-apps/api/core";
-import { getCurrentWindow } from "@tauri-apps/api/window";
 import { StudioNotice, reportFailure, reportSuccess } from "@/components/studio/StudioNotice";
 import {
   Filter, ArrowDownWideNarrow,
@@ -56,7 +55,7 @@ import {
   PreviewWorkbench,
 } from "@/components/studio/PreviewWorkbench";
 import { StudioContextMenu, type ContextMenuState } from "@/components/studio/StudioContextMenu";
-import { StudioHome, ArtworkDetails, DefaultArtwork, sampleArtwork, type Passage, type HomeEntry } from "@/components/studio/StudioHome";
+import { StudioHome, ArtworkDetails, DefaultArtwork, sampleArtwork, type Passage, type HomeEntry, type PortalStartup } from "@/components/studio/StudioHome";
 import { StudioSelect } from "@/components/studio/StudioSelect";
 import { WindowTitlebar } from "@/components/studio/WindowTitlebar";
 import { cn } from "@/lib/utils";
@@ -69,12 +68,14 @@ import { matchesSearch } from "./search";
 import { useCardWindow } from "./useCardWindow";
 import { warmHorizon } from "./AgentHorizon";
 import { AgentPage, type AgentInput } from "./AgentPage";
+import { StudioSettings, type OpenStudioSettings, type SettingsRequest } from "./StudioSettings";
 
 import { invoke } from "@tauri-apps/api/core";
 import "./studio-library.css";
 import { captureFrame } from "./reference";
 import {
   assetErrorMessage,
+  isPreviewSwitching,
   matchesAsset,
   preparePreview,
   readAssetDetails,
@@ -170,6 +171,7 @@ function CardPreview({ preview, title }: { preview: PreviewState; title: string 
   if (preview.kind === "ready") {
     return (
       <PreviewFrame
+        key={preview.ticket.session}
         className="asset-card-preview-frame"
         title={`${title} 卡片预览`}
         url={preview.ticket.url}
@@ -177,11 +179,7 @@ function CardPreview({ preview, title }: { preview: PreviewState; title: string 
       />
     );
   }
-  return (
-    <div className="stage-message" role="status">
-      {preview.kind === "loading" ? "正在加载…" : "预览失败"}
-    </div>
-  );
+  return null;
 }
 
 function CategorySwitcher({
@@ -202,9 +200,10 @@ function CategorySwitcher({
     setMode("closed");
   }, []);
   const keyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (event.key !== "Escape") return;
+    if (!expanded || event.key !== "Escape" || event.defaultPrevented || event.isComposing) return;
+    event.preventDefault();
     close();
-    if (expanded) trigger.current?.focus({ preventScroll: true });
+    trigger.current?.focus({ preventScroll: true });
   });
 
   useEffect(() => {
@@ -212,12 +211,12 @@ function CategorySwitcher({
       if (event.target instanceof Node && !root.current?.contains(event.target)) close();
     }
     window.addEventListener("pointerdown", pointerDown, true);
-    window.addEventListener("keydown", keyDown);
+    document.addEventListener("keydown", keyDown);
     window.addEventListener("blur", close);
     return () => {
       window.clearTimeout(timer.current);
       window.removeEventListener("pointerdown", pointerDown, true);
-      window.removeEventListener("keydown", keyDown);
+      document.removeEventListener("keydown", keyDown);
       window.removeEventListener("blur", close);
     };
   }, [close]);
@@ -333,27 +332,34 @@ export function Gallery() {
   const [trash, setTrash] = useState(false);
   const { view, navigate, beforeLeave } = useStudioRoute();
   const homeMode = view === "home";
+  const [settings, setSettings] = useState<SettingsRequest>();
+  const openSettings: OpenStudioSettings = (selectNative = false, current, applied) => {
+    setSettings({ selectNative, current, applied });
+  };
+  const directStartupPending = useRef(isTauri() && !homeMode);
   const [homeVisited, setHomeVisited] = useState(homeMode);
   const [entry, setEntry] = useState<HomeEntry>(() =>
     isTauri() ? "preparing" : "launch",
   );
 
-  useEffect(() => {
-    if (!isTauri()) return;
-    // Let WebView2 paint the first route before exposing the native window.
-    let frame = requestAnimationFrame(() => {
-      frame = requestAnimationFrame(() => {
-        const reveal = () =>
-          setEntry((current) => (current === "preparing" ? "launch" : current));
-        void getCurrentWindow().show().then(reveal, reveal);
-      });
-    });
-    return () => cancelAnimationFrame(frame);
+  const presentPortal = useCallback((phase: PortalStartup) => {
+    void invoke("portal_startup", { phase }).then(() => {
+      if (phase === "gpuUnavailable") reportFailure("欢迎页动效不可用", new Error("WebGL2 未能绘制欢迎页"));
+      if (phase !== "loading" && phase !== "failed")
+        setEntry(current => current === "preparing" ? "launch" : current);
+    }, error => reportFailure("启动失败", error));
   }, []);
 
   useEffect(() => {
     if (homeMode) setHomeVisited(true);
-    else setEntry("home");
+    else {
+      setEntry("home");
+      if (directStartupPending.current) {
+        directStartupPending.current = false;
+        void invoke("portal_startup", { phase: "routeReady" })
+          .catch(error => reportFailure("启动失败", error));
+      }
+    }
   }, [homeMode]);
 
   const [passage, setPassage]=useState<Passage>(null);
@@ -372,11 +378,17 @@ export function Gallery() {
    if(store.hasError || view==="agent" || (view==="home" && passage==="in") || (view==="library" && passage==="out")) finishPassage();
   },[view,passage,finishPassage,store.hasError]);
   const agent = view === "agent";
-  useEffect(warmHorizon, []);
+  const preparingWindow = entry === "preparing";
+  useEffect(() => {
+    if (!preparingWindow && (!isTauri() || (!homeMode && passage !== "out"))) return warmHorizon();
+  }, [preparingWindow, homeMode, passage]);
   const [agentInput, setAgentInput] = useState<AgentInput>();
   const [detailKind, setDetailKind] = useState<"record" | "sample" | null>(null);
   const lightbox = detailKind !== null;
   const dialog = useRef<HTMLDialogElement>(null);
+  const selectedTitle = useRef<HTMLHeadingElement>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
+  const filterButton = useRef<HTMLButtonElement>(null);
   const coverInput = useRef<HTMLInputElement>(null);
   const coverTarget = useRef<CatalogItem | null>(null);
   const [sourceView, setSourceView] = useState<string>();
@@ -429,6 +441,7 @@ export function Gallery() {
   // New results start at the first row. Opening details or updating a record
   // leaves the query and scroll position untouched.
   useLayoutEffect(() => {
+    setContextMenu(null);
     if (view === "library" && scrollArea.current) scrollArea.current?.scrollTo(0, pendingScroll.current);
     pendingScroll.current = 0;
   }, [view, category.id, trash, searchQuery, techFilter, tierFilter, sortMode]);
@@ -491,10 +504,21 @@ export function Gallery() {
         handleSelectCategory(categories[0]);
         return;
       }
-      if (event.key === "Escape" && !event.isComposing && !document.querySelector("dialog[open]")) {
-        setPanel(null);
-        if (!agent && !event.defaultPrevented) setPicked(current => current.size ? new Set() : current);
-        if (agent && !event.defaultPrevented && !event.repeat &&
+      if (event.key === "Escape" && !event.isComposing && !event.defaultPrevented && !document.querySelector("dialog[open]")) {
+        if (event.repeat) return;
+        if (contextMenu) {
+          setContextMenu(null);
+          contextMenu.trigger.focus({ preventScroll: true });
+          return;
+        }
+        if (panel === "filters" || panel === "search") {
+          event.preventDefault();
+          setPanel(null);
+          (panel === "filters" ? filterButton : searchButton).current?.focus({ preventScroll: true });
+          return;
+        }
+        if (!agent) setPicked(current => current.size ? new Set() : current);
+        if (agent &&
           (event.target === document.body || event.target instanceof HTMLTextAreaElement) &&
           document.querySelector('.studio-agent[data-horizon="idle"]') &&
           !document.querySelector('.engine-board, .draft-actions, [role="menu"]')) {
@@ -504,6 +528,7 @@ export function Gallery() {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
         if (agent || document.querySelector("dialog[open]")) return;
+        setContextMenu(null);
         if (homeMode) {
           const workspace = document.querySelector(".studio-workspace");
           handleSelectCategory(categories[0]);
@@ -516,7 +541,7 @@ export function Gallery() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [homeMode, agent, handleSelectCategory, navigate, passage, reduced]);
+  }, [homeMode, agent, handleSelectCategory, navigate, passage, reduced, contextMenu, panel]);
 
   const handleRenameAsset = (original: CatalogItem, nextName: string) => {
     if (!library?.items.some(row => row.id === original.id && row.revision === original.revision)) {
@@ -622,9 +647,11 @@ export function Gallery() {
       });
   }, [categoryItems, searchQuery, techFilter, tierFilter, sortMode]);
 
+  const retainedId = renamingCardId ?? selectedId;
+  const retainedIndex = useMemo(() => visibleItems.findIndex(item => isLibraryRecord(item) && item.id === retainedId),
+    [visibleItems, retainedId]);
   const windowed = useCardWindow(scrollArea, visibleItems.length, view, viewMode, category.id,
-    visibleItems.indexOf(sampleArtwork), renamingCardId
-      ? visibleItems.findIndex(item => isLibraryRecord(item) && item.id === renamingCardId) : -1);
+    visibleItems.indexOf(sampleArtwork), retainedIndex);
   const filteredItems = useMemo(
     () => visibleItems.filter(isLibraryRecord),
     [visibleItems],
@@ -695,7 +722,7 @@ export function Gallery() {
   const libraryVisible = view === "library" && !trash;
   const cardsVisible = libraryVisible && !lightbox;
   const {
-    cardPreview, workbenchPreview, manualPreview, play, stop: closePreview,
+    cardPreview, workbenchPreview, manualPreview, play, present, stop: closePreview,
     startHover, cancelHover, leaveCard, cardMediaRef,
   } = usePreviewPlayback({
     filteredItems, selected: selectedItem, cardsVisible, workbenchVisible: libraryVisible && detailKind === "record",
@@ -721,6 +748,9 @@ export function Gallery() {
     trash,
   ]);
 
+  const chosenStyle = (item: CatalogItem) =>
+    variantChoice && matchesAsset(item, variantChoice.asset) ? variantChoice.id : null;
+
   const startCardHover = (event: ReactPointerEvent<HTMLLIElement>, item: CatalogItem) => {
     if (
       !cardsVisible || picked.size > 0 || viewMode === "list" ||
@@ -736,14 +766,13 @@ export function Gallery() {
     )
       return;
 
-    const variantId = item.id === selectedId ? selectedVariant?.id : undefined;
-    startHover({ id: item.id, versionKey: item.versionKey }, variantId);
+    startHover(event.currentTarget, { id: item.id, versionKey: item.versionKey }, chosenStyle(item));
   };
 
   const showPreview = (
     item: CatalogItem,
     slot: "card" | "workbench" = "workbench",
-    variantId = item.id === selectedItem?.id ? (selectedVariant?.id ?? null) : null,
+    variantId = chosenStyle(item),
   ) => {
     if (trash || !item.versionKey) return;
     setSelectedId(item.id);
@@ -783,6 +812,7 @@ export function Gallery() {
       x: keyboard ? rect.left : event.clientX,
       y: keyboard ? rect.bottom : event.clientY,
       itemId: item.id,
+      trigger: event.currentTarget.querySelector("h3") ?? event.currentTarget,
       canPreview: canPreviewItem(item),
       isPreviewing: Boolean(manualPreview && matchesAsset(item, manualPreview.intent.asset)),
     });
@@ -850,15 +880,16 @@ export function Gallery() {
     return () => {
       dialog.current = null;
       node.close();
+      if (detailKind === "record") selectedTitle.current?.focus({ preventScroll: true });
     };
-  }, []);
+  }, [detailKind]);
   const detailItem = detailKind === "sample"
     ? visibleItems.find(item => item === sampleArtwork)
     : selectedItem;
   useEffect(() => {
     if (lightbox && !detailItem) exitPreview();
   }, [detailItem, lightbox, exitPreview]);
-  function added(id: string) {
+  function showSavedCollection(id: string) {
     handleSelectCategory(categories[0]);
     setSortMode("recent");
     setSelectedId(id);
@@ -892,6 +923,7 @@ export function Gallery() {
     const path = await invoke<string>("export_package", { id:item.id, versionKey:item.versionKey });
     reportSuccess("已导出到下载目录", path);
   }
+  const switchingPreview = isPreviewSwitching(workbenchPreview);
   const workbench = (
     <PreviewWorkbench
       item={selectedItem}
@@ -900,6 +932,7 @@ export function Gallery() {
       itemIndex={Math.max(0, selectedIndex)}
       canPreview={!trash && !!selectedItem && canPreviewItem(selectedItem)}
       preview={workbenchPreview}
+      onPresented={present}
       variants={variants}
       selectedVariant={selectedVariant}
       detailsError={details && "error" in details ? details.error : undefined}
@@ -921,6 +954,7 @@ export function Gallery() {
             <button
               title="微调组件"
               aria-label="微调组件"
+              disabled={switchingPreview}
               onClick={() => edit(selectedItem)}
             >
               <WandSparkles />
@@ -929,14 +963,14 @@ export function Gallery() {
           {selectedItem?.versionKey && (
             <button
               title={variants.length && !selectedVariant ? "先选择款式" : "复制代码"}
-              disabled={!!variants.length && !selectedVariant}
+              disabled={switchingPreview || (!!variants.length && !selectedVariant)}
               aria-label="复制代码"
               onClick={() => void readCode(selectedItem).catch(handleError)}
             >
               <Copy />
             </button>
           )}
-          {selectedItem?.revision && workbenchPreview?.kind === "ready" && (
+          {selectedItem?.revision && workbenchPreview?.presented && (
             <button
               aria-label="用当前帧做封面"
               title="用当前帧做封面"
@@ -955,7 +989,7 @@ export function Gallery() {
       }
     />
   );
-  const titlebar = (agentTools?: ReactNode, workName?: string, onHome?: () => void, previewControl?: ReactNode) => (
+  const titlebar = (agentTools?: ReactNode, workName?: string, onHome?: () => void, previewControl?: ReactNode, onSettings?: () => void) => (
       <WindowTitlebar
         agentTools={agentTools}
         onAgentHome={onHome}
@@ -969,6 +1003,7 @@ export function Gallery() {
         syncPhase={store.sync.view.phase}
         pending={store.hasError}
         onSync={() => setPanel("sync")}
+        onSettings={onSettings}
         onAgent={() => {
           if (agent) void navigate("library", true);
           else edit();
@@ -984,23 +1019,26 @@ export function Gallery() {
   );
   return (
     <div className="studio-shell studio-library" inert={passage !== null} data-passage={passage??undefined}>
-      <StudioNotice />
+      <StudioNotice retryRead={store.retryRead} />
+      {settings && <StudioSettings request={settings} dismiss={() => setSettings(undefined)} />}
       {!agent && titlebar()}
       {agent ? (
         <AgentPage
           titlebar={titlebar}
+          openSettings={openSettings}
           items={library?.items ?? []}
           beforeLeave={beforeLeave}
           refreshLibrary={refresh}
           input={agentInput}
           save={save}
-          added={added}
+          added={showSavedCollection}
         />
       ) : (
         <>
           {(homeMode || homeVisited || passage) && (
             <StudioHome entry={entry} inactive={!homeMode && !passage} passage={passage}
-              onDone={finishPassage} onEnter={handleEnterFromHome} />
+              onDone={finishPassage} onEnter={handleEnterFromHome}
+              onStartup={entry === "preparing" ? presentPortal : undefined} />
           )}
           {/* Paint the gallery behind the opaque home before the first flight.
               Keep it out of navigation and hit testing until the route changes. */}
@@ -1010,7 +1048,7 @@ export function Gallery() {
             aria-hidden={homeMode || undefined}
             className="studio-workspace"
             data-searching={Boolean(searchQuery.trim()) || undefined}
-            initial={homeMode || passage || reduced ? false : { opacity: 0 }}
+            initial={preparingWindow || homeMode || passage || reduced ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
@@ -1089,7 +1127,13 @@ export function Gallery() {
                   <button aria-label="取消多选" onClick={() => setPicked(new Set())}><X size={16}/></button>
                 </div>}
                 <nav ref={attachDockHover} className="library-dock" aria-label="画廊工具">
+                  {store.retryRead && (
+                    <button className="library-retry" aria-label="重试读取" title="重试读取" onClick={store.retryRead.run}>
+                      <RotateCcw />
+                    </button>
+                  )}
                   <button
+                    ref={searchButton}
                     aria-label="搜索"
                     title="搜索 Ctrl K"
                     aria-expanded={panel === "search"}
@@ -1107,6 +1151,7 @@ export function Gallery() {
                     <Bookmark />
                   </button>
                   <button
+                    ref={filterButton}
                     aria-label="筛选和排序"
                     title="筛选和排序"
                     aria-expanded={panel === "filters"}
@@ -1254,7 +1299,7 @@ export function Gallery() {
                   </div>
                 )}
               </div>
-              <div className="gallery-scroll" ref={scrollArea}>
+              <div className="gallery-scroll" ref={scrollArea} onScroll={contextMenu ? () => setContextMenu(null) : undefined}>
                 {visibleItems.length === 0 ? (
                   <section className="paper-empty">{renderEmptyState()}</section>
                 ) : (
@@ -1282,7 +1327,6 @@ export function Gallery() {
                       const isRenaming = renamingCardId === item.id;
                       const playing = cardPreview && matchesAsset(item, cardPreview.intent.asset) ? cardPreview : null;
                       const manualPlaying = playing?.intent.slot === "card" ? playing : null;
-                      const isHoverPlaying = playing?.intent.slot === "hover";
                       const subtitle = (
                         category.id === "all" || category.id === "favorites"
                           ? [item.kind, ...item.technology.slice(0, 2)]
@@ -1293,6 +1337,7 @@ export function Gallery() {
                           data-picked={picked.has(item.id) || undefined}
                           onPointerEnter={(event) => startCardHover(event, item)}
                           onPointerLeave={() => leaveCard(item)}
+                          onPointerCancel={() => leaveCard(item)}
                         >
                           <motion.article
                             className={cn(
@@ -1319,14 +1364,7 @@ export function Gallery() {
                               className="asset-card-media"
                               ref={playing ? cardMediaRef : undefined}
                             >
-                                {(!playing || isHoverPlaying) && (
-                                  <AssetCover
-                                    item={item}
-                                    displayName={displayName}
-                                    index={idx}
-                                    canLoad={!!library}
-                                  />
-                                )}
+                                <AssetCover item={item} displayName={displayName} index={idx} canLoad={!!library} />
                                 {playing && <CardPreview preview={playing} title={displayName} />}
                             </motion.div>
 
@@ -1368,6 +1406,7 @@ export function Gallery() {
                                   </div>
                                 ) : (
                                   <h3
+                                    ref={selected ? selectedTitle : undefined}
                                     tabIndex={0}
                                     onKeyDown={(e) => {
                                       if (e.key === "Enter") e.currentTarget.click();
@@ -1457,6 +1496,17 @@ export function Gallery() {
                 className="detail-lightbox"
                 ref={showDetails}
                 aria-label={detailKind === "sample" ? "素材详情" : "组件详情"}
+                onKeyDown={event => {
+                  if (event.defaultPrevented || detailKind !== "record" || (event.key !== "ArrowLeft" && event.key !== "ArrowRight") ||
+                      event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.nativeEvent.isComposing ||
+                      (event.target as Element).closest("input,textarea,select,[contenteditable=true],.cover-zoom,.fullscreen-overlay")) return;
+                  const next = filteredItems[selectedIndex + (event.key === "ArrowRight" ? 1 : -1)];
+                  if (!next) return;
+                  event.preventDefault();
+                  event.currentTarget.querySelector<HTMLElement>(".workbench-title-text")?.focus({ preventScroll: true });
+                  if (workbenchPreview && canPreviewItem(next)) showPreview(next);
+                  else handleSelectCard(next);
+                }}
                 onCancel={exitPreview}
                 onClick={event => { if (event.target === event.currentTarget) exitPreview(); }}
               >
@@ -1498,7 +1548,10 @@ export function Gallery() {
       {panel === "collect" && <Collect create={task => {
         setAgentInput({ task });
         void navigate("agent", true);
-      }} initialKind={category.label} save={save} close={() => setPanel(null)} added={added} />}
+      }} initialKind={category.label} save={save} close={() => setPanel(null)} showSaved={id => {
+        if (location.hash === "#/library") showSavedCollection(id);
+        else setPanel(current => current === "collect" ? null : current);
+      }} />}
       {panel === "sync" && (
         <Suspense fallback={null}>
           <SyncPanel store={store} close={() => setPanel(null)} />
@@ -1532,7 +1585,7 @@ export function Gallery() {
         }}
       />
       <StudioContextMenu
-        menu={contextMenu}
+        menu={menuItem ? contextMenu : null}
         onClose={() => setContextMenu(null)}
         onPreview={() => { if (menuItem) showPreview(menuItem); }}
         onStopPreview={closePreview}
