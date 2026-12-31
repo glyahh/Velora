@@ -752,21 +752,29 @@ export function AgentPage({
     setReview("");
     setPanel((current) => current === "tone" ? current : undefined);
   }
+  const lastTurnId=referenceTurn?.id ?? thread.path.at(-1)?.id;
   useLayoutEffect(() => {
-    const node = conversation.current;
-    if (node && !historyOpen) {
-      node.scrollTop = followConversation.current ? node.scrollHeight : conversationOffset.current;
+    const node=conversation.current;
+    const turn=node?.lastElementChild;
+    if(!node || !turn || historyOpen || focused)return;
+    function follow(){
+      if(!node || !turn || !followConversation.current || !node.clientHeight)return;
+      const box=node.getBoundingClientRect();
+      const row=turn.getBoundingClientRect();
+      const excess=row.top-box.top-node.clientHeight/3;
+      // Let short turns fill the reserved space before following longer replies.
+      const overflow=row.bottom-box.bottom+12;
+      const move=Math.max(excess,overflow);
+      if(move>1)node.scrollTop+=move;
+      conversationOffset.current=node.scrollTop;
     }
-  }, [draft.turns, referenceTurn, live, historyOpen, previewState]);
-  useLayoutEffect(() => {
-    const node = conversation.current;
-    if ((!busy && !referenceTurn) || historyOpen || !node?.lastElementChild) return;
-    const observer = new ResizeObserver(() => {
-      if (followConversation.current) node.scrollTop = node.scrollHeight;
-    });
-    observer.observe(node.lastElementChild);
-    return () => observer.disconnect();
-  }, [busy, referenceTurn, historyOpen]);
+    if(!followConversation.current)node.scrollTop=conversationOffset.current;
+    follow();
+    const observer=new ResizeObserver(follow);
+    observer.observe(node);
+    observer.observe(turn);
+    return ()=>observer.disconnect();
+  }, [lastTurnId,historyOpen,focused]);
   const closeTransient = useEffectEvent((event: KeyboardEvent) => {
     if (focused || panel || visual.open || (!historyOpen && !annotations.open)) return;
     if (event.key !== "Escape" || event.isComposing || document.querySelector("dialog[open]")) return;
@@ -1551,7 +1559,8 @@ export function AgentPage({
           onScroll={(event) => {
             if (historyOpen) return;
             const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
-            followConversation.current = scrollHeight - scrollTop - clientHeight < 25;
+            if(!clientHeight || historyOpen || focused)return;
+            followConversation.current = scrollHeight - scrollTop - clientHeight < 3;
             conversationOffset.current = scrollTop;
           }}
           aria-label="Agent 对话"

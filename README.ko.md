@@ -3,11 +3,11 @@
 
 <p align="center"><img src="media/cover.png" width="100%" alt="Velora"></p>
 
-<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.5.4+8/Velora-0.5.4+8-Windows-x64-setup.exe"><img src="media/windows-ko.svg" width="264" alt="Windows용 다운로드 0.5.4+8"></a></p>
+<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.5.4+9/Velora-0.5.4+9-Windows-x64-setup.exe"><img src="media/windows-ko.svg" width="264" alt="Windows용 다운로드 0.5.4+9"></a></p>
 
 <p align="center"><sub>Windows용 로컬 디자인 스튜디오입니다. UI 참고 자료를 모으고 오프라인에서 동작을 확인한 뒤 Agent와 함께 세부 사항을 다듬어 보세요.</sub></p>
 
-<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.5.4+8">변경 사항</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">모든 버전</a></sub></p>
+<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.5.4+9">변경 사항</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">모든 버전</a></sub></p>
 
 <p align="center"><a href="#gallery"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ko-tab0-gold.svg"><img src="media/ko-tab0.svg" width="31%" alt="갤러리"></picture></a> <a href="#sync"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ko-tab1-gold.svg"><img src="media/ko-tab1.svg" width="31%" alt="클라우드 동기화"></picture></a> <a href="#agent"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ko-tab2-gold.svg"><img src="media/ko-tab2.svg" width="31%" alt="Agent"></picture></a></p>
 
@@ -61,7 +61,7 @@
 
 <p><strong>Windows 10 / 11 x64</strong><br>Microsoft Edge WebView2 Runtime이 필요합니다.</p>
 
-<p><a href="https://github.com/glyahh/Velora/releases/download/v0.5.4+8/Velora-0.5.4+8-Windows-x64-setup.exe">설치 파일</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.5.4+8/Velora-0.5.4+8-Windows-x64-setup.exe.sha256">체크섬 파일</a></p>
+<p><a href="https://github.com/glyahh/Velora/releases/download/v0.5.4+9/Velora-0.5.4+9-Windows-x64-setup.exe">설치 파일</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.5.4+9/Velora-0.5.4+9-Windows-x64-setup.exe.sha256">체크섬 파일</a></p>
 
 <p><strong>처음 설치할 때</strong>　설치 파일을 실행하고 설치 폴더를 선택하세요.</p>
 
@@ -71,7 +71,7 @@
 
 <p><strong>다운로드 확인</strong>　두 파일을 같은 폴더에 저장하고 해당 폴더에서 PowerShell을 열어 아래 명령을 실행하세요. 결과가 <code>True</code>이면 체크섬이 일치합니다. <code>False</code>이면 두 파일을 다시 내려받고 확인하세요.</p>
 
-<pre><code>$file = 'Velora-0.5.4+8-Windows-x64-setup.exe'
+<pre><code>$file = 'Velora-0.5.4+9-Windows-x64-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected</code></pre>
 

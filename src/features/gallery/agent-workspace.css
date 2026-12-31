@@ -73,8 +73,8 @@
   flex-direction: column;
   gap: 12px;
   padding: 11px 16px 12px 19px;
-  scrollbar-color: var(--agent-edge) transparent;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  overflow-anchor: none;
 }
 .agent-conversation[hidden],
 .agent-history-entry[hidden] { display: none; }
@@ -83,6 +83,16 @@
   flex: none;
   min-width: 0;
   gap: 12px;
+}
+/* Keep the runway in layout even after a manual scroll or a completed turn. */
+.agent-conversation > .agent-exchange:last-child {
+  box-sizing: border-box;
+  align-content: start;
+  min-height: max(0px, calc(66.6667% + 3px));
+  padding-bottom: clamp(24px, 9dvh, 92px);
+}
+@media (max-width:680px) {
+  .agent-conversation > .agent-exchange:last-child { padding-bottom: 24px; }
 }
 .agent-exchange + .agent-exchange { margin-top: 13px; }
 .agent-result { margin: 0 0 0 34px; font-size: 12px; color: var(--agent-muted); }

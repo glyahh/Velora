@@ -1,8 +1,8 @@
 # Changes
 
-## Velora 0.5.4.8 (review snapshot)
+## Velora 0.5.4.9 (review snapshot)
 
-Keep the active step indicator fixed while changing color.
+Keep conversation position and spacing stable.
 
 ## [Velora 0.4.1](https://github.com/glyahh/Velora/releases/tag/v0.4.1)
 
