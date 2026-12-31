@@ -14,7 +14,7 @@ import {referenceFromFile, type Reference} from "./reference";
 import {reportFailure} from "@/components/studio/StudioNotice";
 import {ReplayModel, type EngineConfig, type EngineCatalog} from "./AgentEngine";
 import {methodsFor} from "./createSession";
-type ReplaySettings={method:string;editing:boolean;config:EngineConfig;catalog:EngineCatalog};
+type ReplaySettings={latest:boolean;method:string;editing:boolean;config:EngineConfig;catalog:EngineCatalog};
 export type ReplayOptions = {files:Reference[];engine?:EngineConfig;method?:string};
 export type AgentTurn = {
   details?: Partial<Record<ProgressStep,string[]>>;
@@ -190,7 +190,7 @@ function turnSteps(turn: AgentTurn, live?: LiveTurn): readonly ProgressStep[] {
   return ["read"];
 }
 
-function LastMessage({text, resend, disabled, initial, settings}: {settings:ReplaySettings; initial:Reference[]; text:string; resend:(text:string, options:ReplayOptions)=>void; disabled:boolean}) {
+function ReplayMessage({text, resend, disabled, initial, settings}: {settings:ReplaySettings; initial:Reference[]; text:string; resend:(text:string, options:ReplayOptions)=>void; disabled:boolean}) {
   const [value,setValue]=useState<string>();
   const [engine,setEngine]=useState(settings.config);
   const [mode,setMode]=useState(settings.method);
@@ -226,7 +226,7 @@ function LastMessage({text, resend, disabled, initial, settings}: {settings:Repl
   if(value===undefined)return <div className="agent-last-message">
     <button type="button" className="agent-icon agent-rewrite" title="直接重发" aria-label="直接重发"
       disabled={disabled} onClick={()=>resend(text,{files:initial})}><RotateCcw size={14}/></button>
-    <button type="button" ref={pen} className="agent-icon agent-rewrite" title="编辑上一条消息" aria-label="编辑上一条消息"
+    <button type="button" ref={pen} className="agent-icon agent-rewrite" title="编辑消息" aria-label={settings.latest?"编辑上一条消息":"编辑这条消息"}
       disabled={disabled} onClick={()=>{setEngine(settings.config);setMode(settings.method);setFiles(initial);setValue(text)}}><Pencil size={14}/></button>
     <p className="agent-message" data-studio-content="user">{text}</p>
   </div>;
@@ -241,7 +241,7 @@ function LastMessage({text, resend, disabled, initial, settings}: {settings:Repl
       <button type="button" disabled={loading} title={file.label} aria-label={"替换 "+file.label} onClick={()=>pick(i)}>{file.label}</button>
       <button type="button" className="agent-icon" disabled={loading} aria-label={"移除 "+file.label} onClick={()=>setFiles(files.filter((_,j)=>j!==i))}><X size={13}/></button>
     </div>)}
-    <textarea ref={field} rows={2} aria-label="修改上一条消息" value={value}
+    <textarea ref={field} rows={2} aria-label={settings.latest?"修改上一条消息":"修改这条消息"} value={value}
       onChange={e=>setValue(e.target.value)} onKeyDown={e=>{
         if(e.nativeEvent.isComposing || e.nativeEvent.keyCode===229)return;
         if(e.key==="Escape"){e.preventDefault();e.stopPropagation();cancel()}
@@ -338,7 +338,7 @@ export function AgentExchange({ turn, live, versions, activeId, displayedId, pre
 
   return (
     <article className="agent-exchange">
-      {resend ? <LastMessage settings={settings} initial={input?.files??[]} text={turn.brief} resend={resend} disabled={disabled}/> :
+      {resend ? <ReplayMessage settings={settings} initial={input?.files??[]} text={turn.brief} resend={resend} disabled={disabled}/> :
         <p className="agent-message" data-studio-content="user">{turn.brief}</p>}
       <ThoughtChain>
         {steps.map((step) => {
