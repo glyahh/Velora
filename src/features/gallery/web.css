@@ -1,7 +1,6 @@
 .studio-agent[data-art]:not([data-focused]) .agent-columns .agent-output{padding:0 10px 0 11px}
 .studio-agent[data-art]:not([data-focused]) .agent-columns .agent-output .agent-stage{position:relative;inset:auto}
 .studio-agent[data-art]:not([data-focused]) .agent-columns .agent-output .agent-composer{opacity:1;--composer-glass:linear-gradient(155deg,#373532,#272523)}
-.web-compare{touch-action:none}.web-compare[aria-pressed=true]{background:var(--studio-accent)}
 .studio-agent .web-tune{grid-column:2;justify-self:start;gap:7px;white-space:nowrap;color:#fffaf1}
 .web-tune i,.w-dot{display:block;width:6px;height:6px;border-radius:50%;background:#f39d81}
 .agent-output:has(.w-tray) .agent-submit{transition:none}

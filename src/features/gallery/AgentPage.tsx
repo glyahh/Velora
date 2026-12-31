@@ -27,6 +27,7 @@ import {
   Copy,
   Contrast,
   Columns2,
+  Wrench,
   FileCode2,
   Layers,
   Images,
@@ -292,7 +293,7 @@ export function AgentPage({
   input?: AgentInput;
   save: SaveItem;
   added: (id: string) => void;
-  titlebar: (tools: ReactNode, workName: string, home?: () => void, previewControl?: ReactNode, settings?: () => void) => ReactNode;
+  titlebar: (workName: string, home?: () => void, previewControl?: ReactNode, settings?: () => void) => ReactNode;
   openSettings: OpenStudioSettings;
 }) {
   const incoming = input && ("task" in input ? input.task :
@@ -463,7 +464,6 @@ export function AgentPage({
   const [tasteRound, setTasteRound] = useState(0);
   const activeStyles = config.provider === "native" && !config.native?.preferences ? [] : taste.styles;
   const [examples, setExamples] = useState<ReturnType<typeof readPreferences>>([]);
-  const [comparing, setComparing] = useState(false);
   const instructions = previewText(draft.brief).slice(draft.brief.length).trim();
   const [remember, setRemember] = useState(false);
   const includeFrame = !!draft.includeFrame;
@@ -630,14 +630,6 @@ export function AgentPage({
     requestAnimationFrame(()=>field.setSelectionRange(end,end));
   }
   const image = reference?.frames[point];
-  const original = draft.versions[0];
-  const compareVersion = original && original !== active && (!image || draft.mode === "tweak") ? original : undefined;
-  useEffect(() => {
-    if (!comparing) return;
-    const end = () => setComparing(false);
-    window.addEventListener("blur", end);
-    return () => window.removeEventListener("blur", end);
-  }, [comparing]);
   const extraFrame =
     includeFrame && captured && captured.id === active?.id ? captured.image : undefined;
   const frameIndices = draft.frameSelections?.current;
@@ -663,7 +655,6 @@ export function AgentPage({
     setTrial(undefined);
     setRequested(undefined);
     setExtracting(undefined);
-    setComparing(false);
     setSlot(key);
     setTip(undefined);
     setChanged(dirty);
@@ -1409,7 +1400,6 @@ export function AgentPage({
     const session = createExtraction(active, engineChoice(config, catalog), config.native, frame);
     annotations.reset();
     setCollect(false);
-    setComparing(false);
     setShowRef(false);
     setHistoryOpen(false);
     setExtracting({ id: active.id, initial, session });
@@ -1495,33 +1485,13 @@ export function AgentPage({
 
       {(empty || entering) && <AgentHorizon entering={entering} arriving={arriving} />}
       {titlebar(
-        <button type="button" className="agent-title" aria-label="工作区工具" title="工作区工具"
-          aria-haspopup="dialog" disabled={controlsDisabled} onClick={() => setPanel("tools")}>
-          Agent
-        </button>,
         !displayed ? "" : (draft.mode === "tweak" ? workTitle.replace(/ · 微调$/, "") : workTitle) || "草稿 v" + displayed.number,
         !empty && loaded && !busy ? home : undefined,
         <>
           {versionActions && <div className="agent-version-actions-titlebar">{versionActions}</div>}
-          {!extracting && canSave && !busy && !showRef && !annotations.open && !visual.open && !focused && (image || compareVersion) &&
-            <button type="button" className="titlebar-tool-btn web-compare" aria-label="按住对照原稿" title="按住对照原稿"
-              aria-pressed={comparing}
-              onPointerDown={event => {
-                if (event.button !== 0) return;
-                event.currentTarget.setPointerCapture(event.pointerId);
-                setComparing(true);
-              }}
-              onLostPointerCapture={() => setComparing(false)}
-              onPointerCancel={() => setComparing(false)}
-              onPointerUp={() => setComparing(false)}
-              onKeyDown={event => {
-                if (event.key === " " || event.key === "Enter") {
-                  event.preventDefault();
-                  setComparing(true);
-                }
-              }}
-              onKeyUp={() => setComparing(false)}
-              onBlur={() => setComparing(false)}><Columns2 size={16}/></button>}
+          {!focused && <button type="button" className="titlebar-tool-btn" aria-label="工作区工具" title="工作区工具"
+            aria-haspopup="dialog" disabled={controlsDisabled || visual.open || annotations.open}
+            onClick={() => setPanel("tools")}><Wrench size={16} aria-hidden="true"/></button>}
           {displayed && !focused && visual.control}
           {displayed && !focused && <button type="button" ref={bookmark} className="titlebar-tool-btn"
             aria-label="保存与导出" title={"保存与导出 · v" + displayed.number}
@@ -1557,7 +1527,6 @@ export function AgentPage({
           ref={conversation}
           className="agent-conversation" inert={focused}
           onScroll={(event) => {
-            if (historyOpen) return;
             const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;
             if(!clientHeight || historyOpen || focused)return;
             followConversation.current = scrollHeight - scrollTop - clientHeight < 3;
@@ -1593,9 +1562,6 @@ export function AgentPage({
           <div className="agent-stage" ref={stage} data-resting={resting || undefined} aria-busy={previewState === "loading"}
             style={sky ? { backgroundImage: `url("${sky}")` } : undefined}>
             {sky && busy && !live?.stopping && <WaitingSky image={sky} />}
-            {comparing && <div className="agent-compare-overlay">
-              {compareVersion ? <DraftCover version={compareVersion}/> : <img src={image} alt="原始参考"/>}
-            </div>}
             {image && showRef && <img src={image} alt="参考帧" />}
             {[underlay, preview?.state !== "failed" && preview?.ticket].map(ticket => ticket && (
               <iframe

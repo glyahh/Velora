@@ -989,9 +989,8 @@ export function Gallery() {
       }
     />
   );
-  const titlebar = (agentTools?: ReactNode, workName?: string, onHome?: () => void, previewControl?: ReactNode, onSettings?: () => void) => (
+  const titlebar = (workName?: string, onHome?: () => void, previewControl?: ReactNode, onSettings?: () => void) => (
       <WindowTitlebar
-        agentTools={agentTools}
         onAgentHome={onHome}
         previewControl={previewControl}
         workName={workName}
