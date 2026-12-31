@@ -24,7 +24,12 @@ fn answer_prefix(raw: &str) -> Option<String> {
     serde_json::from_str(&format!("\"{open}\"")).ok()
 }
 
+#[path = "draft_progress.rs"]
+mod draft_progress;
 pub(super) struct Progress<'a> {
+    draft: draft_progress::Tracker,
+    checked: usize,
+    last_report: Option<Instant>,
     window: &'a WebviewWindow,
     request: &'a Request,
     receiving: bool,
@@ -36,12 +41,40 @@ impl<'a> Progress<'a> {
         Self {
             window,
             request,
+            draft: Default::default(),
+            checked: 0,
+            last_report: None,
             receiving: false,
             last: None,
         }
     }
 
+    pub(super) fn document(&mut self, text: &str, final_chunk: bool) {
+        if !final_chunk && text.len() < self.checked + 64 {
+            return;
+        }
+        self.checked = text.len();
+        if let Some((chars, facts)) = self.draft.observe(text) {
+            if facts.is_empty()
+                && !final_chunk
+                && self
+                    .last_report
+                    .is_some_and(|at| at.elapsed() < Duration::from_millis(650))
+            {
+                return;
+            }
+            self.last_report = Some(Instant::now());
+            let _ = self.window.emit(
+                "studio-generation",
+                json!({"id":self.request.id,"stage":"draft.detail","chars":chars,"facts":facts}),
+            );
+        }
+    }
+
     pub(super) fn update(&mut self, text: &str) {
+        if self.request.provider != Provider::Codex {
+            self.document(text, false);
+        }
         if text.is_empty() {
             return;
         }

@@ -24,6 +24,7 @@ export function StudioSelect<T extends string>({
 }: StudioSelectProps<T>) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
 
   const selected = options.find((opt) => opt.value === value) ?? options[0];
 
@@ -35,19 +36,23 @@ export function StudioSelect<T extends string>({
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setOpen(false);
+      if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
+      event.preventDefault();
+      setOpen(false);
+      trigger.current?.focus({ preventScroll: true });
     };
     window.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("keydown", onKeyDown);
     };
   }, [open]);
 
   return (
     <div ref={rootRef} className="studio-dropdown">
       <motion.button
+        ref={trigger}
         type="button"
         className={cn(
           "studio-dropdown-trigger",
@@ -99,6 +104,7 @@ export function StudioSelect<T extends string>({
                     onClick={() => {
                       onChange(option.value);
                       setOpen(false);
+                      trigger.current?.focus({ preventScroll: true });
                     }}
                   >
                     <span>{option.label}</span>

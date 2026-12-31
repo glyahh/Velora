@@ -1,5 +1,5 @@
 import { resource } from "./resourceLinks";
-import { invoke } from "@tauri-apps/api/core";
+import { Channel, invoke } from "@tauri-apps/api/core";
 import { decode } from "./packages";
 import { imageData } from "./LibraryTools";
 
@@ -9,6 +9,33 @@ export interface Reference {
   frames: string[];
   times: number[];
   source?: string;
+}
+
+export type LinkedReference = {
+  url: string;
+  reference: Reference;
+  selected?: number[];
+};
+
+export function previewReferences(manual: Reference | undefined, linked: readonly LinkedReference[]): Reference | undefined {
+  const references = [...(manual ? [manual] : []), ...linked.map(link => link.reference)];
+  if (references.length < 2) return references[0];
+  return {
+    label: references.map(ref => ref.label).join(" · "),
+    frames: references.flatMap(ref => ref.frames),
+    times: references.flatMap(ref => ref.times),
+    source: references.flatMap(ref => ref.source ? [ref.source] : []).join("\n\n") || undefined,
+  };
+}
+
+export function linkedFrameIndices(link: LinkedReference, count: number) {
+  const available = link.reference.frames.length;
+  if (Array.isArray(link.selected)) {
+    const selected = [...new Set(link.selected.filter(index => Number.isInteger(index) && index >= 0 && index < available))];
+    if (selected.length) return selected;
+  }
+  const limit = Math.min(available, Math.max(1, Math.floor(10 / count)));
+  return Array.from({ length: limit }, (_, index) => Math.round(index * (available - 1) / Math.max(1, limit - 1)));
 }
 
 function renderImage(image: CanvasImageSource, width: number, height: number, rect?: DOMRect) {
@@ -38,7 +65,17 @@ export async function captureFrame(node: HTMLIFrameElement) {
   return renderImage(image, crop.width, crop.height, crop);
 }
 
-async function videoFrames(file: File) {
+function untilAbort<T>(pending: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return pending;
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+    void pending.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
+async function videoFrames(file: File, signal?: AbortSignal) {
   const video = document.createElement("video");
   const url = URL.createObjectURL(file);
   try {
@@ -46,22 +83,29 @@ async function videoFrames(file: File) {
     video.preload = "auto";
     const wait = (event: string) =>
       new Promise<void>((resolve, reject) => {
-        const timeout = setTimeout(() => finish(false), 10000);
-        function finish(ok: boolean) {
+        const timeout = setTimeout(failed, 10000);
+        function finish() {
           clearTimeout(timeout);
           video.removeEventListener(event, ready);
           video.removeEventListener("error", failed);
-          if (ok) resolve();
-          else reject(new Error("无法解码视频，请上传 MP4 或 WebM 片段"));
+          signal?.removeEventListener("abort", stopped);
         }
         function ready() {
-          finish(true);
+          finish();
+          resolve();
         }
         function failed() {
-          finish(false);
+          finish();
+          reject(new Error("无法解码视频，请上传 MP4 或 WebM 片段"));
+        }
+        function stopped() {
+          finish();
+          reject(signal?.reason);
         }
         video.addEventListener(event, ready);
         video.addEventListener("error", failed);
+        signal?.addEventListener("abort", stopped, { once: true });
+        if (signal?.aborted) stopped();
       });
     const loaded = wait("loadeddata");
     video.src = url;
@@ -103,17 +147,18 @@ async function videoFrames(file: File) {
     URL.revokeObjectURL(url);
   }
 }
-async function gifFrames(file: File) {
-  const decoder = new ImageDecoder({ type: file.type, data: await file.arrayBuffer() });
+async function gifFrames(file: File, signal?: AbortSignal) {
+  const data = await untilAbort(file.arrayBuffer(), signal);
+  const decoder = new ImageDecoder({ type: file.type, data });
   try {
-    await decoder.tracks.ready;
+    await untilAbort(decoder.tracks.ready, signal);
     const count = decoder.tracks.selectedTrack?.frameCount ?? 0;
     if (!count) throw Error("GIF 没有可读取的画面");
     const frames: string[] = [], times: number[] = [];
     const samples = Math.min(8, count);
     for (let i = 0; i < samples; i++) {
       const frameIndex = Math.round(i * (count - 1) / Math.max(1, samples - 1));
-      const { image } = await decoder.decode({ frameIndex });
+      const { image } = await untilAbort(decoder.decode({ frameIndex }), signal);
       try {
         frames.push(renderImage(image, image.displayWidth, image.displayHeight));
         times.push(Math.round(image.timestamp / 1000));
@@ -123,22 +168,23 @@ async function gifFrames(file: File) {
   } finally { decoder.close(); }
 }
 
-export async function referenceFromFile(file: File): Promise<Reference> {
+export async function referenceFromFile(file: File, signal?: AbortSignal): Promise<Reference> {
+  signal?.throwIfAborted();
   if (file.size > 64 * 1024 * 1024) throw new Error("请选择 64 MB 以内的片段");
   const label = file.name;
-  if (file.type.startsWith("video/")) return { label, ...(await videoFrames(file)) };
+  if (file.type.startsWith("video/")) return { label, ...(await videoFrames(file, signal)) };
   if (file.type.startsWith("image/")) {
     if (file.type === "image/gif" && typeof ImageDecoder !== "undefined")
-      return { label, ...(await gifFrames(file)) };
+      return { label, ...(await gifFrames(file, signal)) };
     const image = new Image();
-    image.src = await imageData(file);
-    await image.decode();
+    image.src = await untilAbort(imageData(file), signal);
+    await untilAbort(image.decode(), signal);
     const times = [0],
       frames = [renderImage(image, image.naturalWidth, image.naturalHeight)];
     if (file.type === "image/gif") {
       const start = performance.now();
       for (let i = 1; i < 8; i++) {
-        await new Promise((resolve) => setTimeout(resolve, 180));
+        await untilAbort(new Promise(resolve => setTimeout(resolve, 180)), signal);
         frames.push(renderImage(image, image.naturalWidth, image.naturalHeight));
         times.push(Math.round(performance.now() - start));
       }
@@ -146,12 +192,35 @@ export async function referenceFromFile(file: File): Promise<Reference> {
     return { label, frames, times };
   }
   if (file.size > 1024 * 1024) throw new Error("请选取 1 MB 内的源代码");
-  return { label, frames: [], times: [], source: await file.text() };
+  return { label, frames: [], times: [], source: await untilAbort(file.text(), signal) };
 }
-export async function referenceFromUrl(url: string) {
-  const result = await invoke<{ mime: string; bytes: string }>("load_reference", { url });
+
+async function downloadReference(url: string, signal: AbortSignal) {
+  signal.throwIfAborted();
+  const id = crypto.randomUUID();
+  const ready = new Channel<null>();
+  let registered = false;
+  function cancel() {
+    if (registered) void invoke("cancel_generation", { id }).catch(() => undefined);
+  }
+  ready.onmessage = () => {
+    registered = true;
+    // An abort can arrive before the native command has registered its handle.
+    if (signal.aborted) cancel();
+  };
+  signal.addEventListener("abort", cancel, { once: true });
+  try {
+    return await untilAbort(invoke<{ mime: string; bytes: string }>("load_reference", { id, ready, url }), signal);
+  } finally {
+    signal.removeEventListener("abort", cancel);
+  }
+}
+
+async function referenceFromUrl(url: string, signal: AbortSignal) {
+  const result = await downloadReference(url, signal);
   const ref = await referenceFromFile(
     new File([new Uint8Array(decode(result.bytes))], new URL(url).hostname, { type: result.mime }),
+    signal,
   );
   return { ...ref, url };
 }
@@ -170,14 +239,14 @@ type TweetMedia = {
 };
 
 // Only use public embed media, without session cookies or login credentials.
-export async function creativeReference(url: string): Promise<Reference> {
+export async function creativeReference(url: string, signal: AbortSignal): Promise<Reference> {
   const page = new URL(url);
   const post=resource(url)?.post;
-  if (!post) return referenceFromUrl(url);
+  if (!post) return referenceFromUrl(url, signal);
   // The public embed parameter is derived solely from the post ID, not a user credential.
   const token=(Number(post)/1e15*Math.PI).toString(6).replace(/[0.]/g,"");
   const embed = "https://cdn.syndication.twimg.com/tweet-result?id="+post+"&lang=en&token="+token;
-  const result = await invoke<{mime:string;bytes:string}>("load_reference",{url:embed});
+  const result = await downloadReference(embed, signal);
   const tweet = JSON.parse(new TextDecoder().decode(decode(result.bytes))) as {mediaDetails?:TweetMedia[]};
   const media = tweet.mediaDetails ?? [];
   const video = media.find(entry => entry.video_info);
@@ -187,5 +256,5 @@ export async function creativeReference(url: string): Promise<Reference> {
   const photo = media.find(entry => entry.type === "photo")?.media_url_https;
   const source = clip?.url ?? (photo?.startsWith("https://pbs.twimg.com/") ? photo : undefined);
   if (!source) throw Error("帖子中的媒体无法读取，请补充截图或视频");
-  return { ...await referenceFromUrl(source), url, label:page.hostname };
+  return { ...await referenceFromUrl(source, signal), url, label:page.hostname };
 }

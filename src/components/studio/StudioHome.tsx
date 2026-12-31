@@ -2,9 +2,11 @@ import { ArrowRight, Search, Trash2, X } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 import { CoverZoom } from "./PreviewWorkbench";
 import { GlyphBackground } from "@/components/ui/backgrounds-glyph";
-import { mount } from "./portal/controller";
+import { mount, type PortalStartup } from "./portal/controller";
 import { mountain, sky } from "./portal/artwork";
 import "./portal/home.css";
+
+export type { PortalStartup } from "./portal/controller";
 
 export type HomeEntry = "preparing" | "launch" | "home";
 export type Passage = "in" | "out" | null;
@@ -90,23 +92,28 @@ export function StudioHome({
   passage,
   onEnter,
   onDone,
+  onStartup,
 }: {
   entry: HomeEntry;
   inactive: boolean;
   passage: Passage;
   onEnter: (value: string) => void;
   onDone: () => void;
+  onStartup?: (phase: PortalStartup) => void;
 }) {
   const host = useRef<HTMLElement>(null);
   const renderer = useRef<ReturnType<typeof mount> | null>(null);
   useLayoutEffect(() => {
-    const scene = mount(host.current!);
+    const scene = mount(host.current!, onStartup);
     renderer.current = scene;
     return () => scene.dispose();
   }, []);
   useLayoutEffect(() => {
     renderer.current?.transition(passage, onDone);
   }, [inactive, passage, onDone]);
+  useLayoutEffect(() => {
+    if (entry !== "preparing") renderer.current?.warm();
+  }, [entry]);
   return (
     <section
       ref={host}
@@ -123,7 +130,7 @@ export function StudioHome({
         <img className="portal-sky" src={sky} alt="" />
       </div>
       <GlyphBackground
-        paused={inactive || passage !== null}
+        playback={inactive ? "inactive" : passage ? "still" : "live"}
         className="studio-home-canvas"
         glowColor="#90acca"
         shapeColor="#b85648"

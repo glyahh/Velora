@@ -5,28 +5,63 @@ import { reportFailure } from "@/components/studio/StudioNotice";
 import { readSetting, setting, type DraftSlot } from "./catalog";
 import { draftMetadata, type AgentTurn } from "./AgentConversation";
 import type { Annotation } from "./AgentAnnotations";
-import type { Reference } from "./reference";
+import { previewReferences, type LinkedReference, type Reference } from "./reference";
+import { resource, taskUrls } from "./resourceLinks";
 import type { Card } from "./DraftDeck";
 
-export type Version = { summary?: string; html: string; brief: string; id: string; number: number; operation?: "generated" | "edited" };
+export type Version = { parentId?: string; edits?: import("./nativeAgent").Edit[]; summary?: string; html: string; brief: string; id: string; number: number; operation?: "generated" | "edited" };
 export const newSlot = (): DraftSlot => `draft:${crypto.randomUUID()}`;
-export type Draft = {
+type Inputs = {
+  point?: number;
+  captured?: {id:string; image:string};
+  includeFrame?: boolean;
+  attachmentVersions?: Record<string, string>;
+  attachments?: DraftSlot[];
+  frameSelections?: Record<string, number[]>;
+  brief: string;
+  reference?: Reference;
+  linkReferences: LinkedReference[];
   linkTask?: import("./resourceLinks").LinkTask;
+};
+export type Draft = Inputs & {
+  unassignedReference?: { reference: Reference; selected?: number[] };
+  revision?: number;
+  selectedVersionId?: string;
+  inactiveInputs?: Record<string, Inputs>;
   upload?: boolean;
   gallery?: { id: string; variant?: string; cover?: string };
   modified?: number;
-  attachments?: DraftSlot[];
-  frameSelections?: Record<string, number[]>;
   name: string;
   versions: Version[];
+  branchTip?: string;
   turns: AgentTurn[];
   annotations?: Record<string, Annotation[]>;
-  reference?: Reference;
   original?: string;
   mode: "new" | "tweak";
-  brief: string;
 };
-export const blank = (): Draft => ({ name: "", mode: "new", versions: [], turns: [], brief: "" });
+export const blank = (): Draft => ({ name: "", mode: "new", versions: [], turns: [], brief: "", linkReferences: [] });
+
+export function selectedVersion(draft: Draft) {
+  return draft.selectedVersionId === undefined ? draft.versions.at(-1)
+    : draft.versions.find(version => version.id === draft.selectedVersionId);
+}
+
+export function switchBase(draft: Draft, id: string, initial?: Inputs): Draft {
+  const current = selectedVersion(draft);
+  if (!current || id === current.id) return draft;
+  const { brief, attachments, attachmentVersions, frameSelections, reference, linkReferences, linkTask } = draft;
+  const inputs = { ...draft.inactiveInputs, [current.id]: {
+    point:draft.point, captured:draft.captured, includeFrame:draft.includeFrame,
+    brief, attachments, attachmentVersions, frameSelections, reference, linkReferences, linkTask,
+  } };
+  const next = initial ?? (Object.hasOwn(inputs, id) ? inputs[id] : undefined);
+  delete inputs[id];
+  return { ...draft, inactiveInputs: inputs, selectedVersionId: id, brief: next?.brief ?? "",
+    point:next?.point, captured:next?.captured, includeFrame:next?.includeFrame,
+    attachments: next?.attachments, attachmentVersions: next?.attachmentVersions,
+    frameSelections: next?.frameSelections, reference: next?.reference,
+    linkReferences: next?.linkReferences ?? [], linkTask: next?.linkTask };
+}
 
 function unwrapDraft(text: string | null): Draft {
   if (!text) return blank();
@@ -37,6 +72,10 @@ function unwrapDraft(text: string | null): Draft {
     (obj.brief !== undefined && typeof obj.brief !== "string") ||
     (obj.attachments !== undefined && !Array.isArray(obj.attachments)) ||
     (obj.reference && !Array.isArray(obj.reference.frames)) ||
+    (obj.unassignedReference !== undefined &&
+      (!Array.isArray(obj.unassignedReference?.reference?.frames) ||
+       !Array.isArray(obj.unassignedReference.reference.times))) ||
+    (obj.linkReferences !== undefined && !Array.isArray(obj.linkReferences)) ||
     !obj.versions.every((v: Version) => typeof v.html === "string" && typeof v.id === "string")
   )
     throw new Error("草稿读取失败");
@@ -46,17 +85,43 @@ function unwrapDraft(text: string | null): Draft {
   const turns: AgentTurn[] = Array.isArray(obj.turns) ? obj.turns.map((turn: AgentTurn) =>
     turn.result.state === "running" ? { ...turn, result: { state: "interrupted" } } : turn)
     : versions.filter((v) => v.operation === "generated").map((v) => ({
-      id: v.id, brief: v.brief, activity: [],
+      id: v.id, brief: v.brief, steps: ["pack"],
       result: { state: "ready", versionId: v.id, number: v.number, summary: draftMetadata(v.html).summary },
     }));
-  return { ...blank(), ...obj, versions, turns };
+  const draft: Draft = { ...blank(), ...obj, versions, turns };
+  if (new Set(versions.map(v => v.id)).size !== versions.length ||
+      (draft.selectedVersionId !== undefined && !selectedVersion(draft))) throw Error("草稿版本无效");
+  draft.selectedVersionId = selectedVersion(draft)?.id;
+  const urls = taskUrls(draft.linkTask);
+  if (obj.linkReferences === undefined && draft.reference && urls.length && !draft.gallery &&
+      (urls.length > 1 || !draft.reference.url || resource(draft.reference.url)?.key === resource(urls[0])?.key)) {
+    // Old drafts stored a link's media or an undifferentiated bundle in the primary reference.
+    // Only a single link gives those saved frames and their selections an owner.
+    const { current, ...other } = draft.frameSelections ?? {};
+    if (urls.length === 1) {
+      draft.linkReferences = [{ url: urls[0], reference: draft.reference, selected: current }];
+    } else {
+      // Keep ambiguous media outside every send path until the author chooses it.
+      draft.unassignedReference = { reference: draft.reference, selected: current };
+    }
+    draft.reference = undefined;
+    draft.frameSelections = other;
+  }
+  draft.linkReferences = draft.linkReferences.filter(link => urls.includes(link?.url) &&
+    Array.isArray(link.reference?.frames) && Array.isArray(link.reference.times));
+  return draft;
 }
 
+const revisions = new Map<DraftSlot, number>();
 let saveQueue = Promise.resolve();
-function enqueue(write: () => Promise<void>) {
+function enqueue<T>(write: () => Promise<T>, alert = true) {
   const result = saveQueue.then(write);
-  saveQueue = result.catch(error => reportFailure("保存失败", error));
+  saveQueue = result.then(() => undefined, error => { if (alert) reportFailure("保存失败", error); });
   return result;
+}
+
+export function writePreference<T>(write: () => Promise<T>) {
+  return enqueue(write, false);
 }
 
 export function savePreference(key: "agent" | "composer", value: string) {
@@ -80,9 +145,10 @@ type StoredEntry = {
 };
 
 function describe(key: DraftSlot, draft: Draft): DirectoryEntry {
-  return { key, name: draft.name || draft.reference?.label || draft.turns[0]?.brief.slice(0, 30) || "未命名草稿",
+  const reference = previewReferences(draft.reference, draft.linkReferences);
+  return { key, name: draft.name || reference?.label || draft.turns[0]?.brief.slice(0, 30) || "未命名草稿",
     modified: draft.modified ?? 0, gallery: draft.gallery?.id, variant: draft.gallery?.variant,
-    usable: !!(draft.versions.length || draft.reference?.source || draft.reference?.frames.length) };
+    usable: !!(draft.versions.length || reference?.source || reference?.frames.length) };
 }
 
 export async function loadCard(key: DraftSlot): Promise<Card> {
@@ -94,7 +160,7 @@ export async function loadCard(key: DraftSlot): Promise<Card> {
 const composerPrefix = "\u001evelora-link:";
 
 function serializeComposer(draft: Draft) {
-  if (!draft.linkTask && !draft.brief.startsWith(composerPrefix)) return draft.brief;
+  if (!draft.linkTask && !draft.attachments?.length && !draft.brief.startsWith(composerPrefix)) return draft.brief;
   return composerPrefix + JSON.stringify(draft);
 }
 
@@ -104,6 +170,11 @@ export function restoreComposer(value: string | null): Draft {
     catch (error) { reportFailure("读取失败", error); }
   }
   return { ...blank(), brief: value ?? "" };
+}
+
+function isEmptyDraft(draft: Draft) {
+  return !draft.versions.length && !draft.turns.length && !draft.reference &&
+    !draft.unassignedReference && !draft.linkReferences.some(link => link.reference.frames.length);
 }
 
 export async function readDeck() {
@@ -118,7 +189,7 @@ export async function readDeck() {
   if (legacy) {
     try {
       const draft = unwrapDraft(await readSetting("draft"));
-      if (!draft.versions.length && !draft.turns.length && !draft.reference) {
+      if (isEmptyDraft(draft)) {
         available = true;
         if (brief == null) initial = draft;
       } else {
@@ -156,16 +227,18 @@ export async function readDeck() {
 export function useDraftStorage(
   draft: Draft, slot: DraftSlot, changed: boolean,
   beforeLeave: RefObject<(() => Promise<boolean>) | null>,
+  stopReferenceRead: () => void,
+  visibleAttachments = draft.attachments,
 ) {
   const [cards, setCards] = useState<Card[]>([]);
-  const empty = !draft.versions.length && !draft.turns.length && !draft.reference;
+  const empty = isEmptyDraft(draft);
   const [directory, setDirectory] = useState<DirectoryEntry[]>([]);
   const [requestedPage, setPage] = useState(0);
   const pages = Math.ceil(directory.length / 3);
   const page = Math.min(requestedPage, Math.max(0, pages - 1));
   const visible = directory.slice(page * 3, page * 3 + 3);
   const pageCards = visible.flatMap(entry => cards.filter(card => card.key === entry.key));
-  const needed = new Set([...(empty ? visible.map(entry => entry.key) : []), ...(draft.attachments ?? [])]);
+  const needed = new Set([...(empty ? visible.map(entry => entry.key) : []), ...(visibleAttachments ?? [])]);
   const missing = Array.from(needed).filter(key => directory.some(entry => entry.key === key)
     && !cards.some(card => card.key === key));
   // Keep only the open draft, visible previews and explicitly selected attachments.
@@ -173,7 +246,7 @@ export function useDraftStorage(
     if (cards.some(card => card.key !== slot && !needed.has(card.key))) {
       setCards(previous => previous.filter(card => card.key === slot || needed.has(card.key)));
     }
-  }, [cards, page, directory, draft.attachments, empty, slot]);
+  }, [cards, page, directory, visibleAttachments, empty, slot]);
   const nextKey = missing[0];
   useEffect(() => {
     if (!nextKey) return;
@@ -222,26 +295,33 @@ export function useDraftStorage(
     return false;
   }
   useLayoutEffect(() => {
-    beforeLeave.current = flush;
+    const flushBeforeLeave = () => {
+      stopReferenceRead();
+      return flush();
+    };
+    beforeLeave.current = flushBeforeLeave;
     const closing = isTauri() ? getCurrentWindow().onCloseRequested(async event => {
-      if (!await flush()) event.preventDefault();
+      if (!await flushBeforeLeave()) event.preventDefault();
     }) : undefined;
     return () => {
       beforeLeave.current = null;
       clearTimeout(timer.current);
       void closing?.then(stop => stop()).catch(error => reportFailure("保存失败", error));
     };
-  }, [beforeLeave]);
+  }, [beforeLeave, stopReferenceRead]);
   function persist(key: DraftSlot, next: Draft | null, briefOnly = false) {
     return enqueue(async () => {
+      const revision = Math.max(next?.revision ?? 0, revisions.get(key) ?? 0) + 1;
       if (briefOnly && next && isTauri()) {
         if (new Blob([next.brief]).size > 8 * 1024 * 1024) throw new RangeError("输入超过 8 MB");
-        await invoke("save_draft_brief", { key, brief: next.brief });
+        await invoke("save_draft_brief", { key, brief: next.brief, revision });
       } else {
-        const value = next ? JSON.stringify({ ...next, modified: Date.now() }) : "";
+        const value = next ? JSON.stringify({ ...next, revision, modified: Date.now() }) : "";
         if (new Blob([value]).size > 64 * 1024 * 1024) throw new RangeError("草稿超过 64 MB，原稿已保留");
         await setting(key, value);
       }
+      if (next) revisions.set(key, revision);
+      else revisions.delete(key);
       setDirectory(previous => {
         const others = previous.filter(entry => entry.key !== key);
         return next ? [describe(key, next), ...others] : others;
@@ -249,7 +329,7 @@ export function useDraftStorage(
       setPage(0);
       setCards(previous => {
         const others = previous.filter(card => card.key !== key);
-        return next ? [{ key, draft: next }, ...others] : others;
+        return next ? [{ key, draft: { ...next, revision } }, ...others] : others;
       });
     });
   }
@@ -257,7 +337,7 @@ export function useDraftStorage(
     if (!changed) return;
     const saved = cards.find(card => card.key === slot)?.draft;
     const briefOnly = typing.current && saved !== undefined &&
-      (Object.keys({ ...saved, ...draft }) as (keyof Draft)[]).every(key => key === "brief" || draft[key] === saved[key]);
+      (Object.keys({ ...saved, ...draft }) as (keyof Draft)[]).every(key => key === "brief" || key === "revision" || draft[key] === saved[key]);
     unsaved.current = empty
       ? () => enqueue(() => setting("composer", serializeComposer(draft)))
       : () => persist(slot, draft, briefOnly);
@@ -268,5 +348,5 @@ export function useDraftStorage(
   }, [draft, changed, slot, empty]);
 
   return { cards, setCards, pageCards, page, pages, setPage, directory, setDirectory,
-    loadingReferences: !!draft.attachments?.some(key => missing.includes(key)), empty, persist, flush, typing, overflow, discardOverflow, discardWarning: () => setOverflow(false) };
+    loadingReferences: !!visibleAttachments?.some(key => missing.includes(key)), empty, persist, flush, typing, overflow, discardOverflow, discardWarning: () => setOverflow(false) };
 }

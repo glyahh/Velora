@@ -1,3 +1,4 @@
+import { artworkHtml } from "./artwork";
 import { invoke } from "@tauri-apps/api/core";
 import { checkName, limit, type Unpacked } from "./archive";
 import type { CatalogItem } from "./catalog";
@@ -77,9 +78,13 @@ function rewriteCss(css: string, origin: string, resolve: (path: string) => stri
     },
   );
 }
-function checkDependencies(files: Map<string, Uint8Array>) {
+function requireContent(path: string, bytes: Uint8Array) {
+  if (!bytes.length && !/\.(?:css|js|mjs)$/.test(path)) throw Error("素材文件为空 " + path);
+}
+
+function checkDependencies(files: Map<string, Uint8Array>, missing = "素材缺少 ") {
   function check(path: string) {
-    if (!files.has(path.slice("preview/".length))) throw new Error("素材缺少 " + path);
+    if (!files.has(path.slice("preview/".length))) throw new Error(missing + path);
     return path;
   }
   for (const [name, bytes] of files) {
@@ -100,6 +105,7 @@ async function build(files: Map<string, Uint8Array>, original?: string): Promise
   if (!files.has("index.html")) throw new Error("素材目录里需要 index.html 或 manifest.json");
   for (const [path, bytes] of files) {
     checkName(path);
+    requireContent("preview/" + path, bytes);
     if (path.endsWith(".html"))
       files.set(path, encoder.encode(normalizeHtml(decoder.decode(bytes), path, files)));
   }
@@ -107,7 +113,6 @@ async function build(files: Map<string, Uint8Array>, original?: string): Promise
   const pack: Files = {};
   const list = [];
   for (const [path, bytes] of files) {
-    if (!bytes.length) continue;
     const target = "preview/" + path;
     pack[target] = encode(bytes);
     list.push(await descriptor(target, bytes));
@@ -118,7 +123,13 @@ async function build(files: Map<string, Uint8Array>, original?: string): Promise
   );
   return pack;
 }
-export function packHtml(html: string) {
+export async function packHtml(source: string) {
+  // Only the fixed offline envelope may be unpacked for a native preview.
+  const marker = '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; base-uri \'none\'; form-action \'none\'; object-src \'none\'; frame-src \'none\'; worker-src \'none\'; connect-src \'none\'; img-src data: blob:; font-src data: blob:; media-src data: blob:; script-src \'unsafe-inline\'; style-src \'unsafe-inline\'"><meta http-equiv="x-dns-prefetch-control" content="off">';
+  const at = source.indexOf(marker);
+  const preview = at>=0 && source.slice(0,at).trimEnd().endsWith('<meta charset="utf-8">') &&
+    source.slice(at+marker.length).startsWith('<script data-v-offline>') ? source.replace(marker,"") : source;
+  const html = await artworkHtml(preview, "embed");
   return build(new Map([["index.html", encoder.encode(html)]]), html);
 }
 export async function importFiles(input: File[]): Promise<Files> {
@@ -160,12 +171,21 @@ export async function importFiles(input: File[]): Promise<Files> {
   const roots = new Set([...files.keys()].map((p) => p.split("/")[0]));
   const root = roots.size === 1 && !files.has([...roots][0]) ? [...roots][0] + "/" : "";
   const normalized = new Map([...files].map(([k, v]) => [k.slice(root.length), v]));
-  if (normalized.has("manifest.json")) {
+  const manifestFile = normalized.get("manifest.json");
+  if (manifestFile) {
+    const manifest: unknown = JSON.parse(decoder.decode(manifestFile));
+    if (!manifest || typeof manifest !== "object" || !("files" in manifest) || !Array.isArray(manifest.files))
+      throw Error("无效的素材清单");
     const preview = new Map<string, Uint8Array>();
-    for (const [path, content] of normalized) {
-      if (path.startsWith("preview/")) preview.set(path.slice(8), content);
+    for (const file of manifest.files) {
+      const path: unknown = file?.path;
+      if (typeof path !== "string" || !path.startsWith("preview/")) throw Error("无效的预览资源路径");
+      const content = normalized.get(path);
+      if (!content) throw Error("素材清单中的文件缺失 " + path);
+      requireContent(path, content);
+      preview.set(path.slice("preview/".length), content);
     }
-    checkDependencies(preview);
+    checkDependencies(preview, "素材清单未声明 ");
     return Object.fromEntries([...normalized].map(([k, v]) => [k, encode(v)]));
   }
   return build(normalized);
@@ -192,7 +212,7 @@ export function standalone(files: Files) {
   const entry = manifest.entry;
   const doc = new DOMParser().parseFromString(textFile(files, entry), "text/html");
   const dataUrl = (path: string) => {
-    if (!files[path]) throw new Error("资源缺失，请导出整包");
+    if (!Object.hasOwn(files, path)) throw new Error("资源缺失，请导出整包");
     const ext = path.split(".").pop();
     const types: Record<string, string> = {
       png: "image/png",
@@ -212,7 +232,7 @@ export function standalone(files: Files) {
   for (const el of doc.querySelectorAll("script[src],link[rel=stylesheet]")) {
     const script = el.tagName === "SCRIPT";
     const path = pathAt(entry, el.getAttribute(script ? "src" : "href") || "");
-    if (!files[path]) throw new Error("缺少依赖，请导出完整素材包");
+    if (!Object.hasOwn(files, path)) throw new Error("缺少依赖，请导出完整素材包");
     const block = doc.createElement(script ? "script" : "style");
     if (el.getAttribute("type") === "module") block.setAttribute("type", "module");
     const content = textFile(files, path);

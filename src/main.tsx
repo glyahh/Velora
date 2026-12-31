@@ -3,6 +3,10 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { Gallery } from "./features/gallery/Gallery";
 import "./studio.css";
+import { isTauri } from "@tauri-apps/api/core";
+import { preloadWater } from "./components/studio/portal/controller";
+
+if (isTauri() && !location.hash) preloadWater();
 
 window.addEventListener("contextmenu", (event) => {
   const target = event.target as HTMLElement | null;

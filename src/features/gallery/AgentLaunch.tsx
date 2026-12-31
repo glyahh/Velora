@@ -72,7 +72,7 @@ export function AgentLaunch(props: Props) {
       ? previous.filter(id => id !== style.id) : [...previous, style.id]),
   }));
   const rows = [
-    { name: "审美偏好", icon: Palette, detail: styles || "选择风格或做审美测试", options: preferences },
+    { name: "审美偏好", icon: Palette, detail: styles || (taste.creation ? "" : "选择风格或做审美测试"), options: preferences },
     { name: "猜你想做", icon: Sparkles, detail: recommendations[0].hint, options: recommendations },
     { name: "继续创作", icon: History, detail: cards.length ? cardName(cards[0].draft) : "导入已有作品", options: starters },
     { name: "给我灵感", icon: Lightbulb, detail: "做一张会呼吸的日落海报", options: ideas },
@@ -122,13 +122,16 @@ export function AgentLaunch(props: Props) {
     <section className="agent-launch" data-view={view} data-closing={closing}
       aria-label="创作入口" ref={root} inert={typing || disabled || closing}
       style={{ "--row": group } as CSSProperties}>
-      {group < 0 ? <div className="launch-rows">
+      {group < 0 ? <div className="launch-rows" data-personal={!!taste.creation}>
         {rows.map(({ name, icon: Icon, detail }, index) =>
           <button type="button" className="launch-row" key={name} aria-label={name}
             disabled={index === 0 && !taste.profile} onClick={() => open(index)}>
             <Icon/><span className={index === 0 ? "has-style" : undefined}>{name}</span>
             <span className="launch-detail">{detail}</span><ArrowUpRight/>
           </button>)}
+        {taste.creation && <button type="button" className="launch-personal" onClick={()=>suggest(taste.creation)}>
+          试试它有多懂你<ArrowUpRight/>
+        </button>}
       </div> : <div className="launch-deck">
         <button className="launch-back" type="button" title="返回" aria-label="返回清单" onClick={back}><ArrowLeft/></button>
         {!recent && <div className="launch-items" data-styles={group === 0}>

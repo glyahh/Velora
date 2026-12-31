@@ -1,20 +1,23 @@
-import { Check, CircleAlert, Copy, X } from "lucide-react";
+import { Check, CircleAlert, Copy, RotateCcw, X } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 type FailureSummary =
-  | "识别失败" | "拆分失败" | "文件夹读取失败" | "附件读取失败"
-  | "X 媒体未读取，尚未发送" | "链接未读取，尚未发送" | "模型请求失败" | "模型授权失败" | "连接失败" | "同步未完成" | "等待联网" | "读取失败" | "保存失败"
+  | "请先采用当前稿或返回原稿" | "请等待原稿加载完成" | "请选择具体模型"
+  | "启动失败" | "欢迎页动效不可用"
+  | "原密钥清理失败"
+  | "识别失败" | "拆分失败" | "文件夹读取失败" | "附件读取失败" | "本机试听素材不可用"
+  | "X 媒体未读取，尚未发送" | "链接未读取，尚未发送" | "模型请求失败" | "模型授权失败" | "生成超时" | "连接失败" | "同步未完成" | "等待联网" | "读取失败" | "保存失败"
   | "预览失败" | "复制失败" | "操作失败" | "请输入制作要求" | "素材已更新"
   | "偏好保存失败" | "请输入有效的链接" | "请输入代码" | "请选择文件" | "请选择文件夹";
 
 type SuccessSummary =
   | "已保存到画廊" | "已复制" | "已导出到下载目录" | "已更新封面"
   | "已移到废纸篓" | "已从本机移除" | "已恢复素材" | "已删除草稿"
-  | "参考已读取" | "已保存当前帧" | "已保存制作偏好";
+  | "参考已读取" | "已保存当前帧" | "已保存制作偏好" | "已保存审美偏好" | "本轮未更新偏好" | "已停止";
 
 type Message =
-  | { kind: "error"; summary: FailureSummary; detail: string; signal?: AbortSignal }
+  | { kind: "error"; summary: FailureSummary; detail: string; signal?: AbortSignal; persistent?: boolean }
   | { kind: "success"; summary: SuccessSummary; path?: string };
 
 const notifications = new EventTarget();
@@ -23,9 +26,14 @@ function notify(detail: Message) {
   notifications.dispatchEvent(new CustomEvent("notice", { detail }));
 }
 
-export function reportFailure(summary: FailureSummary, reason?: unknown, signal?: AbortSignal) {
+export function reportFailure(
+  summary: FailureSummary,
+  reason?: unknown,
+  signal?: AbortSignal,
+  { persistent }: { persistent?: boolean } = {},
+) {
   const detail = reason instanceof Error ? reason.message : String(reason ?? "");
-  if (detail !== "已取消" && !signal?.aborted) notify({ kind: "error", summary, detail, signal });
+  if (detail !== "已取消" && !signal?.aborted) notify({ kind: "error", summary, detail, signal, persistent });
 }
 
 export function reportSuccess(summary: SuccessSummary, path?: string) {
@@ -54,12 +62,15 @@ function enter(node: HTMLElement) {
   });
 }
 
-function Banner({ message, dismiss }: { message: Message; dismiss: () => void }) {
+type NoticeProps = { message: Message; dismiss: () => void; retry?: () => void };
+
+function Banner({ message, dismiss, retry }: NoticeProps) {
   const ref = useRef<HTMLDivElement>(null);
   const [hovered, setHovered] = useState(false);
   const [feedback, setFeedback] = useState("");
   const error = message.kind === "error";
   const signal = error ? message.signal : undefined;
+  const persistent = error && message.persistent;
   const copyValue = error ? safeDetail(message.detail) : message.path;
   const copyLabel = error ? "复制错误详情" : "复制文件路径";
 
@@ -95,7 +106,7 @@ function Banner({ message, dismiss }: { message: Message; dismiss: () => void })
   }, [dismiss, signal]);
 
   useEffect(() => {
-    const timer = hovered ? undefined : window.setTimeout(close, error ? 5500 : 3000);
+    const timer = hovered || persistent ? undefined : window.setTimeout(close, error ? 5500 : 3000);
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.isComposing || event.defaultPrevented) return;
       if (!ref.current?.contains(event.target as Node) && document.querySelector("dialog[open], [role=menu], .engine-board, .agent-history, .card-rename-row")) return;
@@ -108,7 +119,7 @@ function Banner({ message, dismiss }: { message: Message; dismiss: () => void })
       clearTimeout(timer);
       document.removeEventListener("keydown", escape, true);
     };
-  }, [close, error, feedback, hovered]);
+  }, [close, error, feedback, hovered, persistent]);
 
   async function copy() {
     if (!copyValue) return;
@@ -127,6 +138,11 @@ function Banner({ message, dismiss }: { message: Message; dismiss: () => void })
         <span className="notice-text" role={error ? "alert" : "status"} title={error ? undefined : message.path}>
           {feedback || message.summary}
         </span>
+        {retry && (
+          <button type="button" className="notice-retry" aria-label="重试读取" title="重试读取" onClick={retry}>
+            <RotateCcw size={16}/>
+          </button>
+        )}
         {copyValue && (
           <button type="button" aria-label={copyLabel} title={copyLabel} onClick={copy}>
             {feedback === "已复制" ? <Check size={16}/> : <Copy size={16}/>}
@@ -138,7 +154,7 @@ function Banner({ message, dismiss }: { message: Message; dismiss: () => void })
   );
 }
 
-export function StudioNotice() {
+export function StudioNotice({ retryRead }: { retryRead?: { signal: AbortSignal; run: () => void } }) {
   const [notice, setNotice] = useState<{ message: Message; id: number }>();
   useLayoutEffect(() => {
     let id = 0;
@@ -161,10 +177,12 @@ export function StudioNotice() {
     setNotice(current => current === notice ? undefined : current);
   }, [notice]);
 
-  return notice && <NoticePortal key={notice.id} message={notice.message} dismiss={dismiss} />;
+  const retry = retryRead && notice?.message.kind === "error" && notice.message.signal === retryRead.signal
+    ? retryRead.run : undefined;
+  return notice && <NoticePortal key={notice.id} message={notice.message} dismiss={dismiss} retry={retry} />;
 }
 
-function NoticePortal(props: { message: Message; dismiss: () => void }) {
+function NoticePortal(props: NoticeProps) {
   // Saving can close a modal in the same React commit. Resolve its owner after
   // that commit and only then mount the popover, exactly once.
   const [owner, setOwner] = useState<Element | null>(null);

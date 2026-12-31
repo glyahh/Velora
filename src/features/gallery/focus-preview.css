@@ -93,6 +93,19 @@
   .studio-agent[data-art] .agent-output { padding-inline: 12px; }
   .studio-agent .agent-output .composer.agent-composer:has(.engine) { padding: 7px; gap: 2px; }
 }
+/* Spend the outer gutters before shrinking a 375px draft. The waiting stage uses the same width. */
+@media (max-width: 415px) {
+  .studio-agent:not([data-focused]) .agent-columns[data-chat=true][data-history=false] {
+    --draft-gutter: clamp(0px, (100vw - 375px) / 2, 10px);
+    --history-gutter: max(0px, 100vw - 395px);
+    margin-right: var(--history-gutter);
+  }
+  .studio-agent:not([data-focused]) .agent-columns[data-chat=true][data-history=false] .agent-history-handle {
+    right: calc(2px - var(--history-gutter));
+  }
+  .studio-agent:not([data-art]) .agent-columns[data-chat=true][data-history=false] .agent-output { padding-inline: var(--draft-gutter); }
+  .studio-agent[data-art]:not([data-focused]) .agent-columns[data-chat=true][data-history=false] .agent-stage { inset-inline: var(--draft-gutter); }
+}
 @container agent-entry (min-width: 620px) {
   .studio-agent .agent-output .composer.agent-composer[data-expanded=false] textarea {
     min-width: calc(60cqi + 24px);
@@ -127,3 +140,42 @@
 .gallery-choice img { width: 56px; height: 36px; object-fit: cover; border-radius: var(--radius-xs); }
 .gallery-choice svg { flex: none; margin-inline: 19px; color: var(--studio-ink-secondary); }
 .gallery-choice span { overflow-wrap: anywhere; }
+
+.studio-agent[data-art] .agent-output .composer.agent-composer:has(.engine) {
+  --composer-tools: #d0cdc8;
+  width: min(736px, 100%);
+}
+.studio-agent:is([data-art], [data-horizon="idle"]) .agent-output .composer.agent-composer:has(.engine) {
+  padding: 14px 6px 6px;
+  gap: 6px 7px;
+}
+.studio-agent:is([data-art], [data-horizon="idle"]) .agent-output .agent-composer:has(.engine) :is(textarea, .brief-ink) {
+  font-size: 15px;
+  line-height: 20px;
+  padding: 0 6px;
+  min-height: 1lh;
+}
+.studio-agent[data-art] .agent-output .agent-composer textarea::placeholder {
+  color: #aca9a5;
+  opacity: 1;
+}
+.studio-agent:is([data-art], [data-horizon="idle"]) .agent-composer .engine-key {
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 18px;
+}
+.studio-agent[data-art] .agent-composer :is(.engine-key, .agent-collect > .agent-icon, .agent-compose-actions > .agent-icon:not(.agent-submit)):not(:hover):not([aria-expanded=true]):not([aria-pressed=true]) {
+  color: var(--composer-tools);
+}
+.studio-agent:is([data-art], [data-horizon="idle"]) .agent-output .agent-composer .agent-icon { width: 32px; height: 32px; }
+.studio-agent:is([data-art], [data-horizon="idle"]) .agent-composer .agent-collect > .agent-icon svg { width: 20px; height: 20px; }
+.studio-agent:is([data-art], [data-horizon="idle"]) .agent-composer .agent-compose-actions { gap: 4px; }
+.studio-agent:is([data-art], [data-horizon="idle"]) .agent-output .agent-composer .agent-compose-actions .agent-submit {
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+.studio-agent[data-art] .agent-output:has(> .agent-composer) { gap: 14px; }
+@container agent-entry (min-width: 521px) {
+  .studio-agent:is([data-art], [data-horizon="idle"]) .agent-composer .engine-key { gap: 7px; padding-inline: 0; }
+  .studio-agent:is([data-art], [data-horizon="idle"]) .agent-composer .engine { gap: 18px; margin-right: 7px; }
+}

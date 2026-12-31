@@ -1,11 +1,12 @@
 import { Copy, Pencil, Play, Square } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { useEffect, useLayoutEffect, useRef } from "react";
 
 export interface ContextMenuState {
   x: number;
   y: number;
   itemId: string;
+  trigger: HTMLElement;
   canPreview: boolean;
   isPreviewing: boolean;
 }
@@ -36,15 +37,10 @@ export function StudioContextMenu({
     const handlePointer = (event: PointerEvent) => {
       if (!ref.current?.contains(event.target as Node)) onClose();
     };
-    const handleKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
     window.addEventListener("pointerdown", handlePointer);
-    window.addEventListener("keydown", handleKey);
     window.addEventListener("blur", onClose);
     return () => {
       window.removeEventListener("pointerdown", handlePointer);
-      window.removeEventListener("keydown", handleKey);
       window.removeEventListener("blur", onClose);
     };
   }, [menu, onClose]);
@@ -68,8 +64,7 @@ export function StudioContextMenu({
   }, [menu]);
 
   return (
-    <AnimatePresence>
-      {menu && (
+    menu && (
         <motion.div
           ref={ref}
           role="menu"
@@ -84,7 +79,6 @@ export function StudioContextMenu({
           }}
           initial={{ opacity: 0, scale: 0.94, y: -4 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.94, y: -4 }}
           transition={{ type: "spring", stiffness: 560, damping: 30 }}
         >
           {children}
@@ -137,7 +131,6 @@ export function StudioContextMenu({
             <span>复制指令</span>
           </button>
         </motion.div>
-      )}
-    </AnimatePresence>
+    )
   );
 }

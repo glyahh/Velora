@@ -12,6 +12,7 @@ use rusqlite::{params, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, sync::Mutex, time::Duration};
 use tauri::{Emitter, Manager, State, WebviewWindow};
+use time::UtcDateTime;
 use tokio::sync::{watch, Notify};
 use uuid::Uuid;
 type Result<T> = std::result::Result<T, String>;
@@ -589,9 +590,9 @@ async fn run(
             ))?
             .and_then(|s| s.parse::<i64>().ok())
         {
-            if until > chrono::Utc::now().timestamp() {
-                let message =
-                    drive::limited((until - chrono::Utc::now().timestamp()).max(1) as u64);
+            let now = UtcDateTime::now().unix_timestamp();
+            if until > now {
+                let message = drive::limited((until - now) as u64);
                 state.view.phase = "attention";
                 state.view.retry_at = Some(until);
                 state.view.error = message.clone();
@@ -617,8 +618,8 @@ async fn run(
     }
     if let Err(message) = &result {
         if let Some(seconds) = drive::delay(message) {
-            let until = chrono::Utc::now()
-                .timestamp()
+            let until = UtcDateTime::now()
+                .unix_timestamp()
                 .saturating_add(seconds as i64);
             state.view.retry_at = Some(until);
             lib.set(
@@ -637,7 +638,7 @@ async fn run(
     } else if state.view.items.iter().any(|i| i.state != "verified") {
         state.view.phase = "attention";
     } else if state.view.phase == "running" {
-        let last = Some(chrono::Utc::now().to_rfc3339());
+        let last = Some(crate::catalog::utc_now());
         state.control.last_sync = last.clone();
         lib.set(
             "syncControlV2",
@@ -716,7 +717,7 @@ pub(crate) fn start(window: WebviewWindow) {
                 Ok(mut st) if st.view.phase == "offline" || st.view.error == drive::SERVICE => {
                     let d = backoff;
                     backoff = (backoff * 2).min(900);
-                    st.view.retry_at = Some(chrono::Utc::now().timestamp() + d as i64);
+                    st.view.retry_at = Some(UtcDateTime::now().unix_timestamp() + d as i64);
                     st.emit(Some(&window));
                     d
                 }

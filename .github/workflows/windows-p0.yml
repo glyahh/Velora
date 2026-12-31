@@ -46,15 +46,26 @@ jobs:
           git rev-parse 'HEAD^{tree}'
       - name: Check formatting
         run: cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+      - name: Check the Windows packaging gate
+        run: node --test .github/velora-windows.test.mjs
+      - name: Check delivery stops before install
+        shell: pwsh
+        run: ./.github/velora-delivery.test.ps1
       - name: Build the frontend
-        run: pnpm build
+        shell: pwsh
+        run: |
+          $run = Join-Path $env:RUNNER_TEMP ('velora-' + [guid]::NewGuid().ToString('N'))
+          $null = New-Item -ItemType Directory -Path $run
+          pnpm build --outDir (Join-Path $run 'frontend')
+          if ($LASTEXITCODE) { throw 'Frontend build failed' }
+          "VELORA_RUN=$run" >> $env:GITHUB_ENV
       - name: Check public artwork and notices
         shell: pwsh
         run: |
-          $localImages = git ls-files -- 'src/components/studio/portal/*.jpg' 'src/components/studio/portal/*.webp'
+          $localImages = git ls-files -- 'src/components/studio/portal/*.jpg' 'src/components/studio/portal/*.webp' 'src/features/gallery/agent-board.jpg'
           if ($LASTEXITCODE -or $localImages) { throw 'Exclude local portal images from public commits. Use the procedural fallback.' }
           if (!(Test-Path src-tauri/THIRD_PARTY_NOTICES.md)) { throw 'Include the bundled renderer license notices.' }
-          if (Get-ChildItem dist/assets -File | Where-Object Name -Match '^(sky|ocean|landers-peak)-.*\.(jpg|webp)$') {
+          if (Get-ChildItem -LiteralPath "$env:VELORA_RUN/frontend/assets" -File | Where-Object Name -Match '^(sky|ocean|landers-peak|agent-board)-.*\.(jpg|webp)$') {
             throw 'The public build contains local artwork. Build from a clean checkout.'
           }
       - name: Check gallery interactions in Edge
@@ -63,27 +74,37 @@ jobs:
           $env:VELORA_SMOKE_TOOLS = Join-Path $env:RUNNER_TEMP 'velora-checks'
           npm install --prefix $env:VELORA_SMOKE_TOOLS --ignore-scripts --no-audit --no-fund @playwright/test@1.57.0
           if ($LASTEXITCODE) { throw 'Could not install the browser checks' }
-          node .github/velora-smoke.mjs
+          node .github/velora-smoke.mjs "$env:VELORA_RUN/frontend" "$env:VELORA_RUN/edge-receipt.json"
       - name: Check the desktop application
         run: cargo clippy --manifest-path src-tauri/Cargo.toml --locked --target x86_64-pc-windows-msvc --release --bins -- -D warnings
       - name: Package the Windows installer
-        run: pnpm.cmd exec tauri build --target x86_64-pc-windows-msvc --bundles nsis -- --locked
+        shell: pwsh
+        run: |
+          $env:CARGO_BUILD_BUILD_DIR = Join-Path $PWD 'src-tauri/target'
+          node .github/velora-windows.mjs package "$env:VELORA_RUN/edge-receipt.json" "$env:VELORA_RUN/windows"
       - name: Verify the release version and generate SHA-256
         shell: pwsh
         run: |
           $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
-          $app = 'src-tauri/target/x86_64-pc-windows-msvc/release'
-          $binary = Get-Item "$app/personal-design-studio.exe"
+          $receipt = "$env:VELORA_RUN/windows/package-receipt.json"
+          $package = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
+          $binary = Get-Item -LiteralPath $package.executable.path
           if ($binary.VersionInfo.ProductVersion -ne $version) { throw 'Unexpected application version' }
-          $setup = Get-Item "$app/bundle/nsis/Personal Design Studio_${version}_x64-setup.exe"
+          if ((Get-FileHash -LiteralPath $binary.FullName).Hash -ne $package.executable.sha256) { throw 'Packaged executable changed' }
+          $setup = Get-Item -LiteralPath $package.installer.path
+          if ($setup.Name -ne "Personal Design Studio_${version}_x64-setup.exe") { throw 'Unexpected installer filename' }
+          if ((Get-FileHash -LiteralPath $setup.FullName).Hash -ne $package.installer.sha256) { throw 'Verified installer changed' }
           $setup = Rename-Item -LiteralPath $setup.FullName -NewName "Velora-$version-Windows-x64-setup.exe" -PassThru
           $digest = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
           "$digest  $($setup.Name)" | Set-Content -LiteralPath "$($setup.FullName).sha256" -Encoding ascii
+          $package.installer.path = $setup.FullName
+          $package | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $receipt
       - uses: actions/upload-artifact@v6
         with:
           name: windows-x64-installer
           path: |
-            src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
-            src-tauri/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe.sha256
+            ${{ env.VELORA_RUN }}/windows/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe
+            ${{ env.VELORA_RUN }}/windows/target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe.sha256
+            ${{ env.VELORA_RUN }}/windows/package-receipt.json
           if-no-files-found: error
           retention-days: 7

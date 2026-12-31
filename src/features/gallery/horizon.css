@@ -34,10 +34,8 @@
   width: min(700px, calc(100vw - 46px));
   background: #1a1819;
   box-shadow: 0 9px 32px #34202129;
-  padding: 9px 10px;
   border-radius: 29px;
 }
-.studio-agent[data-horizon="idle"] .agent-submit { width: 36px; height: 36px; }
 .studio-agent[data-horizon="idle"] :is(.engine-board, .collect-menu) {
   max-height: min(480px, calc(var(--entry-y) - 174px));
 }
@@ -72,10 +70,16 @@
 :root[data-agent-transition="close"]::view-transition-old(root) { z-index: 1; }
 
 @media (prefers-reduced-motion: no-preference) {
-  .studio-agent[data-arriving] .studio-titlebar :is(h1, button) {
-    animation: jump-ink 530ms 1020ms both;
+  .studio-agent > .studio-titlebar {
+    transition: opacity 230ms ease-out;
   }
-  .studio-agent[data-arriving] .studio-titlebar-left { animation: jump-reveal 230ms 550ms backwards; }
+  /* Hide before the outgoing snapshot and through the full horizon intro. */
+  :root[data-agent-transition="open"] .studio-titlebar,
+  .studio-agent[data-arriving] > .studio-titlebar {
+    visibility: hidden;
+    opacity: 0;
+    transition: none;
+  }
   .studio-agent[data-arriving] :is(.agent-composer, .draft-deck, .agent-history-handle, .agent-launch) {
     animation: jump-reveal 380ms 1060ms backwards;
   }
@@ -88,11 +92,13 @@
 }
 @keyframes jump-warm { to { transform: scale(1.22) rotate(-4deg); } }
 @keyframes jump-reveal { from { opacity: 0; } to { opacity: 1; } }
-@keyframes jump-ink { from { color: var(--studio-bg); } to { color: var(--studio-ink); } }
 
 .studio-agent[data-horizon="idle"] :is(.engine-tools,.engine-setup,.engine-models) {
   width: min(265px, 100vw - 48px);
   max-height: none;
+}
+.studio-agent[data-horizon="idle"] .engine-models:has(.engine-effort) {
+  width: min(326px, 100vw - 48px);
 }
 .studio-agent[data-horizon="idle"] .engine-choices {
   --row-height: 37px;
@@ -108,6 +114,13 @@
 }
 .studio-agent[data-horizon="idle"] .engine-choices hr { display: none; }
 .studio-agent[data-horizon="idle"] .engine-scan + .engine-choices { --available: var(--entry-y) - 205px; }
+.studio-agent[data-horizon="idle"] .engine-models:has(.engine-effort) .engine-choices {
+  --available: var(--entry-y) - 235px;
+  max-height: round(down, clamp(var(--row-height), calc(var(--available)), 370px), var(--row-height));
+}
+.studio-agent[data-horizon="idle"] .engine-models:has(.engine-effort) .engine-model-filter + .engine-choices {
+  --available: var(--entry-y) - 273px;
+}
 @media (max-width: 570px) {
   .studio-agent[data-horizon="idle"] .engine-choices { --row-height: 34px; }
 }

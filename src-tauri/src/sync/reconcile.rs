@@ -296,8 +296,9 @@ impl Scan {
             let pos = positions.remove(&id).unwrap_or_default();
             let heads: Vec<_> = heads.remove(&id).unwrap_or_default().into_iter().collect();
             if let Some(r) = local.as_ref().filter(|r| r.entry.trashed) {
+                // A copy without a local receipt still needs the normal conflict decision.
                 let trash_requested_for_target = pos.action.as_deref() == Some("trash")
-                    && (pos.head.is_some() || pos.attempt.is_some());
+                    && (pos.head.is_some() || pos.attempt.is_some() || !heads.is_empty());
                 let remote_restored = pos.action.is_none()
                     && pos
                         .head
@@ -552,6 +553,7 @@ pub(super) async fn run(
     epoch: u64,
 ) -> Result<()> {
     binding.check().await?;
+    let _writes = lib.pack_write()?;
     let scan = Scan::load(lib, binding, true).await?;
     let batch = Batch {
         lib,

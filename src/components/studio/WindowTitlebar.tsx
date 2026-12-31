@@ -10,6 +10,7 @@ import {
   House,
   PanelLeft,
   RefreshCw,
+  Settings2,
   WandSparkles,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
@@ -20,12 +21,12 @@ interface WindowTitlebarProps {
   sidebarCollapsed: boolean;
   pinned: boolean;
   agent: boolean;
-  agentTools?: ReactNode;
   onAgentHome?: () => void;
-  previewControl?: React.ReactNode;
+  previewControl?: ReactNode;
   workName?: string;
   onAgent: () => void;
   onSync: () => void;
+  onSettings?: () => void;
   pending: boolean;
   syncOpen: boolean;
   syncPhase: SyncView["phase"];
@@ -39,12 +40,12 @@ export function WindowTitlebar({
   sidebarCollapsed,
   pinned,
   agent,
-  agentTools,
   onAgentHome,
   previewControl,
   workName,
   onAgent,
   onSync,
+  onSettings,
   pending,
   syncOpen,
   syncPhase,
@@ -128,7 +129,7 @@ export function WindowTitlebar({
             <button type="button" className="titlebar-tool-btn" aria-label={onAgentHome ? "返回 Agent 首页" : "画廊"} title={onAgentHome ? "返回 Agent 首页" : "返回画廊"} onClick={onAgentHome ?? onAgent}>
               <ArrowLeft size={16} />
             </button>
-            <h1 aria-label="Agent">{agentTools}</h1>
+            <h1>Agent</h1>
           </>
         )}
         <button
@@ -183,6 +184,10 @@ export function WindowTitlebar({
         </button>
         </>}
 
+        {agent && onSettings && <button type="button" className="titlebar-tool-btn" aria-haspopup="dialog"
+          aria-label="设置" title="设置" onClick={onSettings}>
+          <Settings2 size={16} aria-hidden="true" />
+        </button>}
         <div className="win-controls" role="group" aria-label="窗口控制">
           <button
             type="button"

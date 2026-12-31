@@ -3,14 +3,14 @@ import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { captureFrame } from "./reference";
 import "./agent-annotations.css";
 
-export type Annotation = { x: number; y: number; text: string };
-type Point = Pick<Annotation, "x" | "y">;
+export type Annotation = { x: number; y: number; text: string; target?: string };
+type Point = Pick<Annotation, "x" | "y" | "target">;
 type Editor = Point & { index: number };
 
 export function annotationPrompt(notes: Annotation[]) {
   if (!notes.length) return "";
-  const lines = notes.map(({ x, y, text }, i) =>
-    `${i + 1}. 横向 ${(x * 100).toFixed(1)}%，纵向 ${(y * 100).toFixed(1)}% — ${text}`
+  const lines = notes.map(({ x, y, text, target }, i) =>
+    `${i + 1}. 横向 ${(x * 100).toFixed(1)}%，纵向 ${(y * 100).toFixed(1)}%${target ? `（元素 ${target}）` : ""} — ${text}`
   );
   return "\n用户在当前草稿中的标注位置（从预览左上角算）：\n" + lines.join("\n");
 }
@@ -102,14 +102,14 @@ export function useAnnotations({ notes, replace, showArtwork, ready, disabled }:
   }
   function edit(index: number) {
     showArtwork();
-    const { x, y } = notes[index];
-    setEditor({ index, x, y });
+    const { x, y, target } = notes[index];
+    setEditor({ index, x, y, target });
   }
   function save(text: string) {
     if (!editor || disabled) return;
     const next = notes.slice();
-    const { x, y, index } = editor;
-    next[index] = { x, y, text };
+    const { x, y, index, target } = editor;
+    next[index] = { x, y, text, target };
     replace(next);
     closeEditor();
   }
@@ -181,5 +181,9 @@ export function useAnnotations({ notes, replace, showArtwork, ready, disabled }:
         setPicking(true);
       }}><Crosshair size={17}/></button>
   );
-  return { overlay, chips, button, reset, escape, open: picking || Boolean(editor), editing: Boolean(editor) };
+  function select(point: Point) {
+    setPicking(false);
+    setEditor({ ...point, index: notes.length });
+  }
+  return { overlay, chips, button, reset, escape, select, open: picking || Boolean(editor), editing: Boolean(editor) };
 }

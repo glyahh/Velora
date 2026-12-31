@@ -7,11 +7,15 @@ type PositionStyle = CSSProperties & { "--history-x": string; "--history-y": str
 export function AgentHistory({
   versions,
   index,
+  displayedIndex,
+  fading,
   disabled,
   select,
 }: {
   versions: readonly HistoryEntry[];
   index: number;
+  displayedIndex: number;
+  fading: boolean;
   disabled: boolean;
   select: (index: number) => void;
 }) {
@@ -22,7 +26,7 @@ export function AgentHistory({
   const ignoreClick = useRef(0);
   const gesture = useRef<{ pointer: number; y: number; index: number; moved: boolean } | undefined>(undefined);
   const [drag, setDrag] = useState<number | null>(null);
-  const initialIndex = useRef(index);
+  const initialIndex = useRef(displayedIndex);
   useEffect(() => {
     items.current[initialIndex.current]?.focus({ preventScroll: true });
   }, []);
@@ -36,11 +40,11 @@ export function AgentHistory({
   }
 
   useLayoutEffect(() => {
-    if (pendingFocus.current === index) {
+    if (pendingFocus.current === displayedIndex) {
       pendingFocus.current = undefined;
-      items.current[index]?.focus({ preventScroll: true });
+      items.current[displayedIndex]?.focus({ preventScroll: true });
     }
-  }, [index]);
+  }, [displayedIndex]);
 
   useEffect(() => {
     const element = dial.current;
@@ -75,6 +79,7 @@ export function AgentHistory({
         className="agent-history-dial"
         ref={dial}
         data-dragging={drag !== null}
+        data-fading={fading || undefined}
         onPointerDown={(event) => {
           if (disabled || event.button !== 0) return;
           gesture.current = { pointer: event.pointerId, y: event.clientY, index, moved: false };
@@ -111,12 +116,12 @@ export function AgentHistory({
         <i className="agent-history-pin" aria-hidden="true" />
         <nav aria-label="草稿版本">
           {versions.map((version, i) => {
-            const offset = i - (drag ?? index);
+            const offset = i - (drag ?? (fading ? index : displayedIndex));
             const angle = Math.max(-3.2, Math.min(3.2, offset)) * 0.293;
             const style: PositionStyle = {
               "--history-x": 283 * (1 - Math.cos(angle)) + "px",
               "--history-y": 283 * Math.sin(angle) + "px",
-              opacity: i === index ? 1 : 0.83,
+              opacity: i === displayedIndex ? 1 : 0.83,
             };
             return (
               <button
@@ -126,9 +131,9 @@ export function AgentHistory({
                 className="agent-history-entry"
                 title={[version.brief, version.summary].filter(Boolean).join("\n")}
                 style={style}
-                hidden={i !== index && Math.abs(offset) > 3.1}
-                aria-pressed={i === index}
-                tabIndex={i === index ? 0 : -1}
+                hidden={i !== displayedIndex && Math.abs(offset) > 3.1}
+                aria-pressed={i === displayedIndex}
+                tabIndex={i === displayedIndex ? 0 : -1}
                 disabled={disabled}
                 onClick={(event) => {
                   if (event.detail === 0 || performance.now() >= ignoreClick.current) choose(i);

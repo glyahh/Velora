@@ -28,6 +28,11 @@
   transform-origin: 50% 38.5%;
   pointer-events: none;
 }
+.portal-live {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
 .portal-sky {
   position: absolute;
   top: 48%;
@@ -95,14 +100,21 @@
   place-items: center;
   width: 42px;
   height: 100%;
-  color: white;
+  color: #c2ccda;
+  transition: color 180ms ease;
   background: none;
 }
 .portal-search svg {
   filter: drop-shadow(0 1px 3px #000b);
 }
-.portal-search button:hover svg {
-  transform: translateX(2px);
+.portal-search button svg {
+  transition: filter 180ms ease;
+}
+.portal-search button:is(:hover, :focus-visible) {
+  color: #fff;
+}
+.portal-search button:is(:hover, :focus-visible) svg {
+  filter: drop-shadow(0 1px 3px #000b) drop-shadow(0 0 4px #d2e7ff99);
 }
 .portal-search .portal-liquid {
   position: absolute;
@@ -158,6 +170,10 @@
   object-fit: cover;
 }
 @media (prefers-reduced-motion: reduce) {
+  .portal-search button,
+  .portal-search button svg {
+    transition: none;
+  }
   .portal-liquid,
   .portal-film canvas {
     display: none !important;

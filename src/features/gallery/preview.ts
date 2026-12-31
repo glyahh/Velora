@@ -30,7 +30,13 @@ type OpenResult = { kind: "ready"; ticket: PreviewTicket } | { kind: "failed"; m
 
 export type PreviewState = ({ kind: "loading" } | OpenResult) & {
   intent: PreviewIntent;
+  previous?: PreviewTicket;
+  presented?: boolean;
 };
+
+export function isPreviewSwitching(preview: PreviewState | null) {
+  return !!preview && preview.kind !== "failed" && !preview.presented;
+}
 
 const messages = new Map<unknown, string>([
   ["missingConfig", "未配置 GitHub 资产仓库"],
@@ -49,12 +55,13 @@ export function assetErrorMessage(error: unknown) {
   return messages.get(error) ?? "无法加载素材";
 }
 
-async function loadPreview({ asset, slot, variantId }: PreviewIntent): Promise<OpenResult> {
+async function loadPreview({ asset, slot, variantId }: PreviewIntent, retain?: string): Promise<OpenResult> {
   try {
     const ticket = await invoke<PreviewTicket>("open_preview", {
       ...asset,
       variantId,
       warmedOnly: slot === "hover",
+      retain,
     });
     return { kind: "ready", ticket };
   } catch (error: unknown) {
@@ -78,7 +85,18 @@ const HOVER_PREPARE_MS = 200;
 const HOVER_PLAY_MS = 1100;
 export const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
+type PreviewRequest = {
+  intent: PreviewIntent;
+  reserved: boolean;
+  result?: OpenResult;
+};
+
+function samePreview(a: PreviewIntent, b: PreviewIntent) {
+  return matchesAsset(a.asset, b.asset) && a.variantId === b.variantId;
+}
+
 type HoverPreview = {
+  card: HTMLElement;
   intent: PreviewIntent;
   prepareTimer: number;
   playTimer: number;
@@ -93,94 +111,74 @@ export function usePreviewPlayback({ filteredItems, selected, cardsVisible, work
   const hovered = useRef<HoverPreview | null>(null);
   const cardMediaRef = useRef<HTMLDivElement>(null);
   const [preview, setPreview] = useState<PreviewState | null>(null);
-  const wanted = useRef<PreviewIntent | null>(null);
-  const active = useRef<Extract<PreviewState, { kind: "ready" }> | null>(null);
-  const running = useRef(false);
-  const reserved = useRef<PreviewIntent | null>(null);
+  const wanted = useRef<PreviewRequest | null>(null);
+  const shown = useRef<{ intent: PreviewIntent; ticket: PreviewTicket } | null>(null);
 
-  const reconcile = useCallback(async () => {
-    if (running.current) return;
-    running.current = true;
-    try {
-      for (;;) {
-        const intent = wanted.current;
-        const current = active.current;
-        if (current && (!intent || !matchesAsset(intent.asset, current.intent.asset))) {
-          active.current = null;
-          await releasePreview(current.ticket);
-          continue;
-        }
-        if (!intent) return;
-        const result =
-          current && current.intent.variantId === intent.variantId
-            ? { kind: "ready" as const, ticket: current.ticket }
-            : await loadPreview(intent);
-        if (result.kind === "ready") active.current = { ...result, intent };
-        if (wanted.current !== intent) continue;
-        if (result.kind === "failed" && current) {
-          active.current = null;
-          await releasePreview(current.ticket);
-          if (wanted.current !== intent) continue;
-        }
-        if (reserved.current !== intent) {
-          if (result.kind === "failed") reportFailure("预览失败", result.message);
-          setPreview({ ...result, intent });
-        }
-        return;
-      }
-    } finally {
-      running.current = false;
+  const discard = useCallback((keepShown: boolean) => {
+    const pending = wanted.current?.result;
+    wanted.current = null;
+    if (pending?.kind === "ready" && pending.ticket !== shown.current?.ticket) void releasePreview(pending.ticket);
+    if (!keepShown && shown.current) {
+      void releasePreview(shown.current.ticket);
+      shown.current = null;
     }
   }, []);
 
-  const reserve = useCallback(
-    (intent: PreviewIntent) => {
-      if (intent.slot !== "hover" || wanted.current || running.current) return;
-      reserved.current = intent;
-      wanted.current = intent;
-      void reconcile();
-    },
-    [reconcile],
-  );
+  const present = useCallback((ticket: PreviewTicket) => {
+    const request = wanted.current;
+    if (request?.result?.kind !== "ready" || request.result.ticket !== ticket ||
+        request.intent.slot !== "workbench" || shown.current?.ticket === ticket) return;
+    if (shown.current) void releasePreview(shown.current.ticket);
+    shown.current = { intent: request.intent, ticket };
+    setPreview({ ...request.result, intent: request.intent, presented: true });
+  }, []);
 
-  const play = useCallback(
-    (intent: PreviewIntent) => {
-      if (intent.slot === "hover" && wanted.current && wanted.current.slot !== "hover") return;
-      reserved.current = null;
-      wanted.current = intent;
-      const current = active.current;
-      setPreview(
-        !running.current &&
-          current &&
-          matchesAsset(intent.asset, current.intent.asset) &&
-          current.intent.variantId === intent.variantId
-          ? { kind: "ready", ticket: current.ticket, intent }
-          : { kind: "loading", intent },
-      );
-      void reconcile();
-    },
-    [reconcile],
-  );
+  const requestPreview = useCallback((intent: PreviewIntent, reserved: boolean) => {
+    const last = wanted.current;
+    if (intent.slot === "hover" && last && (reserved || last.intent !== intent)) return;
+    if (last && last.intent.slot === intent.slot && !last.reserved && last.result?.kind !== "failed" && samePreview(last.intent, intent)) return;
+    const keep = intent.slot === "workbench";
+    const previous = keep ? shown.current : null;
+    if (!reserved && last && samePreview(last.intent, intent) &&
+        last.result?.kind !== "failed" && (last.intent === intent ||
+        (last.intent.slot === "hover" && intent.slot === "card" && last.result))) {
+      last.reserved = false;
+      last.intent = intent;
+      setPreview({ ...(last.result ?? { kind: "loading" as const }), intent });
+      return;
+    }
+    discard(keep);
+    const request: PreviewRequest = { intent, reserved };
+    wanted.current = request;
+    if (previous && samePreview(previous.intent, intent)) {
+      request.result = { kind: "ready", ticket: previous.ticket };
+      setPreview({ ...request.result, intent, presented: true });
+      return;
+    }
+    if (!reserved) setPreview({ kind: "loading", intent, previous: previous?.ticket });
+    void loadPreview(intent, previous?.ticket.session).then(result => {
+      const leftCard = request.intent.slot === "hover" && !hovered.current?.card.matches(":hover");
+      if (wanted.current !== request || leftCard) {
+        if (result.kind === "ready") void releasePreview(result.ticket);
+        return;
+      }
+      request.result = result;
+      if (request.reserved) return;
+      if (result.kind === "failed" && request.intent.slot !== "hover") reportFailure("预览失败", result.message);
+      setPreview({ ...result, intent: request.intent, previous: previous?.ticket });
+    });
+  }, [discard]);
 
-  const stopIfCurrent = useCallback(
-    (intent: PreviewIntent | null) => {
-      if (intent && wanted.current !== intent) return;
-      reserved.current = null;
-      wanted.current = null;
-      setPreview(null);
-      void reconcile();
-    },
-    [reconcile],
-  );
+  const play = useCallback((intent: PreviewIntent) => requestPreview(intent, false), [requestPreview]);
+
+  const stopIfCurrent = useCallback((intent: PreviewIntent | null) => {
+    if (intent && wanted.current?.intent !== intent) return;
+    discard(false);
+    setPreview(null);
+  }, [discard]);
   const stop = useCallback(() => stopIfCurrent(null), [stopIfCurrent]);
 
-  useEffect(
-    () => () => {
-      wanted.current = null;
-      void reconcile();
-    },
-    [reconcile],
-  );
+  useEffect(() => () => discard(false), [discard]);
 
   const cancelHover = useCallback(() => {
     const current = hovered.current;
@@ -191,14 +189,16 @@ export function usePreviewPlayback({ filteredItems, selected, cardsVisible, work
     stopIfCurrent(current.intent);
   }, [stopIfCurrent]);
 
-  function startHover(asset: AssetRef, variantId: string | null = null) {
+  function startHover(card: HTMLElement, asset: AssetRef, variantId: string | null = null) {
     cancelHover();
     const intent: PreviewIntent = { asset, slot: "hover", variantId };
+    const stillOver = () => hovered.current?.intent === intent && card.isConnected && card.matches(":hover");
     hovered.current = {
-      intent,
-      prepareTimer: window.setTimeout(() => reserve(intent), HOVER_PREPARE_MS),
+      card, intent,
+      prepareTimer: window.setTimeout(() => { if (stillOver()) requestPreview(intent, true); }, HOVER_PREPARE_MS),
       playTimer: window.setTimeout(() => {
-        if (hovered.current?.intent === intent) play(intent);
+        if (stillOver()) play(intent);
+        else stopIfCurrent(intent);
       }, HOVER_PLAY_MS),
     };
   }
@@ -254,7 +254,7 @@ export function usePreviewPlayback({ filteredItems, selected, cardsVisible, work
     return () => observer.disconnect();
   }, [cancelHover, cardPreview, stopIfCurrent]);
 
-  return { cardPreview, workbenchPreview, manualPreview, play, stop, startHover, cancelHover, leaveCard, cardMediaRef };
+  return { cardPreview, workbenchPreview, manualPreview, play, present, stop, startHover, cancelHover, leaveCard, cardMediaRef };
 }
 
 export function preparePreview(asset: AssetRef) {
@@ -273,22 +273,30 @@ export function readVariantSnippet(asset: AssetRef, variantId: string) {
 
 export function loadCover(id: string, versionKey: string): Promise<string | null> {
   if (!isTauri()) return Promise.resolve(null);
-  const cached = coverCache.get(versionKey);
-  if (cached) return Promise.resolve(cached);
-  const pending = coverInFlight.get(versionKey);
+  return readThumbnail({ id, versionKey });
+}
+
+export function readThumbnail(args: { id: string; revision: string; original: false } | { id: string; versionKey: string }) {
+  const key = JSON.stringify(args);
+  const cached = coverCache.get(key);
+  if (cached) {
+    coverCache.delete(key);
+    coverCache.set(key, cached);
+    return Promise.resolve(cached);
+  }
+  const pending = coverInFlight.get(key);
   if (pending) return pending;
 
-  const request = invoke<string>("load_cover", { id, versionKey })
-    .then((dataUrl) => {
-      if (coverCache.size >= 64) coverCache.delete(coverCache.keys().next().value!);
-      coverCache.set(versionKey, dataUrl);
-      return dataUrl;
-    })
-    .catch(() => null)
-    .finally(() => {
-      coverInFlight.delete(versionKey);
-    });
+  const read = "revision" in args
+    ? invoke<string | null>("read_image", args)
+    : invoke<string>("load_cover", args).catch(() => null);
+  const request = read.then(dataUrl => {
+    if (!dataUrl) return null;
+    if (coverCache.size >= 64) coverCache.delete(coverCache.keys().next().value!);
+    coverCache.set(key, dataUrl);
+    return dataUrl;
+  }).finally(() => coverInFlight.delete(key));
 
-  coverInFlight.set(versionKey, request);
+  coverInFlight.set(key, request);
   return request;
 }

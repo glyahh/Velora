@@ -13,7 +13,7 @@ use windows_core::{Interface, HSTRING, PWSTR};
 
 use crate::asset_preview::PreviewServer;
 
-const NO_DIRECT_NETWORK: &str = r#"
+pub(super) const NO_DIRECT_NETWORK: &str = r#"
 for (const name of ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCIceGatherer',
   'RTCIceTransport', 'RTCDtlsTransport', 'RTCQuicTransport', 'WebTransport']) {
   Object.defineProperty(globalThis, name, { value: undefined, configurable: false, writable: false });

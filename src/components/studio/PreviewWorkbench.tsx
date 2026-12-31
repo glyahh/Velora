@@ -15,21 +15,29 @@ import {
   X,
 } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import { AssetCover } from "@/components/studio/AssetCover";
 import { GlyphBackground } from "@/components/ui/backgrounds-glyph";
 import type { CatalogItem } from "@/features/gallery/catalog";
 import {
   assetErrorMessage,
+  isPreviewSwitching,
   matchesAsset,
   readVariantSnippet,
   type AssetVariant,
   type PreviewState,
+  type PreviewTicket,
 } from "@/features/gallery/preview";
 import { cn } from "@/lib/utils";
 
 type ViewportMode = "desktop" | "tablet" | "mobile";
-type DetailTab = "prompt" | "files" | "source";
+const detailTabs = [
+  { id: "prompt", label: "指令" },
+  { id: "files", label: "文件" },
+  { id: "source", label: "来源" },
+] as const;
+type DetailTab = (typeof detailTabs)[number]["id"];
 
 interface PreviewWorkbenchProps {
   item: CatalogItem | null;
@@ -38,6 +46,7 @@ interface PreviewWorkbenchProps {
   itemIndex: number;
   canPreview: boolean;
   preview: PreviewState | null;
+  onPresented: (ticket: PreviewTicket) => void;
   variants: readonly AssetVariant[];
   selectedVariant?: AssetVariant;
   detailsError?: string;
@@ -130,10 +139,28 @@ export function PreviewFrame({
   title,
   className,
   interactive = true,
-}: { url: string; title: string; className?: string; interactive?: boolean }) {
+  onFade,
+  onPresented,
+}: { url: string; title: string; className?: string; interactive?: boolean; onFade?: (fade: Animation) => void; onPresented?: () => void }) {
+  const [loaded, setLoaded] = useState(false);
+  async function reveal(frame: HTMLIFrameElement) {
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+    if (!frame.isConnected) return;
+    frame.dataset.loaded = "";
+    if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const fade = frame.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: "ease-out" });
+      onFade?.(fade);
+      await fade.finished.catch(() => {});
+    }
+    if (!frame.isConnected) return;
+    setLoaded(true);
+    onPresented?.();
+  }
   return (
     <iframe
       className={className}
+      onLoad={event => void reveal(event.currentTarget)}
+      inert={!interactive || !loaded}
       title={title}
       src={url}
       sandbox="allow-scripts"
@@ -144,7 +171,7 @@ export function PreviewFrame({
   );
 }
 
-export function CoverZoom({ children }: { children: ReactNode }) {
+export function CoverZoom({ children, disabled = false, zoomArt = children }: { children: ReactNode; disabled?: boolean; zoomArt?: ReactNode }) {
   const button = useRef<HTMLButtonElement>(null);
   const view = useRef<HTMLDialogElement>(null);
   function zoom(open: boolean) {
@@ -167,13 +194,13 @@ export function CoverZoom({ children }: { children: ReactNode }) {
     if (!open) transition.onfinish = () => dialog.close();
   }
   return <>
-    <button type="button" className="stage-idle" aria-label="全屏看图" ref={button} onClick={() => zoom(true)}>
+    <button type="button" className="stage-idle" inert={disabled} aria-label="全屏看图" ref={button} onClick={() => zoom(true)}>
       {children}
     </button>
     <dialog className="cover-zoom" ref={view} aria-label="全屏看图"
       onCancel={event => { event.preventDefault(); event.stopPropagation(); zoom(false); }}
       onClick={event => { event.stopPropagation(); zoom(false); }}>
-      <div className="cover-zoom-art">{children}</div>
+      <div className="cover-zoom-art">{zoomArt}</div>
     </dialog>
   </>;
 }
@@ -185,6 +212,7 @@ export function PreviewWorkbench({
   itemIndex,
   canPreview,
   preview,
+  onPresented,
   variants,
   selectedVariant,
   detailsError,
@@ -197,10 +225,45 @@ export function PreviewWorkbench({
   onFavorite,
   tools,
 }: PreviewWorkbenchProps) {
+  const [settled, setSettled] = useState(item);
+  const [incoming, setIncoming] = useState<Animation>();
+  const [dominant, setDominant] = useState(false);
+  const title = useRef<HTMLHeadingElement>(null);
+  const subtitle = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (preview?.presented) setSettled(item);
+  }, [item, preview?.presented]);
+
+  useLayoutEffect(() => {
+    setDominant(false);
+    const node = (incoming?.effect as KeyframeEffect | null)?.target;
+    if (!incoming || !node?.isConnected || settled?.id === item?.id) return;
+    const labels = [title.current, subtitle.current];
+    let raf = 0;
+    let next = false;
+    function follow() {
+      const p = incoming?.effect?.getComputedTiming().progress ?? 1;
+      if (!node?.isConnected || p >= 1) return;
+      for (const el of labels) if (el) el.style.opacity = String(Math.abs(1 - 2 * p));
+      if (!next && p >= .5) {
+        next = true;
+        flushSync(() => setDominant(true));
+      }
+      raf = requestAnimationFrame(follow);
+    }
+    raf = requestAnimationFrame(follow);
+    return () => {
+      cancelAnimationFrame(raf);
+      for (const el of labels) el?.style.removeProperty("opacity");
+    };
+  }, [incoming, item?.id, settled?.id, preview?.kind]);
+
   const [viewport, setViewport] = useState<ViewportMode>("desktop");
   const [replayKey, setReplayKey] = useState(0);
   const [fullscreen, setFullscreen] = useState(false);
   const [tab, setTab] = useState<DetailTab>("prompt");
+  const tabsId = useId();
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const promptCopied = copiedKey === "main-prompt";
   const copyRequest = useRef(0);
@@ -215,7 +278,7 @@ export function PreviewWorkbench({
   const titleInputRef = useRef<HTMLInputElement>(null);
 
   const previewMatchesItem = Boolean(item && preview && matchesAsset(item, preview.intent.asset));
-  const showingFullscreen = fullscreen && previewMatchesItem && preview?.kind === "ready";
+  const showingFullscreen = fullscreen && previewMatchesItem && (preview?.kind === "ready" || !!preview?.previous);
   const itemId = item?.id;
   const versionKey = canPreview ? item?.versionKey : null;
   const variantId = selectedVariant?.id;
@@ -255,7 +318,6 @@ export function PreviewWorkbench({
   useEffect(() => {
     setFullscreen(false);
     setViewport("desktop");
-    setReplayKey(0);
     setEditingTitle(null);
   }, [item?.id]);
 
@@ -336,7 +398,8 @@ export function PreviewWorkbench({
     { id: "mobile", label: "移动", Icon: Smartphone },
   ];
 
-  const stageControls = previewMatchesItem && preview?.kind === "ready" && (
+  const switching = previewMatchesItem && isPreviewSwitching(preview);
+  const stageControls = previewMatchesItem && preview?.presented && (
     <div className="stage-toolbar">
       <div className="stage-viewport-group" role="group" aria-label="视口">
         {viewportOptions.map(({ id, label, Icon }) => {
@@ -412,52 +475,36 @@ export function PreviewWorkbench({
     </div>
   );
 
-  const cover = <AssetCover item={item} displayName={displayName} index={itemIndex} large canLoad={canPreview} />;
+  const pendingTitle = settled && settled.id !== item.id;
+  const caption = pendingTitle && !dominant ? settled : item;
+  const captionName = caption.id === item.id ? displayName : caption.name;
+  const coverProps = { item, displayName, index: itemIndex, large: true, canLoad: canPreview };
   const renderFrame = () => {
-    if (!previewMatchesItem || !preview) {
-      return (
-        <CoverZoom>{cover}</CoverZoom>
-      );
-    }
-
-    if (preview.kind === "loading") {
-      return (
-        <div className="stage-message">
-          <span>正在加载…</span>
-        </div>
-      );
-    }
-
-    if (preview.kind === "failed") {
-      return (
-        <div className="stage-message is-error">
-          <button
-            type="button"
-            className="studio-btn-ghost"
-            onClick={() => onOpenPreview(item)}
-          >
-            重试
-          </button>
-        </div>
-      );
-    }
-
+    const target = previewMatchesItem ? preview : null;
+    const incoming = target?.kind === "ready" ? target.ticket : undefined;
     return (
-      <div className={cn("stage-iframe-shell", `viewport-${viewport}`)}>
-        <PreviewFrame
-          key={`${preview.ticket.session}-${replayKey}`}
-          title={displayName}
-          url={preview.ticket.url}
-        />
+      <div className={cn("stage-iframe-shell", `viewport-${viewport}`)} aria-busy={switching}>
+        {!target?.previous && !target?.presented && <CoverZoom disabled={!!target} zoomArt={<AssetCover {...coverProps} />}>
+          <AssetCover {...coverProps} onPresented={() => setSettled(item)} onFade={setIncoming} />
+        </CoverZoom>}
+        {[target?.previous, incoming].map(ticket => ticket && (
+          <PreviewFrame
+            key={`${ticket.session}-${replayKey}`}
+            title={ticket === incoming ? displayName : "上一个预览"}
+            url={ticket.url}
+            interactive={ticket === incoming}
+            onFade={setIncoming}
+            onPresented={() => onPresented(ticket)}
+          />
+        ))}
+        {target?.kind === "failed" && (
+          <div className="stage-message is-error">
+            <button type="button" className="studio-btn-ghost" onClick={() => onOpenPreview(item)}>重试</button>
+          </div>
+        )}
       </div>
     );
   };
-
-  const detailTabs: { id: DetailTab; label: string }[] = [
-    { id: "prompt", label: "指令" },
-    { id: "files", label: "文件" },
-    { id: "source", label: "来源" },
-  ];
 
   return (
     <>
@@ -497,10 +544,12 @@ export function PreviewWorkbench({
           ) : (
             <>
               <h2
+                ref={title}
                 className="workbench-title-text"
-                onDoubleClick={beginEditTitle}
+                tabIndex={-1}
+                onDoubleClick={pendingTitle ? undefined : beginEditTitle}
               >
-                {displayName}
+                {captionName}
               </h2>
               <div className="workbench-title-tools">
                 <motion.button
@@ -509,15 +558,16 @@ export function PreviewWorkbench({
                   whileHover={{ scale: 1.1 }}
                   whileTap={{ scale: 0.9 }}
                   transition={SPRING_BOUNCY}
+                  disabled={!!pendingTitle}
                   onClick={beginEditTitle}
                   aria-label="重命名素材"
                   title="重命名"
                 >
                   <Pencil size={13} strokeWidth={1.7} aria-hidden="true" />
                 </motion.button>
-                {item.revision && <button type="button" aria-label={item.favorite ? "取消收藏" : "收藏"}
-                  className="workbench-edit-btn" aria-pressed={item.favorite} onClick={() => onFavorite(item)}>
-                  <Bookmark size={16} fill={item.favorite ? "currentColor" : "none"}/>
+                {caption.revision && <button type="button" disabled={!!pendingTitle} aria-label={caption.favorite ? "取消收藏" : "收藏"}
+                  className="workbench-edit-btn" aria-pressed={caption.favorite} onClick={() => onFavorite(item)}>
+                  <Bookmark size={16} fill={caption.favorite ? "currentColor" : "none"}/>
                 </button>}
                 <button type="button" className="workbench-edit-btn" aria-label="关闭详情" onClick={onDismiss}>
                   <X size={17}/>
@@ -527,18 +577,18 @@ export function PreviewWorkbench({
           )}
         </div>
 
-        <div className="workbench-subtitle">
-          {[item.kind, ...item.technology.slice(0, 2), item.license && shortLicense(item.license)].filter(Boolean).join("  ·  ")}
+        <div className="workbench-subtitle" ref={subtitle}>
+          {[caption.kind, ...caption.technology.slice(0, 2), caption.license && shortLicense(caption.license)].filter(Boolean).join("  ·  ")}
         </div>
         <div className="workbench-stage-wrap">
           <div
             className={cn("workbench-stage", showingFullscreen && "fullscreen-overlay")}
             role={showingFullscreen ? "dialog" : undefined}
             aria-modal={showingFullscreen || undefined}
-            aria-label={showingFullscreen ? `${displayName} 全屏` : undefined}
+            aria-label={showingFullscreen ? `${captionName} 全屏` : undefined}
           >
             <div className={showingFullscreen ? "fullscreen-bar" : "workbench-stage-bar"}>
-              {showingFullscreen && <span className="fullscreen-title">{displayName}</span>}
+              {showingFullscreen && <span className="fullscreen-title">{captionName}</span>}
               {stageControls}
             </div>
             <div className={showingFullscreen ? "fullscreen-stage" : "workbench-frame-wrap"}>
@@ -596,7 +646,7 @@ export function PreviewWorkbench({
                     <button
                       type="button"
                       className="studio-btn-outline"
-                      disabled={!currentSnippet}
+                      disabled={!currentSnippet || switching}
                       onClick={() => {
                         if (currentSnippet && snippetIdentity) {
                           handleCopy(snippetIdentity, currentSnippet.text);
@@ -640,6 +690,7 @@ export function PreviewWorkbench({
                 whileHover={{ scale: 1.015 }}
                 whileTap={{ scale: 0.97 }}
                 transition={SPRING_BOUNCY}
+                disabled={switching}
                 onClick={() => handleCopy("main-prompt", instruction)}
               >
                 <AnimatePresence mode="wait" initial={false}>
@@ -661,7 +712,22 @@ export function PreviewWorkbench({
             </div>
           </div>
 
-          <div className="workbench-tabs" role="tablist" aria-label="详情">
+          <div className="workbench-tabs" role="tablist" aria-label="详情" onKeyDown={event => {
+            if (event.altKey || event.metaKey || event.ctrlKey || event.shiftKey || event.nativeEvent.isComposing) return;
+            const current = detailTabs.findIndex(entry => entry.id === tab);
+            const count = detailTabs.length;
+            let next: number;
+            switch (event.key) {
+              case "ArrowRight": next = (current + 1) % count; break;
+              case "ArrowLeft": next = (current + count - 1) % count; break;
+              case "Home": next = 0; break;
+              case "End": next = count - 1; break;
+              default: return;
+            }
+            event.preventDefault();
+            setTab(detailTabs[next].id);
+            event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+          }}>
             {detailTabs.map((entry) => {
               const active = tab === entry.id;
               return (
@@ -669,7 +735,10 @@ export function PreviewWorkbench({
                   key={entry.id}
                   type="button"
                   role="tab"
+                  id={tabsId + "-" + entry.id}
+                  aria-controls={tabsId + "-panel"}
                   aria-selected={active}
+                  tabIndex={active ? 0 : -1}
                   className={cn("workbench-tab", active && "is-active")}
                   onClick={() => setTab(entry.id)}
                 >
@@ -686,7 +755,7 @@ export function PreviewWorkbench({
             })}
           </div>
 
-          <div className="workbench-tab-panel" role="tabpanel">
+          <div className="workbench-tab-panel" role="tabpanel" id={tabsId + "-panel"} aria-labelledby={tabsId + "-" + tab}>
             {tab === "prompt" && (
               <div className="detail-instruction">{instruction}</div>
             )}

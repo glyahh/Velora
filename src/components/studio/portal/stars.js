@@ -2,12 +2,12 @@ const smooth = (x) => {
   x = Math.min(1, Math.max(0, x));
   return x * x * (3 - 2 * x);
 };
-export function starField(home, film, layer, picture, signal) {
+export function starField(home, film, layer, picture, signal, surface = film) {
   const sky = document.createElement("canvas");
   sky.setAttribute("aria-hidden", "true");
   sky.style.cssText =
     "position:absolute;inset:0;pointer-events:none;width:100%;height:100%;mix-blend-mode:screen";
-  film.append(sky);
+  surface.append(sky);
   const ctx = sky.getContext("2d");
   const atlas = document.createElement("canvas");
   atlas.width = 320;
@@ -206,5 +206,16 @@ export function starField(home, film, layer, picture, signal) {
     draw.stats = { moved, max: Math.sqrt(max) };
   }
   signal.addEventListener("abort", () => sky.remove());
-  return { draw, reset, fitStars };
+  let fade;
+  return {
+    draw,
+    reset,
+    fitStars,
+    setFade(value) {
+      if (fade === value) return;
+      fade = value;
+      if (value === 1) sky.style.removeProperty("opacity");
+      else sky.style.opacity = String(value);
+    },
+  };
 }

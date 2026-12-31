@@ -1,5 +1,14 @@
 # Changes
 
+## [Velora 0.5.5](https://github.com/glyahh/Velora/releases/tag/v0.5.5)
+
+- Start with a prompt or import a self-contained HTML file. Edit text directly on the canvas and annotate other details for Agent.
+- Review the recipient, materials and creation mode before confirming a request. Choose whether to share screenshots for review.
+- Resend an earlier request to try another branch. Compare versions and choose one to continue editing.
+- Export supported works as standalone HTML files with an optional author credit.
+- Explore design preferences through interactive comparisons. Some listening samples require local media that the public installer excludes.
+- Retry a failed gallery refresh while keeping your current search and visible work. Restore missing originals from a local backup without replacing existing images.
+
 ## [Velora 0.4.1](https://github.com/glyahh/Velora/releases/tag/v0.4.1)
 
 - Save a draft version from the Agent toolbar, or select parts to preview and save as separate components.

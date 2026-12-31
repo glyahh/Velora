@@ -10,6 +10,7 @@ use std::{
 };
 use tauri::{Manager, State, WebviewWindow};
 use tempfile::NamedTempFile;
+use time::{macros::format_description, OffsetDateTime};
 use uuid::Uuid;
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
@@ -38,12 +39,18 @@ impl Item {
     }
 }
 
+fn draft_owner(key: &str) -> &str {
+    key.strip_prefix("brief:")
+        .or_else(|| key.strip_prefix("revision:"))
+        .unwrap_or(key)
+}
+
 fn portable(key: &str) -> bool {
     matches!(
         key,
         "examples" | "taste" | "composer" | "entryArtworkRemoved" | "galleryView"
-    ) || key.strip_prefix("brief:").unwrap_or(key) == "draft"
-        || draft_slot(key.strip_prefix("brief:").unwrap_or(key))
+    ) || draft_owner(key) == "draft"
+        || draft_slot(draft_owner(key))
 }
 
 fn write_blob(zip: &mut ZipWriter<File>, name: &str, data: &[u8]) -> Result<()> {
@@ -83,7 +90,7 @@ fn snapshot(lib: &Library, db: &Connection, folder: &Path) -> Result<PathBuf> {
     rows(
         "SELECT id,body FROM records ORDER BY rowid",
         &mut |id, value| {
-            let entry: Entry = serde_json::from_str(&value).map_err(|_| STORAGE)?;
+            let mut entry: Entry = serde_json::from_str(&value).map_err(|_| STORAGE)?;
             if let Some(key) = entry.version_key {
                 if packs.insert(key.clone()) {
                     let bytes = Library::checked_bytes(&lib.pack(&key)?)?;
@@ -93,13 +100,27 @@ fn snapshot(lib: &Library, db: &Connection, folder: &Path) -> Result<PathBuf> {
                     add(Item::Pack(key), &bytes)?;
                 }
             }
+            if let Some(cover) = &mut entry.cover {
+                if super::normalize_image_label(cover).ok_or(INVALID)? {
+                    let mut body: serde_json::Value =
+                        serde_json::from_str(&value).map_err(|_| STORAGE)?;
+                    body["cover"] = serde_json::Value::String(std::mem::take(cover));
+                    return add(
+                        Item::Record(id),
+                        &serde_json::to_vec(&body).map_err(|_| STORAGE)?,
+                    );
+                }
+            }
             add(Item::Record(id), value.as_bytes())
         },
     )?;
     if db.table_exists(None, "originals").map_err(|_| STORAGE)? {
         rows(
             "SELECT id,data FROM originals INNER JOIN records USING(id)",
-            &mut |id, value| add(Item::Original(id), value.as_bytes()),
+            &mut |id, mut value| {
+                super::normalize_image_label(&mut value).ok_or(INVALID)?;
+                add(Item::Original(id), value.as_bytes())
+            },
         )?;
     }
     rows(
@@ -124,11 +145,13 @@ fn snapshot(lib: &Library, db: &Connection, folder: &Path) -> Result<PathBuf> {
     let mut saved = ZipArchive::new(file.reopen().map_err(|_| STORAGE)?).map_err(|_| INVALID)?;
     validate(lib, &mut saved)?;
     drop(saved);
-    let path = folder.join(format!(
-        "Velora-{}-{}.zip",
-        chrono::Local::now().format("%Y%m%d-%H%M%S"),
-        Uuid::new_v4()
-    ));
+    let stamp = OffsetDateTime::now_local()
+        .map_err(|_| "无法读取系统时区")?
+        .format(format_description!(
+            "[year][month][day]-[hour][minute][second]"
+        ))
+        .map_err(|_| STORAGE)?;
+    let path = folder.join(format!("Velora-{stamp}-{}.zip", Uuid::new_v4()));
     file.persist_noclobber(&path).map_err(|_| STORAGE)?;
     Ok(path)
 }
@@ -171,14 +194,8 @@ fn validate(lib: &Library, zip: &mut ZipArchive<File>) -> Result<Vec<(Item, Stri
         let key = match item {
             Item::Record(id) => {
                 let entry: Entry = serde_json::from_str(text).map_err(|_| INVALID)?;
-                if Uuid::parse_str(id).is_err()
-                    || entry.item.id != *id
-                    || entry.item.name.trim().is_empty()
-                    || entry.item.name.chars().count() > 255
-                    || entry
-                        .cover
-                        .as_ref()
-                        .is_some_and(|s| s.len() > 3 * MIB || !valid_image(s))
+                if entry.item.id != *id
+                    || Library::validate_entry(&entry).is_err()
                     || entry
                         .version_key
                         .as_ref()
@@ -230,56 +247,92 @@ fn require_off(db: &Connection) -> Result<()> {
 fn restore(lib: &Library, path: &Path, folder: &Path) -> Result<usize> {
     let mut zip = ZipArchive::new(File::open(path).map_err(|_| INVALID)?).map_err(|_| INVALID)?;
     let index = validate(lib, &mut zip)?;
+    let _writes = lib.pack_write()?;
     let mut store = lib.lock_store()?;
-    let tx = store
-        .db
+    let super::Store { db, new_packs, .. } = &mut *store;
+    let tx = db
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|_| STORAGE)?;
     require_off(&tx)?;
     snapshot(lib, &tx, folder)?;
     let mut count = 0;
-    let mut added = HashSet::new();
     // A brief belongs to its draft. Never graft a restored prompt onto a local draft.
     let existing_drafts = {
-        let mut query = tx.prepare("SELECT key FROM settings WHERE key='draft' OR key GLOB 'draft:*' OR key GLOB 'brief:draft*'").map_err(|_| STORAGE)?;
+        let mut query = tx.prepare("SELECT key FROM settings WHERE key='draft' OR key GLOB 'draft:*' OR key GLOB 'brief:draft*' OR key GLOB 'revision:draft*'").map_err(|_| STORAGE)?;
         let rows = query
             .query_map([], |row| row.get::<_, String>(0))
             .map_err(|_| STORAGE)?;
         rows.collect::<rusqlite::Result<HashSet<_>>>()
             .map_err(|_| STORAGE)?
     };
+    let mut needed = HashSet::new();
     for (i, (item, digest)) in index.iter().enumerate() {
+        if matches!(item, Item::Pack(_)) {
+            continue;
+        }
         let bytes = checked(&mut zip, i, item, digest)?;
         let text = std::str::from_utf8(&bytes).map_err(|_| INVALID)?;
         match item {
-            Item::Pack(key) => {
-                let path = lib.pack_path(key)?;
-                if path.exists() {
+            Item::Pack(_) => unreachable!(),
+            Item::Record(id) => {
+                let inserted = tx
+                    .execute(
+                        "INSERT INTO records(id,body,revision,shared,dirty) \
+                     VALUES(?1,?2,?3,0,0) ON CONFLICT(id) DO NOTHING",
+                        params![id, text, Uuid::new_v4().to_string()],
+                    )
+                    .map_err(|_| STORAGE)?;
+                if inserted != 0 {
+                    let entry: Entry = serde_json::from_str(text).map_err(|_| INVALID)?;
+                    if let Some(key) = entry.version_key {
+                        needed.insert(key);
+                    }
+                    count += inserted;
+                }
+            }
+            Item::Original(id) => {
+                count += tx
+                    .execute(
+                        "INSERT INTO originals(id,data) VALUES(?1,?2) ON CONFLICT(id) DO NOTHING",
+                        params![id, text],
+                    )
+                    .map_err(|_| STORAGE)?;
+            }
+            Item::Setting(key) => {
+                let slot = draft_owner(key);
+                if existing_drafts.contains(slot)
+                    || existing_drafts.contains(&format!("brief:{slot}"))
+                    || existing_drafts.contains(&format!("revision:{slot}"))
+                {
+                    continue;
+                }
+                count += tx
+                    .execute(
+                        "INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO NOTHING",
+                        params![key, text],
+                    )
+                    .map_err(|_| STORAGE)?;
+            }
+        }
+    }
+    // The archive was validated in full. Only materialize packs for newly
+    // inserted records, after resolving conflicts with the current library.
+    for (i, (item, digest)) in index.iter().enumerate() {
+        if let Item::Pack(key) = item {
+            if needed.contains(key) {
+                if lib.pack_path(key)?.try_exists().map_err(|_| STORAGE)? {
                     lib.pack(key)?;
                 } else {
-                    let mut tmp = NamedTempFile::new_in(lib.root.join("packs")).map_err(|_| STORAGE)?;
-                    tmp.write_all(&bytes).and_then(|_|tmp.as_file().sync_all()).map_err(|_| STORAGE)?;
-                    tmp.persist_noclobber(path).map_err(|_| STORAGE)?;
+                    let bytes = checked(&mut zip, i, item, digest)?;
+                    lib.stage_bytes(key, &bytes, Some(new_packs))?;
                 }
-            }
-            Item::Record(id) => {
-                if tx.execute("INSERT INTO records(id,body,revision,shared,dirty) VALUES(?1,?2,?3,0,0) ON CONFLICT(id) DO NOTHING",params![id,text,Uuid::new_v4().to_string()]).map_err(|_| STORAGE)? > 0 {
-                    added.insert(id);
-                    count += 1;
-                }
-            }
-            Item::Original(id) if added.contains(id) => {
-                tx.execute("INSERT INTO originals(id,data) VALUES(?1,?2)", params![id,text]).map_err(|_| STORAGE)?;
-            }
-            Item::Original(_) => {}
-            Item::Setting(key) => {
-                let slot = key.strip_prefix("brief:").unwrap_or(key);
-                if existing_drafts.contains(slot) || existing_drafts.contains(&format!("brief:{slot}")) { continue; }
-                count += tx.execute("INSERT INTO settings(key,value) VALUES(?1,?2) ON CONFLICT(key) DO NOTHING", params![key,text]).map_err(|_| STORAGE)?;
             }
         }
     }
     tx.commit().map_err(|_| STORAGE)?;
+    for key in needed {
+        new_packs.remove(&key);
+    }
     Ok(count)
 }
 
@@ -319,7 +372,7 @@ pub(crate) async fn restore_library(
         .ok_or("已取消")?;
     let folder = window.path().download_dir().map_err(|_| STORAGE)?;
     if AsyncMessageDialog::new().set_parent(&window).set_title("恢复备份")
-        .set_description("仅从可信备份补齐缺失的素材、草稿和偏好。已有内容保持不变。恢复前会在下载目录保存当前备份，恢复后重新载入窗口。")
+        .set_description("从可信备份补齐缺失的素材、原图、草稿和偏好。恢复前会在下载目录备份当前资料，恢复后重新载入窗口。")
         .set_buttons(MessageButtons::OkCancel).show().await != MessageDialogResult::Ok {
         return Err("已取消".into());
     }
