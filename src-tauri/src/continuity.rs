@@ -71,6 +71,8 @@ pub struct Change {
 #[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Grant {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    replay: Option<Base>,
     base: Option<Base>,
     personal: Option<String>,
     project: Option<String>,
@@ -130,6 +132,10 @@ fn value(db: &Connection, key: &str) -> Result<Option<String>> {
 }
 
 fn adopted(db: &Connection, slot: &str) -> Result<(Base, String)> {
+    version_at(db, slot, None)
+}
+
+fn version_at(db: &Connection, slot: &str, requested: Option<&str>) -> Result<(Base, String)> {
     if slot != "draft"
         && !slot
             .strip_prefix("draft:")
@@ -148,7 +154,7 @@ fn adopted(db: &Connection, slot: &str) -> Result<(Base, String)> {
         return Err(MISSING.into());
     }
     let first = draft.versions.first().ok_or(MISSING)?;
-    let i = match draft.selected_version_id {
+    let i = match requested.or(draft.selected_version_id.as_deref()) {
         Some(id) => draft
             .versions
             .iter()
@@ -272,6 +278,20 @@ fn prepare(db: &Connection, grant: &Grant) -> Result<Materials> {
         .map(|b| current(db, b))
         .transpose()?
         .unwrap_or_default();
+    // Replaying a turn reads its original version without changing the adopted one.
+    let source = if let Some(replay) = &grant.replay {
+        let anchor = base.ok_or(INVALID)?;
+        if replay.slot != anchor.slot || replay.root_sha256 != anchor.root_sha256 {
+            return Err(STALE.into());
+        }
+        let (saved, html) = version_at(db, &anchor.slot, Some(&replay.version_id))?;
+        if &saved != replay {
+            return Err(STALE.into());
+        }
+        html
+    } else {
+        source
+    };
     let mut parts = Vec::new();
     for (allow, owner, label) in [
         (&grant.project, base, "本作要保留的内容，当次明确要求优先"),
