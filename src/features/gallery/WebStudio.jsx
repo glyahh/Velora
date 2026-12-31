@@ -1,5 +1,5 @@
 import {useState,useRef,useLayoutEffect} from 'react'
-import {ArrowLeft,ArrowUpRight,ArrowDownToLine,Check,ChevronRight,ChevronsLeftRight,Columns2,Feather,X,CodeXml,Plus} from 'lucide-react'
+import {ArrowLeft,ArrowDownToLine,Check,ChevronsLeftRight,Feather,X,Plus} from 'lucide-react'
 import {packHtml} from './packages'
 import {openDraftPreview,releasePreview} from './preview'
 import {exportArtwork,sha256} from './creationIpc'
@@ -67,8 +67,8 @@ function Lens({share,toggle}){
  <span>{share?'已允许回传':'允许回传实拍'}</span><b>{share?<Check size={16}/>:<Plus size={16}/>}</b></button>
 }
 function TrayHeader({tab,active,leave}){
- const labels={'方式':'创作方式','编辑':'局部编辑','导出':'署名导出'}
- const version=(tab==='编辑'||tab==='导出')&&active?.number
+ const labels={'方式':'创作方式','导出':'署名导出'}
+ const version=tab==='导出'&&active?.number
  return <header className="w-row"><strong>{labels[tab]}</strong>
  {version&&<span>v{version}</span>}
  <Action icon={X} label="收起" action={leave}/></header>
@@ -76,10 +76,9 @@ function TrayHeader({tab,active,leave}){
 function TrayActions({apply,label,icon:Icon=Check,disabled=false,tools}){
  return <footer className="w-row">{tools}<button className="w-apply" disabled={disabled} onClick={apply}><Icon size={16}/>{label}</button></footer>
 }
-export function WebStudio({start:tab,set,close,active,draft,edit,source,engine,composer,field,home,review,mode,share,toggle}){
+export function WebStudio({start:tab,close,active,draft,engine,composer,field,home,review,mode,share,toggle}){
  const [sign,signature]=useState(''),[name,rename]=useState(draft.name||'我的作品')
  const tray=useRef(null)
- const [find,query]=useState(''),[change,replace]=useState('')
  const done=()=>{close();field.current?.focus({preventScroll:true})}
  const leave=done
  useLayoutEffect(()=>{
@@ -117,22 +116,12 @@ export function WebStudio({start:tab,set,close,active,draft,edit,source,engine,c
  }catch(e){reportFailure('导出失败',e)}finally{taking.current=false}
  }
  const methods=allMethods.slice(0,!['native','codex'].includes(engine.provider)?1:active?3:4)
- async function modify(){
- try{
- if(!find||change===find||active.html.split(find).length!==2)throw Error('请填写只出现一次的原文和新内容')
- const next=active.html.replace(find,()=>change);await packHtml(next);edit(next)
- }catch(e){reportFailure('请检查原文是否唯一',e)}
- }
- if(tab==='对照'&&earlier)return <Compare list={[earlier,active]} close={()=>set('编辑')}/>
+ if(tab==='对照'&&earlier)return <Compare list={[earlier,active]} close={close}/>
  return <section ref={tray} className="w-tray" aria-label={tab} key={tab}>
  <TrayHeader tab={tab} active={active} leave={leave}/>
  {tab==='方式'&&<>
  <div className="w-methods">{methods.map((k,i)=><button key={k} onClick={()=>{mode(k);if(!i)toggle(false)}} aria-pressed={review===k}><Mark index={i}/>{k}</button>)}</div>
  <TrayActions apply={done} label="完成" tools={review!=='直接创作'&&<Lens share={share} toggle={toggle}/>}/>
- </>}
- {tab==='编辑'&&active&&<>
- <div className="w-inputs"><input aria-label="原文" placeholder="查找原文" value={find} onChange={e=>query(e.target.value)}/><ChevronRight size={16}/><input aria-label="新内容" placeholder="替换为" value={change} onChange={e=>replace(e.target.value)}/></div>
- <TrayActions apply={modify} disabled={!find||change===find} label="另建修订稿" icon={ArrowUpRight} tools={<div>{earlier&&<button onClick={()=>set('对照')}><Columns2 size={16}/>对照</button>}<Action icon={CodeXml} label="编辑 HTML" action={()=>source(active.html)}/></div>}/>
  </>}
  {tab==='导出'&&active&&<>
  <div className="w-inputs"><input aria-label="作品名称" maxLength={80} value={name} onChange={e=>rename(e.target.value)}/><Feather size={16}/><input placeholder="署名（可选）" aria-label="署名" maxLength={80} value={sign} onChange={e=>signature(e.target.value)}/></div>
