@@ -8,7 +8,7 @@ export type Change = { expected: string | null; text: string; enabled: boolean }
   | { scope: "personal"; base?: null }
   | { scope: "project"; base: Base }
 );
-export type Grant = { base?: Base | null; project?: string | null; personal?: string | null };
+export type Grant = { replay?: Base; base?: Base | null; project?: string | null; personal?: string | null };
 export type Materials = { source: string; examples: string };
 export type Board = { width: number; height: number; extraHeight?: number };
 export type Action = {

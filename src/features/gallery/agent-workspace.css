@@ -750,3 +750,24 @@
   font-size: 12px;
   color: var(--studio-bg);
 }
+
+.agent-last-message { display:flex; justify-content:flex-end; gap:4px; align-items:center; min-width:0; }
+.agent-last-message .agent-message { min-width:0; }
+.agent-last-message .agent-rewrite { width:28px; height:28px; }
+@media (hover:hover) and (pointer:fine) {
+  .agent-last-message:not(:hover):not(:focus-within) .agent-rewrite { opacity:0; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .agent-rewrite { transition:opacity .14s ease, color .14s ease; }
+}
+.agent-rewrite-form {
+  background:color-mix(in srgb,var(--studio-bg) 10%,var(--studio-ink));
+  border-radius:14px; padding:10px 8px 7px 12px; min-width:0;
+}
+.agent-rewrite-form textarea {
+  display:block; width:100%; min-height:3.2em; max-height:24dvh; field-sizing:content;
+  resize:none; padding:0; border:0; background:transparent; color:inherit; font:inherit;
+  font-size:13px; line-height:1.6; outline:none; box-shadow:none;
+}
+.agent-rewrite-form > div { display:flex; justify-content:flex-end; gap:6px; margin-top:6px; }
+.agent-rewrite-form .agent-icon { width:28px; height:28px; }

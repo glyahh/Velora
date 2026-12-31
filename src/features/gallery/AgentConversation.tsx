@@ -1,4 +1,4 @@
-﻿import { ArrowUpRight } from "lucide-react";
+﻿import { ArrowUpRight, ArrowUp, Pencil, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ThoughtChain, ThoughtChainItem, ThoughtChainStep } from "@/components/ui/components-ai-thought-chain";
 
@@ -17,6 +17,7 @@ export type AgentTurn = {
   brief: string;
   input?: {
     version?: number;
+    versionId?: string;
     frames: number;
     annotated: boolean;
     annotations?: { x: number; y: number; text: string }[];
@@ -182,7 +183,45 @@ function turnSteps(turn: AgentTurn, live?: LiveTurn): readonly ProgressStep[] {
   return ["read"];
 }
 
-export function AgentExchange({ turn, live, versions, activeId, displayedId, previewState, disabled, select }: {
+function LastMessage({text, resend, disabled}: {text:string; resend:(text:string)=>void; disabled:boolean}) {
+  const [value,setValue]=useState<string>();
+  const pen=useRef<HTMLButtonElement>(null);
+  const field=useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(()=>{
+    if(value===undefined)return;
+    field.current?.focus({preventScroll:true});
+    field.current?.select();
+    field.current?.closest("form")?.scrollIntoView({block:"nearest"});
+  },[value===undefined]);
+  function cancel(){
+    setValue(undefined);
+    requestAnimationFrame(()=>pen.current?.focus({preventScroll:true}));
+  }
+  if(value===undefined)return <div className="agent-last-message">
+    <button type="button" ref={pen} className="agent-icon agent-rewrite" title="编辑上一条消息" aria-label="编辑上一条消息"
+      disabled={disabled} onClick={()=>setValue(text)}><Pencil size={14}/></button>
+    <p className="agent-message" data-studio-content="user">{text}</p>
+  </div>;
+  return <form className="agent-rewrite-form" onSubmit={e=>{
+    e.preventDefault();
+    if(!disabled && value.trim())resend(value);
+  }}>
+    <textarea ref={field} rows={2} aria-label="修改上一条消息" value={value}
+      onChange={e=>setValue(e.target.value)} onKeyDown={e=>{
+        if(e.nativeEvent.isComposing || e.nativeEvent.keyCode===229)return;
+        if(e.key==="Escape"){e.preventDefault();e.stopPropagation();cancel()}
+        if(e.key==="Enter" && !e.shiftKey){e.preventDefault();if(!e.repeat)e.currentTarget.form?.requestSubmit()}
+      }}/>
+    <div>
+      <button type="button" className="agent-icon" aria-label="取消修改" title="取消修改" onClick={cancel}><X size={16}/></button>
+      <button type="submit" className="agent-icon agent-submit" data-studio-accent disabled={disabled || !value.trim()}
+        aria-label="重新发送" title="重新发送"><ArrowUp size={16}/></button>
+    </div>
+  </form>;
+}
+
+export function AgentExchange({ turn, live, versions, activeId, displayedId, previewState, disabled, select, resend }: {
+  resend?: (text:string)=>void;
   turn: AgentTurn;
   live?: LiveTurn;
   versions: readonly { id: string; number: number }[];
@@ -258,7 +297,8 @@ export function AgentExchange({ turn, live, versions, activeId, displayedId, pre
 
   return (
     <article className="agent-exchange">
-      <p className="agent-message" data-studio-content="user">{turn.brief}</p>
+      {resend ? <LastMessage text={turn.brief} resend={resend} disabled={disabled}/> :
+        <p className="agent-message" data-studio-content="user">{turn.brief}</p>}
       <ThoughtChain>
         {steps.map((step) => {
           const active = step === current && status === "active";

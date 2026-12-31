@@ -20,14 +20,21 @@ export function measure(el:HTMLElement|null):Board {
   if(!el || el.clientWidth<96 || el.clientHeight<96)throw Error('画板尚未就绪');
   return {width:el.clientWidth,height:el.clientHeight};
 }
+function isCanvasFailure(reason:string) {
+  return ['观察作品超时','无法在隔离画布中观察作品','画板实测尺寸不符','作品观察已结束'].includes(reason);
+}
+
 export async function createSession(input:Input, native:NativeSettings|undefined, job:Job, board:Board,
-    slot:string, active:Version|undefined, method:string, share:boolean){
-  const {base} = await readContinuity(active ? slot : null);
-  if(active && (base?.versionId!==active.id || base.sourceSha256!==await sha256(active.html)))
+    slot:string, active:Version|undefined, method:string, share:boolean, anchor:Version|undefined=active){
+  const {base} = await readContinuity(anchor ? slot : null);
+  if(anchor && (base?.versionId!==anchor.id || base.sourceSha256!==await sha256(anchor.html)))
     throw Error('采用稿已变化，请重新打开');
-  const continuity={base};
+  const replay=active && base && active.id!==base.versionId
+    ? {...base,versionId:active.id,sourceSha256:await sha256(active.html)} : undefined;
+  const continuity={base,replay};
+  const sourceHash=replay?.sourceSha256 ?? base?.sourceSha256;
   const materials=await prepareContinuity(continuity);
-  const options=optionsFor(board,method,share,base?.sourceSha256);
+  const options=optionsFor(board,method,share,sourceHash);
   const request:Request={...input,provider:input.provider as Request['provider'],effort:input.effort as Request['effort'],...materials,continuity};
   job.signal.throwIfAborted();
   job.startModel();
@@ -46,14 +53,21 @@ export async function createSession(input:Input, native:NativeSettings|undefined
     if(!active || !attempt || attempt.usable || attempt.html===active.html ||
        result.reason!=='没有可确认的完整稿件，已保留本轮尝试') throw Error(result.reason || '未取得可用稿件');
     const empty=attempt.views.some(v=>v.findings.includes('empty'));
-    const transient=attempt.error ? ['观察作品超时','无法在隔离画布中观察作品','画板实测尺寸不符','作品观察已结束'].includes(attempt.error) : empty;
+    const transient=attempt.error ? isCanvasFailure(attempt.error) : empty;
     if(!transient) throw new CandidateError(attempt.error || '草稿未通过试开，原稿已保留');
     if(attempt.sha256!==await sha256(attempt.html)) throw new CandidateError('草稿内容不一致，原稿已保留');
     job.signal.throwIfAborted();
     job.progress('recheck');
-    const check=await checkArtwork(input.id,attempt.html,board);
+    const check=await checkArtwork(input.id,attempt.html,board).catch(error=>{
+      job.signal.throwIfAborted();
+      // Persist only known local diagnostics, never arbitrary IPC payloads or document data.
+      const reason=error instanceof Error ? error.message : String(error);
+      throw new CandidateError(isCanvasFailure(reason) ? reason : '本机复查未完成，原稿已保留');
+    });
     job.signal.throwIfAborted();
-    if(check.id!==input.id || check.sha256!==attempt.sha256 || !check.usable)
+    if(check.id!==input.id || check.sha256!==attempt.sha256)
+      throw new CandidateError('复查结果与草稿不一致，原稿已保留');
+    if(!check.usable)
       throw new CandidateError(check.error || '草稿复查未通过，原稿已保留');
     // The local retry verifies rendering only. Keep the original adopted until manual review.
     result.status='pending';
@@ -63,7 +77,7 @@ export async function createSession(input:Input, native:NativeSettings|undefined
   }
   if(base){
     const latest=(await readContinuity(slot)).base;
-    if(result.baseSha256!==base.sourceSha256 || latest?.versionId!==base.versionId ||
+    if(result.baseSha256!==sourceHash || latest?.versionId!==base.versionId ||
        latest.sourceSha256!==base.sourceSha256 || latest.rootSha256!==base.rootSha256)throw Error('采用稿已更新，未覆盖原稿');
   }
   const work=result.attempts.find(a=>a.tag===result.selected && a.usable && !a.study);

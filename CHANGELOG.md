@@ -1,8 +1,8 @@
 # Changes
 
-## Velora 0.5.3 (review snapshot)
+## Velora 0.5.4 (review snapshot)
 
-Refine progress feedback and retry handling.
+Edit and resend the latest request.
 
 ## [Velora 0.4.1](https://github.com/glyahh/Velora/releases/tag/v0.4.1)
 
