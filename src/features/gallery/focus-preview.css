@@ -143,15 +143,15 @@
 
 .studio-agent[data-art] .agent-output .composer.agent-composer:has(.engine) {
   --composer-tools: #d0cdc8;
-  padding-block: 11px 7px;
-  row-gap: 4px;
+  padding-block: 9px 7px;
+  row-gap: 0;
   column-gap: 3px;
 }
 .studio-agent[data-art] .agent-output .agent-composer:has(.engine) :is(textarea, .brief-ink) {
   font-size: 15px;
-  line-height: 22px;
-  padding: 2px 8px;
-  min-height: calc(2lh + 4px);
+  line-height: 28px;
+  padding: 0 8px;
+  min-height: 2lh;
 }
 .studio-agent[data-art] .agent-output .agent-composer textarea::placeholder {
   color: #aca9a5;

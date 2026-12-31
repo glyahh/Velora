@@ -1,8 +1,8 @@
 # Changes
 
-## Velora 0.5.4.12 (review snapshot)
+## Velora 0.5.4.13 (review snapshot)
 
-Align the canvas composer and toolbar.
+Balance spacing for two lines of Chinese text.
 
 ## [Velora 0.4.1](https://github.com/glyahh/Velora/releases/tag/v0.4.1)
 
