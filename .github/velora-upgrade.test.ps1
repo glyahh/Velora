@@ -68,7 +68,7 @@ foreach ($field in 'assets','trashed','originals','drafts','draftVersions','sett
 Install-DeliveryCandidate $run $candidate $backup
 $installed = (Get-FileHash -LiteralPath $app).Hash.ToLowerInvariant()
 if ($installed -eq $oldHash -or $installed -ne $verified.executableSha256 -or
-    (Get-Item -LiteralPath $app).VersionInfo.ProductVersion -ne $package.version.Replace('+', '.')) {
+    (Get-Item -LiteralPath $app).VersionInfo.ProductVersion -ne $package.version) {
     throw 'Upgrade did not install the exact NSIS payload.'
 }
 $desktop = Join-Path ([Environment]::GetFolderPath('DesktopDirectory')) 'Velora.lnk'

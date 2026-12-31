@@ -1,4 +1,4 @@
-﻿import { ArrowUpRight, ArrowUp, Pencil, X } from "lucide-react";
+﻿import { ArrowUpRight, ArrowUp, Pencil, RotateCcw, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ThoughtChain, ThoughtChainItem, ThoughtChainStep } from "@/components/ui/components-ai-thought-chain";
 
@@ -198,6 +198,8 @@ function LastMessage({text, resend, disabled}: {text:string; resend:(text:string
     requestAnimationFrame(()=>pen.current?.focus({preventScroll:true}));
   }
   if(value===undefined)return <div className="agent-last-message">
+    <button type="button" className="agent-icon agent-rewrite" title="直接重发" aria-label="直接重发"
+      disabled={disabled} onClick={()=>resend(text)}><RotateCcw size={14}/></button>
     <button type="button" ref={pen} className="agent-icon agent-rewrite" title="编辑上一条消息" aria-label="编辑上一条消息"
       disabled={disabled} onClick={()=>setValue(text)}><Pencil size={14}/></button>
     <p className="agent-message" data-studio-content="user">{text}</p>

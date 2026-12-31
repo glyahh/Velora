@@ -1,8 +1,8 @@
 # Changes
 
-## Velora 0.5.4 (review snapshot)
+## Velora 0.5.4.1 (review snapshot)
 
-Edit and resend the latest request.
+Resend a previous request directly.
 
 ## [Velora 0.4.1](https://github.com/glyahh/Velora/releases/tag/v0.4.1)
 
