@@ -1,8 +1,8 @@
 # Changes
 
-## Velora 0.5.4.13 (review snapshot)
+## Velora 0.5.4.14 (review snapshot)
 
-Balance spacing for two lines of Chinese text.
+Hide routine request details while preserving confirmations.
 
 ## [Velora 0.4.1](https://github.com/glyahh/Velora/releases/tag/v0.4.1)
 
