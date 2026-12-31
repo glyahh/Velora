@@ -1,8 +1,8 @@
 # Changes
 
-## Velora 0.5.4.14 (review snapshot)
+## Velora 0.5.4.15 (review snapshot)
 
-Hide routine request details while preserving confirmations.
+Keep composer tools fixed across one and two lines.
 
 ## [Velora 0.4.1](https://github.com/glyahh/Velora/releases/tag/v0.4.1)
 
