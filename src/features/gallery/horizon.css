@@ -34,10 +34,8 @@
   width: min(700px, calc(100vw - 46px));
   background: #1a1819;
   box-shadow: 0 9px 32px #34202129;
-  padding: 9px 10px;
   border-radius: 29px;
 }
-.studio-agent[data-horizon="idle"] .agent-submit { width: 36px; height: 36px; }
 .studio-agent[data-horizon="idle"] :is(.engine-board, .collect-menu) {
   max-height: min(480px, calc(var(--entry-y) - 174px));
 }

@@ -638,8 +638,7 @@
 .link-repair {font-weight:550}
 .link-tray:has(.link-repair) {flex-wrap:wrap}
 .studio-agent[data-horizon=idle] .agent-output .composer.agent-composer:has(.brief-ink,.link-tray) {
- width:min(620px,calc(100vw - 46px)); top:70dvh; transform:translate(-50%,-50%);
- padding:7px 10px; max-height:55dvh;
+ max-height:55dvh;
 }
 .agent-output .agent-stage[data-resting] {
   background: transparent center / cover no-repeat;
