@@ -1,8 +1,8 @@
 # Changes
 
-## Velora 0.5.4.5 (review snapshot)
+## Velora 0.5.4.6 (review snapshot)
 
-Choose a creation mode for a resend.
+Edit earlier messages before resending.
 
 ## [Velora 0.4.1](https://github.com/glyahh/Velora/releases/tag/v0.4.1)
 

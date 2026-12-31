@@ -1192,7 +1192,8 @@ export function AgentPage({
   }
   async function generate(choice = method, retry?: {turn:AgentTurn; text:string} & ReplayOptions) {
     const prior=retry?.turn.input;
-    if(retry && retry.turn.id!==draft.turns.at(-1)?.id)return;
+    const at=retry ? draft.turns.findIndex(t=>t.id===retry.turn.id) : draft.turns.length;
+    if(at<0)return;
     const origin=retry ? draft.versions.find(v=>prior?.versionId ? v.id===prior.versionId : v.number===prior?.version) : active;
     if(retry && (prior?.versionId || prior?.version) && !origin)return report("原稿版本不可用");
     const message=retry ? retry.text : instruction;
@@ -1308,7 +1309,7 @@ export function AgentPage({
           }).join(""),
 
         hasReference: files.length>0 || (!retry && !!draft.linkTask),
-        hasConversation: (retry ? draft.turns.slice(0,-1) : draft.turns).some(entry => entry.result.state === "answered" || entry.result.state === "ready"),
+        hasConversation: draft.turns.slice(0,at).some(entry => entry.result.state === "answered" || entry.result.state === "ready"),
         referenceSource: [
           ...references.flatMap(({ data, url }) => data.source && data.source !== origin?.html
             ? [references.length > 1 && url ? url + "\n" + data.source : data.source] : []),
@@ -1540,8 +1541,8 @@ export function AgentPage({
             <AgentExchange
               key={turn.id}
               turn={turn}
-              settings={{config,catalog,method,editing:!!turn.input?.version}}
-              resend={turn===draft.turns.at(-1) && !referenceTurn && !busy && !visual.open && !annotations.open && !panel &&
+              settings={{config,catalog,method,latest:turn===draft.turns.at(-1),editing:!!turn.input?.version}}
+              resend={!referenceTurn && !busy && !visual.open && !annotations.open && !panel &&
                 turn.input && turn.result.state!=="running" ? (text,options)=>void generate(method,{turn,text,...options}) : undefined}
               live={live?.id === turn.id ? live : undefined}
               versions={draft.versions}
