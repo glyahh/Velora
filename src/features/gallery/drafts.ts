@@ -24,6 +24,7 @@ type Inputs = {
   linkTask?: import("./resourceLinks").LinkTask;
 };
 export type Draft = Inputs & {
+  unassignedReference?: { reference: Reference; selected?: number[] };
   revision?: number;
   selectedVersionId?: string;
   inactiveInputs?: Record<string, Inputs>;
@@ -71,6 +72,9 @@ function unwrapDraft(text: string | null): Draft {
     (obj.brief !== undefined && typeof obj.brief !== "string") ||
     (obj.attachments !== undefined && !Array.isArray(obj.attachments)) ||
     (obj.reference && !Array.isArray(obj.reference.frames)) ||
+    (obj.unassignedReference !== undefined &&
+      (!Array.isArray(obj.unassignedReference?.reference?.frames) ||
+       !Array.isArray(obj.unassignedReference.reference.times))) ||
     (obj.linkReferences !== undefined && !Array.isArray(obj.linkReferences)) ||
     !obj.versions.every((v: Version) => typeof v.html === "string" && typeof v.id === "string")
   )
@@ -90,12 +94,15 @@ function unwrapDraft(text: string | null): Draft {
   draft.selectedVersionId = selectedVersion(draft)?.id;
   const urls = taskUrls(draft.linkTask);
   if (obj.linkReferences === undefined && draft.reference && urls.length && !draft.gallery &&
-      (!draft.reference.url || resource(draft.reference.url)?.key === resource(urls[0])?.key)) {
+      (urls.length > 1 || !draft.reference.url || resource(draft.reference.url)?.key === resource(urls[0])?.key)) {
     // Old drafts stored a link's media or an undifferentiated bundle in the primary reference.
     // Only a single link gives those saved frames and their selections an owner.
     const { current, ...other } = draft.frameSelections ?? {};
     if (urls.length === 1) {
       draft.linkReferences = [{ url: urls[0], reference: draft.reference, selected: current }];
+    } else {
+      // Keep ambiguous media outside every send path until the author chooses it.
+      draft.unassignedReference = { reference: draft.reference, selected: current };
     }
     draft.reference = undefined;
     draft.frameSelections = other;
@@ -165,6 +172,11 @@ export function restoreComposer(value: string | null): Draft {
   return { ...blank(), brief: value ?? "" };
 }
 
+function isEmptyDraft(draft: Draft) {
+  return !draft.versions.length && !draft.turns.length && !draft.reference &&
+    !draft.unassignedReference && !draft.linkReferences.some(link => link.reference.frames.length);
+}
+
 export async function readDeck() {
   await saveQueue;
   const [keys, brief] = await Promise.all([readSetting("deck"), readSetting("composer")]);
@@ -177,7 +189,7 @@ export async function readDeck() {
   if (legacy) {
     try {
       const draft = unwrapDraft(await readSetting("draft"));
-      if (!draft.versions.length && !draft.turns.length && !draft.reference && !draft.linkReferences.some(link => link.reference.frames.length)) {
+      if (isEmptyDraft(draft)) {
         available = true;
         if (brief == null) initial = draft;
       } else {
@@ -219,8 +231,7 @@ export function useDraftStorage(
   visibleAttachments = draft.attachments,
 ) {
   const [cards, setCards] = useState<Card[]>([]);
-  const empty = !draft.versions.length && !draft.turns.length && !draft.reference &&
-    !draft.linkReferences.some(link => link.reference.frames.length);
+  const empty = isEmptyDraft(draft);
   const [directory, setDirectory] = useState<DirectoryEntry[]>([]);
   const [requestedPage, setPage] = useState(0);
   const pages = Math.ceil(directory.length / 3);

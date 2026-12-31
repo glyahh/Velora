@@ -1,29 +1,67 @@
 import {readContinuity,saveContinuity} from './creationIpc'
-let current={auto:false,custom:'',summary:[],options:{}}
-let expected=null,loaded=false
+import {isTauri} from '@tauri-apps/api/core'
+import {readSetting,setting} from './catalog'
+const emptyTaste = () => ({ auto: false, custom: "", summary: [], options: {} });
+let current = emptyTaste();
+let expected = null;
+let loaded = false;
+
+function decodeTaste(text) {
+  const data = JSON.parse(text);
+  const options = data?.options;
+  if (data?.format !== 1 || typeof data.auto !== "boolean" || typeof data.custom !== "string" ||
+      !Array.isArray(data.summary) || !data.summary.every(entry =>
+        typeof entry?.what === "string" && typeof entry.avoid === "boolean") ||
+      !options || typeof options !== "object" || Array.isArray(options) ||
+      !Object.entries(options).every(([key, value]) => {
+        if (key === "language") return ["auto", "zh", "en"].includes(value);
+        if (key === "detail") return ["auto", "brief", "long"].includes(value);
+        return (key === "preferences" || key === "repair") && typeof value === "boolean";
+      })) throw Error("偏好数据无法识别");
+  return data;
+}
+
 // Private local settings are never granted as a whole. Only the opted-in
 // text computed for the current submission can leave the device.
-export async function loadTaste(){
- const {personal}=await readContinuity()
- if(personal.text){
-   const data=JSON.parse(personal.text)
-   if(personal.enabled||data.format!==1||!Array.isArray(data.summary)||typeof data.custom!=='string')throw Error('偏好数据无法识别')
-   current=data
- }
- expected=personal.revision
- loaded=true
+export async function loadTaste() {
+  loaded = false;
+  current = emptyTaste();
+  expected = null;
+  if (isTauri()) {
+    const { personal } = await readContinuity();
+    if (personal.enabled || typeof personal.text !== "string") throw Error("偏好数据无法识别");
+    if (personal.text) current = decodeTaste(personal.text);
+    expected = personal.revision;
+  } else {
+    const text = await readSetting("personal-creation");
+    if (text) current = decodeTaste(text);
+  }
+  loaded = true;
 }
-export function readTaste(){return structuredClone(current)}
-async function store(data){
- if(!loaded)throw Error('偏好尚未读入，已保留原设置')
- const text=JSON.stringify({...data,format:1})
- if(new Blob([text]).size>4096)throw Error('请缩短自定义指令')
- const saved=await saveContinuity({scope:'personal',text,enabled:false,expected})
- current=data
- expected=saved.revision
+export function readTaste() {
+  return structuredClone(current);
 }
-export function saveTaste({auto,custom,options}){
- return store({auto,custom,options,summary:current.summary})
+
+export function prepareTaste({ auto, custom, options }, summary = current.summary) {
+  if (!loaded) throw Error("偏好尚未读入，已保留原设置");
+  const text = JSON.stringify({ auto, custom, options, summary, format: 1 });
+  if (new Blob([text]).size > 4096) throw Error("请缩短自定义指令");
+  return { text, expected };
+}
+
+export function acceptTaste(saved) {
+  current = decodeTaste(saved.text);
+  expected = saved.revision;
+}
+
+export async function saveTaste(data, summary = current.summary) {
+  const change = prepareTaste(data, summary);
+  if (isTauri()) {
+    acceptTaste(await saveContinuity({ ...change, scope: "personal", enabled: false }));
+  } else {
+    await setting("personal-creation", change.text);
+    acceptTaste({ text: change.text, revision: null });
+  }
 }
 // Only learn explicit durable statements from the user's submitted text.
 export async function learnTaste(text){
@@ -41,10 +79,10 @@ export async function learnTaste(text){
   data.summary.push({what,avoid})
  }
  data.summary=data.summary.slice(-8)
- if(JSON.stringify(current.summary)!==JSON.stringify(data.summary))await store(data)
+ if(JSON.stringify(current.summary)!==JSON.stringify(data.summary))await saveTaste(data, data.summary)
 }
-export function previewText(brief){
- const {auto,custom,summary,options}=readTaste()
- const hints=auto&&options.preferences?summary.filter(x=>!brief.includes(x.what)).map(x=>(x.avoid?'避免':'偏好')+x.what):[]
+export function previewText(brief, sendPreferences = current.options.preferences === true){
+ const {auto,custom,summary}=readTaste()
+ const hints=auto&&sendPreferences?summary.filter(x=>!brief.includes(x.what)).map(x=>(x.avoid?'避免':'偏好')+x.what):[]
  return [brief,custom.trim()&&'自定义指令\n'+custom.trim(),hints.length?'以本次要求为准，可参考\n'+hints.join('\n'):''].filter(Boolean).join('\n\n')
 }

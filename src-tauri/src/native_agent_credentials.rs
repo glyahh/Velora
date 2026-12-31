@@ -1,4 +1,5 @@
 use super::{endpoint, valid_model_name, validate_key, Result, MAX_MODEL_BYTES};
+use crate::continuity::{save_personal, Note, PersonalEdit};
 use crate::library::Library;
 use reqwest::Url;
 use rusqlite::{params, Connection, OptionalExtension};
@@ -45,6 +46,7 @@ pub(crate) struct Configuration {
     repair: bool,
     language: Language,
     detail: Detail,
+    personal: PersonalEdit,
 }
 
 #[derive(Serialize)]
@@ -52,6 +54,7 @@ pub(crate) struct Configuration {
 pub(crate) struct Configured {
     config: Value,
     cleanup_warning: Option<String>,
+    personal: Note,
 }
 
 struct Service {
@@ -147,6 +150,7 @@ fn save(
     let changed = replacement.is_some() || remove;
     let service = Service::new(&url);
     let tx = db.unchecked_transaction().map_err(|_| SAVE_FAILED)?;
+    let personal = save_personal(&tx, settings.personal)?;
     let old_target = service.target(&tx)?;
     let mut config = setting(&tx, "agent")?
         .and_then(|value| serde_json::from_str::<Value>(&value).ok())
@@ -212,5 +216,6 @@ fn save(
     Ok(Configured {
         config,
         cleanup_warning,
+        personal,
     })
 }
