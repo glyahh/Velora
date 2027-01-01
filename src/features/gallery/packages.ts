@@ -78,6 +78,27 @@ function rewriteCss(css: string, origin: string, resolve: (path: string) => stri
     },
   );
 }
+function rewriteSrcset(value: string, origin: string, resolve: (path: string) => string) {
+  // A URL may contain commas (notably data:). Only trailing commas or commas
+  // after a width/density descriptor separate candidates.
+  const candidates: string[] = [];
+  const urls = /[^,\t\n\f\r ][^\t\n\f\r ]*/g;
+  for (let match; (match = urls.exec(value)); ) {
+    let length = match[0].length;
+    while (match[0][length - 1] === ",") length--;
+    const url = match[0].slice(0, length);
+    let descriptor = "";
+    if (url === match[0]) {
+      const comma = value.indexOf(",", urls.lastIndex);
+      const end = comma < 0 ? value.length : comma;
+      descriptor = value.slice(urls.lastIndex, end);
+      urls.lastIndex = end;
+    }
+    const target = /^(data:|#)/i.test(url) ? url : resolve(pathAt(origin, url));
+    candidates.push(target + descriptor);
+  }
+  return candidates.join(", ");
+}
 function requireContent(path: string, bytes: Uint8Array) {
   if (!bytes.length && !/\.(?:css|js|mjs)$/.test(path)) throw Error("素材文件为空 " + path);
 }
@@ -92,6 +113,8 @@ function checkDependencies(files: Map<string, Uint8Array>, missing = "素材缺�
     if (name.endsWith(".css")) rewriteCss(decoder.decode(bytes), origin, check);
     if (!name.endsWith(".html")) continue;
     const doc = new DOMParser().parseFromString(decoder.decode(bytes), "text/html");
+    for (const el of doc.querySelectorAll("img[srcset],source[srcset]"))
+      rewriteSrcset(el.getAttribute("srcset") || "", origin, check);
     for (const el of doc.querySelectorAll("[src],link[href],video[poster],image[href],[style]")) {
       for (const attr of ["src", "href", "poster"]) {
         const value = el.getAttribute(attr);
@@ -197,7 +220,7 @@ function pathAt(entry: string, path: string) {
   const url = new URL(path, "https://studio.invalid/" + entry);
   if (url.origin !== "https://studio.invalid" || !url.pathname.startsWith("/preview/"))
     throw new Error("素材依赖外部文件");
-  return url.pathname.slice(1);
+  return decodeURI(url.pathname.slice(1));
 }
 export function standalone(files: Files) {
   if (files["src/entry.html"]) return textFile(files, "src/entry.html");
@@ -235,6 +258,8 @@ export function standalone(files: Files) {
     if (!Object.hasOwn(files, path)) throw new Error("缺少依赖，请导出完整素材包");
     const block = doc.createElement(script ? "script" : "style");
     if (el.getAttribute("type") === "module") block.setAttribute("type", "module");
+    const media = el.getAttribute("media");
+    if (!script && media) block.setAttribute("media", media);
     const content = textFile(files, path);
     if (script && /\bimport\s*(?:\(|\{|["'*]|\w)/.test(content))
       throw new Error("模块源码需要导出完整素材包");
@@ -243,6 +268,8 @@ export function standalone(files: Files) {
       : rewriteCss(content, path, dataUrl);
     el.replaceWith(block);
   }
+  for (const node of doc.querySelectorAll("img[srcset],source[srcset]"))
+    node.setAttribute("srcset", rewriteSrcset(node.getAttribute("srcset") || "", entry, dataUrl));
   for (const node of doc.querySelectorAll("[src],[poster],[style],image[href]")) {
     for (const attr of ["src", "poster", "href"]) {
       const path = node.getAttribute(attr);

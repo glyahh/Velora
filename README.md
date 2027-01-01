@@ -3,11 +3,11 @@
 
 <p align="center"><img src="media/cover.png" width="100%" alt="Velora"></p>
 
-<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.5.6/Velora-0.5.6-Windows-x64-setup.exe"><img src="media/windows-en.svg" width="264" alt="Windows download 0.5.6"></a></p>
+<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.5.7/Velora-0.5.7-Windows-x64-setup.exe"><img src="media/windows-en.svg" width="264" alt="Windows download 0.5.7"></a></p>
 
 <p align="center"><sub>A local-first design studio for Windows. Collect UI references, try interactions offline, and refine your work with Agent.</sub></p>
 
-<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.5.6">Release notes</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">All releases</a></sub></p>
+<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.5.7">Release notes</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">All releases</a></sub></p>
 
 <p align="center"><a href="#gallery"><picture><source media="(prefers-color-scheme: dark)" srcset="media/en-tab0-gold.svg"><img src="media/en-tab0.svg" width="31%" alt="Gallery"></picture></a> <a href="#sync"><picture><source media="(prefers-color-scheme: dark)" srcset="media/en-tab1-gold.svg"><img src="media/en-tab1.svg" width="31%" alt="Cloud sync"></picture></a> <a href="#agent"><picture><source media="(prefers-color-scheme: dark)" srcset="media/en-tab2-gold.svg"><img src="media/en-tab2.svg" width="31%" alt="Agent"></picture></a></p>
 
@@ -43,6 +43,8 @@
 
 <p>Start with a prompt, a gallery reference or a self-contained HTML file. Edit text directly on the canvas or mark several changes for Agent.</p>
 
+<p>Before your first Agent request, open Settings in Agent, configure your provider and model, and save. Sending a request may incur charges.</p>
+
 <blockquote>Keep the shape of the petals. Deepen the red a little. Once the flower opens fully, trace the outer petals with a fine gold line.</blockquote>
 
 <p align="center"><img src="media/agent.png" width="100%" alt="A tulip in pencil, watercolor and gold leaf"></p>
@@ -61,21 +63,21 @@
 
 <p><strong>Windows 10 / 11 x64</strong><br>The app requires the Microsoft Edge WebView2 Runtime.</p>
 
-<p><a href="https://github.com/glyahh/Velora/releases/download/v0.5.6/Velora-0.5.6-Windows-x64-setup.exe">Download installer</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.5.6/Velora-0.5.6-Windows-x64-setup.exe.sha256">Download checksum</a></p>
+<p><a href="https://github.com/glyahh/Velora/releases/download/v0.5.7/Velora-0.5.7-Windows-x64-setup.exe">Download installer</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.5.7/Velora-0.5.7-Windows-x64-setup.exe.sha256">Download checksum</a></p>
 
 <p><strong>First installation</strong> Run the installer and choose where to install the app.</p>
 
 <p><strong>Updating</strong> Quit the app and back up the following items to another folder. Run the new installer and select the existing installation folder.</p>
 
-<ul><li>The entire library folder <code>%LOCALAPPDATA%\com.personal-design-studio.desktop\library</code></li><li>If present in the installation folder, back up <code>studio-config.json</code> and <code>studio-names.json</code>.</li></ul>
+<ul><li>The entire library folder <code>%LOCALAPPDATA%\com.personal-design-studio.desktop\library</code></li><li>If present in the installation folder, back up <code>studio-config.json</code> and <code>studio-names.json</code>.</li><li>Keep a separate copy of any local artwork in <code>%LOCALAPPDATA%\com.personal-design-studio.desktop\local-art-05</code></li></ul>
 
 <p><strong>Verify the download</strong> Save both files in one folder, open PowerShell there and run the following commands. A result of <code>True</code> means the checksums match. If you get <code>False</code>, download both files again and retry.</p>
 
-<pre><code>$file = 'Velora-0.5.6-Windows-x64-setup.exe'
+<pre><code>$file = 'Velora-0.5.7-Windows-x64-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected</code></pre>
 
-<p>Back up your library from the gallery’s filter menu. The unencrypted ZIP includes local originals, drafts and preferences. Turn off sync to restore missing items without replacing existing work.</p>
+<p>Open Gallery → Sync settings → Local backup to back up your library. The unencrypted ZIP includes local originals, drafts and preferences. Turn off sync to restore missing items without replacing existing work.</p>
 
 </details>
 

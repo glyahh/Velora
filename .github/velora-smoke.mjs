@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { zipSync, strToU8 } from "fflate";
 import { preview } from "vite";
 import { frontendDigest, publicSourceTree } from "./velora-frontend.mjs";
 
@@ -38,6 +39,15 @@ try {
         if (cmd === "read_library") return { items };
         if (cmd === "read_setting") return localStorage.getItem(args.key);
         if (cmd === "save_setting") { localStorage.setItem(args.key,args.value); return; }
+        if (cmd === "read_asset_details") return [];
+        if (cmd === "read_continuity") return {base:null,personal:{text:"",revision:null,enabled:false},project:null};
+        if (cmd === "read_package") return JSON.parse(sessionStorage.getItem("pack"));
+        if (cmd === "save_record" && args.files) {
+          sessionStorage.setItem("pack", JSON.stringify(args.files));
+          const entry = { ...args.entry, versionKey:"imported", revision:"1" };
+          items.unshift(entry);
+          return entry;
+        }
         if (cmd === "save_record") {
           const entry = { ...args.entry, revision:"2" };
           items[Number(entry.id)] = entry;
@@ -106,6 +116,34 @@ try {
   assert.equal(await page.locator(".cover-zoom[open]").count(),0);
   await page.keyboard.press("Escape");
   await expect(page.locator(".detail-lightbox[open]")).toHaveCount(0);
+  await page.locator(".gallery-search input").fill("");
+  await collect.click();
+  const dialog = page.getByRole("dialog", { name:"收集素材" });
+  await dialog.getByRole("button", { name:"文件", exact:true }).click();
+  await dialog.getByLabel("收集文件", { exact:true }).setInputFiles({
+    name:"示例.zip", mimeType:"application/zip",
+    buffer:Buffer.from(zipSync({
+      "示例/index.html":strToU8('<!doctype html><style media="print">body{color:red}</style><img srcset="图片/示例.svg 1x">'),
+      "示例/图片/示例.svg":strToU8('<svg xmlns="http://www.w3.org/2000/svg" width="42" height="24"/>'),
+    })),
+  });
+  await dialog.getByRole("textbox", { name:"名称" }).fill("离线示例");
+  await dialog.getByRole("button", { name:"保存到画廊" }).click();
+  await page.getByRole("heading", { name:"离线示例", exact:true }).click({ button:"right" });
+  await page.getByRole("menuitem", { name:"查看代码" }).click();
+  const code = page.getByRole("dialog", { name:"组件代码" }).locator("pre");
+  await expect(code).toContainText('<style media="print">');
+  await expect(code).toContainText('srcset="data:image/svg+xml;base64,');
+  await escape();
+  await button("同步设置").click();
+  await expect(page.getByRole("group", { name:"本机备份" })).toBeVisible();
+  await escape();
+  await button("Agent").click();
+  await expect(button("先设置模型")).toBeVisible();
+  await button("选择模型").click();
+  await expect(page.getByRole("dialog", { name:"设置" }).getByLabel("API 地址")).toBeVisible();
+  await button("返回").click();
+  await expect(button("先设置模型")).toBeVisible();
   assert.deepEqual(errors,[]);
   assert.equal(frontendDigest(directory), digest, "Frontend changed during the Edge check");
   if (receipt) {

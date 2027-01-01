@@ -5,8 +5,7 @@ import { Gallery } from "./features/gallery/Gallery";
 import "./studio.css";
 import { isTauri } from "@tauri-apps/api/core";
 import { preloadWater } from "./components/studio/portal/controller";
-
-if (isTauri() && !location.hash) preloadWater();
+import { prepareArtwork } from "./components/studio/portal/artwork";
 
 window.addEventListener("contextmenu", (event) => {
   const target = event.target as HTMLElement | null;
@@ -42,8 +41,11 @@ window.addEventListener("dragstart", (event) => {
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing application root");
 
-createRoot(root).render(
-  <StrictMode>
-    <Gallery />
-  </StrictMode>,
-);
+void prepareArtwork().then(() => {
+  if (isTauri() && !location.hash) preloadWater();
+  createRoot(root).render(
+    <StrictMode>
+      <Gallery />
+    </StrictMode>,
+  );
+});

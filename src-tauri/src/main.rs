@@ -42,6 +42,10 @@ fn local_art(window: WebviewWindow, name: String) -> Result<String, String> {
         "0.mp3" => "c9f9be5110a34bbb13007a07973c2d1b0bf329007d0a15c1df0d89fe4e99a4f8",
         "1.mp3" => "2cd44e9e637bed4d66170c442187c1021f238264605e4888f0a2ea544fc4e1d2",
         "2.mp3" => "1a0b462d73eca8d9de3dfd306e1b837d7a3cd6c0d67428c6efa504da8ef6bc90",
+        "ocean.jpg" => "fd033f0bb5a33ec3b2be0fb2569015880b1528c1f5a790f6b0e33aa5a6df4966",
+        "sky.jpg" => "29a418a254adea5b74ddab6864ce3e766c972608bac0b66bb36b90f922b5ecbb",
+        "landers-peak.webp" => "10089e7d98fb94681152209161e3af245ce90e592b82622f9392841e54d52325",
+        "agent-board.jpg" => "4464cdcaa7abbee411a95eaabf7bb9b8654ec240982a8eedae56673fa1c5540e",
         _ => return Err("未知素材".into()),
     };
     let path = window
@@ -54,10 +58,12 @@ fn local_art(window: WebviewWindow, name: String) -> Result<String, String> {
     if format!("{:x}", Sha256::digest(&raw)) != hash {
         return Err("本机素材已变化".into());
     }
-    let mime = if name.ends_with(".jpg") {
-        "image/jpeg"
-    } else {
+    let mime = if name.ends_with(".webp") {
+        "image/webp"
+    } else if name.ends_with(".mp3") {
         "audio/mpeg"
+    } else {
+        "image/jpeg"
     };
     Ok(format!("data:{mime};base64,{}", STANDARD.encode(raw)))
 }

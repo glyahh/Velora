@@ -116,7 +116,13 @@ struct Preview {
 impl Preview {
     fn resource(&self, session: &str, path: &str) -> Option<&Resource> {
         if self.session == session && self.grant.is_valid() {
-            self.bundle.resources.get(path)
+            if path.contains("%2f") || path.contains("%2F") {
+                return None;
+            }
+            let decoded = percent_encoding::percent_decode_str(path)
+                .decode_utf8()
+                .ok()?;
+            self.bundle.resources.get(decoded.as_ref())
         } else {
             None
         }

@@ -139,6 +139,10 @@ function listTools(config: EngineConfig): Tool[] {
   ];
 }
 
+export function hasNativeModel(config: EngineConfig) {
+  return !!config.native && !!config.models.native;
+}
+
 function selectedModel(config: EngineConfig, tool: Tool) {
   if (tool.id === "cloud") return config.cloud || defaultCloudModel;
   if (tool.id === "codex" || tool.id === "local") return config[tool.id];
@@ -642,6 +646,7 @@ export function AgentEngine({ config, onChange, onNativeSettings, disabled, prob
   function open(next: "tools" | "models", button: HTMLButtonElement) {
     if (writing.current) return;
     trigger.current = button;
+    if (next === "models" && tool.id === "native" && !hasNativeModel(config)) return configure(tool, "models");
     if (panel === next) {
       close(true);
       return;
@@ -673,7 +678,7 @@ export function AgentEngine({ config, onChange, onNativeSettings, disabled, prob
     const status = available === false ? item.id === "cloud" ? "未配置" : "未检测到" : "";
     return <button key={item.id} type="button" data-tool={item.id} className="engine-choice" aria-pressed={active}
       onClick={() => {
-        if (panel === "setup" || available === false || (item.id === "native" && (!config.native || !selectedModel(config, item))) || item.id === "local" && !config.local && !probe.local?.models?.length) {
+        if (panel === "setup" || available === false || (item.id === "native" && !hasNativeModel(config)) || item.id === "local" && !config.local && !probe.local?.models?.length) {
           configure(item, panel === "setup" ? "setup" : "tools");
         }
         else apply({ ...config, provider: item.id });
@@ -796,7 +801,7 @@ export function ReplayModel({config,catalog,change}:{
   config:EngineConfig; catalog:EngineCatalog; change:(next:EngineConfig)=>void
 }){
   const tools=listTools(config).filter(t=>t.id===config.provider || t.custom ||
-    (t.id==="native" ? !!config.native && !!config.models.native : catalog[t.id]?.available || !!config.commands[t.id]))
+    (t.id==="native" ? hasNativeModel(config) : catalog[t.id]?.available || !!config.commands[t.id]))
   const tool=tools.find(t=>t.id===config.provider)??tools[0]
   const model=selectedModel(config,tool)
   const levels=availableEfforts(tool,model,catalog)

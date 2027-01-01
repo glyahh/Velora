@@ -3,11 +3,11 @@
 
 <p align="center"><img src="media/cover.png" width="100%" alt="Velora"></p>
 
-<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.5.6/Velora-0.5.6-Windows-x64-setup.exe"><img src="media/windows-zh.svg" width="264" alt="下载 Windows 版 0.5.6"></a></p>
+<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.5.7/Velora-0.5.7-Windows-x64-setup.exe"><img src="media/windows-zh.svg" width="264" alt="下载 Windows 版 0.5.7"></a></p>
 
 <p align="center"><sub>Velora 是一款为 Windows 设计的本地素材库。收集界面灵感，离线试用交互，再和 Agent 一起打磨细节。</sub></p>
 
-<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.5.6">更新说明</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">历史版本</a></sub></p>
+<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.5.7">更新说明</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">历史版本</a></sub></p>
 
 <p align="center"><a href="#gallery"><picture><source media="(prefers-color-scheme: dark)" srcset="media/tab0-gold.svg"><img src="media/tab0.svg" width="31%" alt="画廊"></picture></a> <a href="#sync"><picture><source media="(prefers-color-scheme: dark)" srcset="media/tab1-gold.svg"><img src="media/tab1.svg" width="31%" alt="云端同步"></picture></a> <a href="#agent"><picture><source media="(prefers-color-scheme: dark)" srcset="media/tab2-gold.svg"><img src="media/tab2.svg" width="31%" alt="Agent 微调"></picture></a></p>
 
@@ -43,6 +43,8 @@
 
 <p>用一句话开始创作，也可以选用画廊里的参考，或导入独立 HTML 文件。在画布上直接改文字，或标出多处细节交给 Agent 一起修改。</p>
 
+<p>首次使用 Agent 前，打开 Agent 的「设置」，配置服务和模型并保存。发送请求可能产生费用。</p>
+
 <blockquote>保留花瓣的轮廓，把红色调深一点。等花完全展开，再沿着最外层的花瓣描一道金边。</blockquote>
 
 <p align="center"><img src="media/agent.png" width="100%" alt="改稿示意，同一朵郁金香的线稿、水彩稿和描金稿"></p>
@@ -61,21 +63,21 @@
 
 <p><strong>Windows 10 / 11 x64</strong><br>运行应用需要 Microsoft Edge WebView2 Runtime。</p>
 
-<p><a href="https://github.com/glyahh/Velora/releases/download/v0.5.6/Velora-0.5.6-Windows-x64-setup.exe">下载安装包</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.5.6/Velora-0.5.6-Windows-x64-setup.exe.sha256">下载校验文件</a></p>
+<p><a href="https://github.com/glyahh/Velora/releases/download/v0.5.7/Velora-0.5.7-Windows-x64-setup.exe">下载安装包</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.5.7/Velora-0.5.7-Windows-x64-setup.exe.sha256">下载校验文件</a></p>
 
 <p><strong>第一次安装</strong>　运行安装包，选好安装目录。</p>
 
 <p><strong>覆盖升级</strong>　先退出应用，把下列文件复制到其他目录备份，再运行新版安装包，选回原安装目录。</p>
 
-<ul><li>素材库所在的整个文件夹 <code>%LOCALAPPDATA%\com.personal-design-studio.desktop\library</code></li><li>安装目录中已有的 <code>studio-config.json</code> 和 <code>studio-names.json</code>。</li></ul>
+<ul><li>素材库所在的整个文件夹 <code>%LOCALAPPDATA%\com.personal-design-studio.desktop\library</code></li><li>安装目录中已有的 <code>studio-config.json</code> 和 <code>studio-names.json</code>。</li><li>如果有本机专用素材，请单独备份此目录 <code>%LOCALAPPDATA%\com.personal-design-studio.desktop\local-art-05</code></li></ul>
 
 <p><strong>核对下载文件</strong>　把安装包和校验文件放在同一个文件夹，在该文件夹打开 PowerShell，运行下面的命令。结果为 <code>True</code> 表示校验值相符。若为 <code>False</code>，请重新下载后再核对。</p>
 
-<pre><code>$file = 'Velora-0.5.6-Windows-x64-setup.exe'
+<pre><code>$file = 'Velora-0.5.7-Windows-x64-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected</code></pre>
 
-<p>在画廊的「筛选和排序」里备份本机素材库。备份包含本机原图、草稿和偏好，ZIP 未加密。关闭同步后恢复，只补回缺失的内容。</p>
+<p>在画廊打开「同步设置」→「本机备份」，点击「备份素材库」。备份包含本机原图、草稿和偏好，ZIP 未加密。关闭同步后恢复，只补回缺失的内容。</p>
 
 </details>
 

@@ -3,11 +3,11 @@
 
 <p align="center"><img src="media/cover.png" width="100%" alt="Velora"></p>
 
-<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.5.6/Velora-0.5.6-Windows-x64-setup.exe"><img src="media/windows-ja.svg" width="264" alt="Windows 版を入手 0.5.6"></a></p>
+<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.5.7/Velora-0.5.7-Windows-x64-setup.exe"><img src="media/windows-ja.svg" width="264" alt="Windows 版を入手 0.5.7"></a></p>
 
 <p align="center"><sub>Windows 用のデザイン素材集。気になる UI を集め、オフラインで動きを試し、Agent と一緒に細部を仕上げられます。</sub></p>
 
-<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.5.6">更新内容</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">過去のバージョン</a></sub></p>
+<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.5.7">更新内容</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">過去のバージョン</a></sub></p>
 
 <p align="center"><a href="#gallery"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ja-tab0-gold.svg"><img src="media/ja-tab0.svg" width="31%" alt="ギャラリー"></picture></a> <a href="#sync"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ja-tab1-gold.svg"><img src="media/ja-tab1.svg" width="31%" alt="クラウド同期"></picture></a> <a href="#agent"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ja-tab2-gold.svg"><img src="media/ja-tab2.svg" width="31%" alt="Agent"></picture></a></p>
 
@@ -43,6 +43,8 @@
 
 <p>一言の依頼から制作を始められます。ギャラリーの参考作品を選んだり、単体の HTML ファイルを読み込んだりすることもできます。キャンバス上で文字を直接編集し、複数の修正箇所にメモを付けて Agent に依頼できます。</p>
 
+<p>初めて Agent を使う前に、Agent の設定でサービスとモデルを指定して保存してください。送信には料金が発生する場合があります。</p>
+
 <blockquote>花びらの形はそのままで、赤をもう少し深く。花が開ききったら、いちばん外側の花びらだけを細い金の線で縁取って。</blockquote>
 
 <p align="center"><img src="media/agent.png" width="100%" alt="鉛筆画、水彩画、金彩で描いたチューリップ"></p>
@@ -61,21 +63,21 @@
 
 <p><strong>Windows 10 / 11 x64</strong><br>Microsoft Edge WebView2 Runtime が必要です。</p>
 
-<p><a href="https://github.com/glyahh/Velora/releases/download/v0.5.6/Velora-0.5.6-Windows-x64-setup.exe">インストーラー</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.5.6/Velora-0.5.6-Windows-x64-setup.exe.sha256">チェックサム</a></p>
+<p><a href="https://github.com/glyahh/Velora/releases/download/v0.5.7/Velora-0.5.7-Windows-x64-setup.exe">インストーラー</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.5.7/Velora-0.5.7-Windows-x64-setup.exe.sha256">チェックサム</a></p>
 
 <p><strong>初回インストール</strong>　インストーラーを実行し、インストール先を選びます。</p>
 
 <p><strong>更新する場合</strong>　アプリを終了し、次の項目を別の場所にバックアップしてください。新しいインストーラーで元のインストール先を選びます。</p>
 
-<ul><li>素材ライブラリのフォルダー全体　<code>%LOCALAPPDATA%\com.personal-design-studio.desktop\library</code></li><li>インストール先にある設定ファイル　<code>studio-config.json</code> と <code>studio-names.json</code>。</li></ul>
+<ul><li>素材ライブラリのフォルダー全体　<code>%LOCALAPPDATA%\com.personal-design-studio.desktop\library</code></li><li>インストール先にある設定ファイル　<code>studio-config.json</code> と <code>studio-names.json</code>。</li><li>端末専用の素材がある場合は、次のフォルダーも別途バックアップしてください <code>%LOCALAPPDATA%\com.personal-design-studio.desktop\local-art-05</code></li></ul>
 
 <p><strong>ダウンロードの確認</strong>　両方のファイルを同じフォルダーに保存し、そこで PowerShell を開いて次のコマンドを実行します。結果が <code>True</code> ならチェックサムは一致しています。<code>False</code> なら両方のファイルをダウンロードし直して再確認してください。</p>
 
-<pre><code>$file = 'Velora-0.5.6-Windows-x64-setup.exe'
+<pre><code>$file = 'Velora-0.5.7-Windows-x64-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected</code></pre>
 
-<p>ギャラリーのフィルターメニューからバックアップできます。暗号化されていない ZIP に元画像、下書き、設定が入ります。同期をオフにして復元すると、不足分だけが追加されます。</p>
+<p>ギャラリーの「同期設定」→「ローカルバックアップ」からライブラリをバックアップできます。暗号化されていない ZIP に元画像、下書き、設定が入ります。同期をオフにして復元すると、不足分だけが追加されます。</p>
 
 </details>
 
