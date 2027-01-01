@@ -31,9 +31,10 @@ jobs:
       - name: Check release branding and download targets
         shell: pwsh
         run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $buildVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $version = $buildVersion.Replace('+', '.')
           $config = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
-          if ($config.version -ne $version) { throw 'Tauri and package versions differ' }
+          if ($config.version -ne $buildVersion) { throw 'Tauri and package versions differ' }
           foreach ($name in 'README.md','README.zh-CN.md','README.ja.md','README.ko.md') {
             $text = Get-Content -LiteralPath $name -Raw
             $download = "/releases/download/v$version/Velora-$version-Windows-x64-setup.exe"
@@ -85,14 +86,15 @@ jobs:
       - name: Verify the release version and generate SHA-256
         shell: pwsh
         run: |
-          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $buildVersion = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $version = $buildVersion.Replace('+', '.')
           $receipt = "$env:VELORA_RUN/windows/package-receipt.json"
           $package = Get-Content -LiteralPath $receipt -Raw | ConvertFrom-Json
           $binary = Get-Item -LiteralPath $package.executable.path
-          if ($binary.VersionInfo.ProductVersion -ne $version) { throw 'Unexpected application version' }
+          if ($package.version -ne $version -or $binary.VersionInfo.ProductVersion -ne $version) { throw 'Unexpected application version' }
           if ((Get-FileHash -LiteralPath $binary.FullName).Hash -ne $package.executable.sha256) { throw 'Packaged executable changed' }
           $setup = Get-Item -LiteralPath $package.installer.path
-          if ($setup.Name -ne "Personal Design Studio_${version}_x64-setup.exe") { throw 'Unexpected installer filename' }
+          if ($setup.Name -ne "Personal Design Studio_${buildVersion}_x64-setup.exe") { throw 'Unexpected installer filename' }
           if ((Get-FileHash -LiteralPath $setup.FullName).Hash -ne $package.installer.sha256) { throw 'Verified installer changed' }
           $setup = Rename-Item -LiteralPath $setup.FullName -NewName "Velora-$version-Windows-x64-setup.exe" -PassThru
           $digest = (Get-FileHash -LiteralPath $setup.FullName -Algorithm SHA256).Hash.ToLowerInvariant()

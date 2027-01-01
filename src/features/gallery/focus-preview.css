@@ -146,13 +146,15 @@
   width: min(736px, 100%);
 }
 .studio-agent:is([data-art], [data-horizon="idle"]) .agent-output .composer.agent-composer:has(.engine) {
-  padding: 14px 6px 6px;
-  gap: 6px 7px;
+  /* Balance visible ink inside the 20px line and 32px toolbar hit areas. */
+  --composer-font-size: 14px;
+  padding: 12px 6px 6px;
+  gap: 2px 7px;
 }
 .studio-agent:is([data-art], [data-horizon="idle"]) .agent-output .agent-composer:has(.engine) :is(textarea, .brief-ink) {
-  font-size: 15px;
+  font-size: var(--composer-font-size);
   line-height: 20px;
-  padding: 0 6px;
+  padding: 0 10px;
   min-height: 1lh;
 }
 .studio-agent[data-art] .agent-output .agent-composer textarea::placeholder {
@@ -160,15 +162,24 @@
   opacity: 1;
 }
 .studio-agent:is([data-art], [data-horizon="idle"]) .agent-composer .engine-key {
-  font-size: 13px;
+  font-size: var(--composer-font-size);
   font-weight: 400;
-  line-height: 18px;
+  line-height: 20px;
 }
 .studio-agent[data-art] .agent-composer :is(.engine-key, .agent-collect > .agent-icon, .agent-compose-actions > .agent-icon:not(.agent-submit)):not(:hover):not([aria-expanded=true]):not([aria-pressed=true]) {
   color: var(--composer-tools);
 }
 .studio-agent:is([data-art], [data-horizon="idle"]) .agent-output .agent-composer .agent-icon { width: 32px; height: 32px; }
 .studio-agent:is([data-art], [data-horizon="idle"]) .agent-composer .agent-collect > .agent-icon svg { width: 20px; height: 20px; }
+/* At higher densities the rounded tips extend past the text edge. Keep the hit area fixed. */
+@media (min-resolution: 1.25dppx) {
+  .studio-agent:is([data-art], [data-horizon="idle"]) .agent-output .composer.agent-composer:has(.engine) {
+    row-gap: 3px;
+  }
+  .studio-agent:is([data-art], [data-horizon="idle"]) .agent-composer .agent-collect > .agent-icon svg {
+    translate: .5px 0;
+  }
+}
 .studio-agent:is([data-art], [data-horizon="idle"]) .agent-composer .agent-compose-actions { gap: 4px; }
 .studio-agent:is([data-art], [data-horizon="idle"]) .agent-output .agent-composer .agent-compose-actions .agent-submit {
   border: 2px solid transparent;

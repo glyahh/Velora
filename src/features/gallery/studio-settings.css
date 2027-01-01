@@ -9,8 +9,7 @@
 .studio-settings-page svg { flex: none; vertical-align: middle; display: block }
 .studio-settings-page [data-icon] { display: inline-grid; place-items: center; flex-shrink: 0 }
 .studio-settings-page [hidden] { display: none!important }
-.studio-settings-page header { position: absolute; inset: 0 0 auto; height: 76px; padding: 0 clamp(20px,3vw,56px); justify-content: flex-end; z-index: 3; pointer-events: none }
-.studio-settings-page header button { pointer-events: auto }
+.studio-settings-page header { position: absolute; inset: 0 0 auto; height: calc(2 * var(--close-y)); padding-right: calc(var(--close-y) - 22px); justify-content: flex-end; z-index: 3 }
 .studio-settings-page .settings-close {
   position: relative; width: 44px; height: 44px; border-radius: 50%; color: #ecf3ff;
 }
@@ -51,7 +50,7 @@
 }
 .studio-settings-page .row { gap: 17px }
 /* One panorama: keep the lunar disk circular while the form width changes. */
-.studio-library dialog.studio-settings-page { --paper: var(--studio-bg); --ease: var(--ease-swiss); --night: #060912; --line: #d2dbfc24; color-scheme: dark; font: 14px var(--font-sans); border-radius: 0; box-shadow: none; --accent: #ffcfb9; --shine: #ffae91; --center: 26.7%; --close-x: calc(100% - clamp(20px,3vw,56px) - 22px); --close-y: 38px; position: fixed; inset: 0; margin: 0; border: 0; padding: 0; max-height: none; max-width: none; width: 100%; height: 100%; color: var(--paper); background: var(--night); isolation: isolate; overflow: auto; opacity: 0; clip-path: circle(0 at var(--close-x) var(--close-y)); transition: opacity .28s,clip-path .65s var(--ease),display .65s allow-discrete,overlay .65s allow-discrete }
+.studio-library dialog.studio-settings-page { --paper: var(--studio-bg); --ease: var(--ease-swiss); --night: #060912; --line: #d2dbfc24; color-scheme: dark; font: 14px var(--font-sans); border-radius: 0; box-shadow: none; --accent: #ffcfb9; --shine: #ffae91; --center: 26.7%; --close-x: calc(100% - var(--close-y)); --close-y: 38px; position: fixed; inset: 0; margin: 0; border: 0; padding: 0; max-height: none; max-width: none; width: 100%; height: 100%; color: var(--paper); background: var(--night); isolation: isolate; overflow: auto; opacity: 0; clip-path: circle(0 at var(--close-x) var(--close-y)); transition: opacity .28s,clip-path .65s var(--ease),display .65s allow-discrete,overlay .65s allow-discrete }
 .studio-library dialog.studio-settings-page::backdrop { background: none; backdrop-filter: none }
 .studio-library dialog.studio-settings-page[open] { display: grid; grid-template-columns: 52% 48%; align-items: safe center; opacity: 1; clip-path: circle(148% at var(--close-x) var(--close-y)) }
 @starting-style{
@@ -91,7 +90,7 @@
   to { visibility: visible; opacity: 1 }
 }
 /* Editing surface, no outer modal. */
-.studio-settings-page .editor { grid-column: 2; width: min(82%,466px); position: relative; margin: clamp(62px,8vh,112px) 0 clamp(34px,7vh,120px); transition: opacity .32s,transform .47s var(--ease); z-index: 2 }
+.studio-settings-page .editor { grid-column: 2; width: min(82%,466px); position: relative; margin: clamp(42px,7vh,100px) 0 clamp(15px,5vh,90px); transition: opacity .32s,transform .47s var(--ease); z-index: 2 }
 .studio-library dialog.studio-settings-page:not([open]) .editor { opacity: 0; transform: translateY(16px) }
 @starting-style{
 .studio-library dialog.studio-settings-page[open] .editor { opacity: 0; transform: translateY(20px) }}
@@ -108,8 +107,15 @@
 .studio-settings-page.personal .orbit { transform: translateX(100%); background: radial-gradient(70% 140% at 50% 146%,#76bfff55,transparent),#ffffff14 }
 .studio-settings-page .studio-settings-form { position: relative; isolation: isolate }
 .studio-settings-page section:has(.menu) { z-index: 3 }
-.studio-settings-page section { position: relative; display: grid; grid-auto-rows: 78px; isolation: isolate; border-radius: 24px; padding: 1px 19px; background: linear-gradient(122deg,#869dcc12 9%,#ffffff04 44%,#e3c6ff09 95%),#141823b3; backdrop-filter: blur(30px) saturate(1.35); box-shadow: 0 12px 28px #02050e30,inset 0 1px 1px #fff1; animation: settings-enter .32s var(--ease) }
+.studio-settings-page section { position: relative; display: grid; height: clamp(277px,43vh,354px); grid-auto-rows: 1fr; isolation: isolate; border-radius: 24px; padding: 1px 19px; background: linear-gradient(122deg,#869dcc12 9%,#ffffff04 44%,#e3c6ff09 95%),#141823b3; backdrop-filter: blur(30px) saturate(1.35); box-shadow: 0 12px 28px #02050e30,inset 0 1px 1px #fff1; animation: settings-enter .32s var(--ease) }
 .studio-settings-page section:after,.studio-settings-page section:before { position: absolute; content: ''; inset: 0; border-radius: inherit; pointer-events: none }
+.studio-settings-page.personal section { grid-template-rows: repeat(4, 1fr) auto }
+.studio-settings-page .taste-text { display: grid; gap: 9px; padding: 6px 0 14px }
+.studio-settings-page .taste-text textarea {
+  width: 100%; height: clamp(54px,9vh,78px); box-sizing: border-box; resize: none;
+  outline: none; border: 0; box-shadow: none; background: #06091268; border-radius: 13px;
+  padding: 11px 14px; color: inherit; font: inherit; line-height: 1.5;
+}
 .studio-settings-page section:before { background: url(./selene/grain.png); opacity: .034; z-index: -1 }
 .studio-settings-page section:after { background: radial-gradient(160px 88px at var(--mx,0) var(--my,55%),#f8dcce96,transparent),linear-gradient(136deg,#d2e1fc41,#d3c1dc21 40%,#ffffff0e 61%,#b8bdce30); padding: 1px; mask: linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0); mask-composite: exclude }
 @keyframes settings-enter{from{ opacity: .2; transform: translateY(5px)}to{ opacity: 1; transform: none}}
@@ -182,7 +188,7 @@
 }
 @media(min-width:1560px){
 .studio-settings-page .editor { width: min(77%,540px) }
-.studio-settings-page section { grid-auto-rows: 85px }}
+}
 @media(max-width:980px){
 .studio-library dialog.studio-settings-page[open] { grid-template-columns: 49% 51% }
 .studio-library dialog.studio-settings-page { --center: 24% }
@@ -192,30 +198,29 @@
 .studio-settings-page .world { width: min(100svh,79vw) }}
 @media(min-width:741px) and (max-height:590px){
 .studio-library dialog.studio-settings-page { --close-y: 27.5px }
-.studio-settings-page header { height: 55px }
 .studio-settings-page .identity { margin-bottom: 13px }
 .studio-settings-page h1 { font-size: 30px }
 .studio-settings-page .emblem { height: 34px; width: 38px }
-.studio-settings-page .editor { margin: 40px 0 24px }
+.studio-settings-page .editor { margin: 38px 0 12px }
 .studio-settings-page .tabs { margin-bottom: 14px }
-.studio-settings-page section { grid-auto-rows: 66px }
 .studio-settings-page footer { margin-top: 16px }}
 @media(max-width:740px){
 .studio-library dialog.studio-settings-page[open] { display: block }
-.studio-library dialog.studio-settings-page { --close-x: calc(100% - 34px); --close-y: 28px }
-.studio-settings-page header { height: 56px; padding: 0 12px }
+.studio-library dialog.studio-settings-page { --close-y: 28px }
 
-.studio-settings-page .art { position: relative; height: clamp(247px,calc(100svh - 386px),490px); max-height: 95vw; min-height: 235px; container-type: size }
+.studio-settings-page .art { position: relative; height: clamp(142px,100svh - 490px,490px); max-height: 95vw; container-type: size }
 .studio-settings-page .world { width: 116cqh; top: 57%; left: 50% }
 .studio-settings-page .world>img { mask-image: linear-gradient(90deg,transparent,black 12% 62%,transparent 78%) }
 .studio-settings-page .art:after { background: linear-gradient(0deg,#060912 0%,#060912c2 11%,transparent 35%,transparent 79%,#0609124d 100%) }
-.studio-settings-page .editor { width: min(90%,464px); margin: -27px auto 0; padding: 0 0 22px }
+.studio-settings-page .editor { width: min(90%,464px); margin: -16px auto 0; padding: 0 0 22px }
 .studio-settings-page .identity { justify-content: center; gap: 7px; margin: 0 auto 15px; position: relative; z-index: 1 }
 .studio-settings-page .emblem { width: 32px; height: 30px }
 .studio-settings-page h1 { font-size: 28px; letter-spacing: -1.6px }
 .studio-settings-page .tabs { margin-bottom: 15px }
 .studio-settings-page .tabs button { height: 35px; font-size: 12.5px; gap: 8px }
-.studio-settings-page section { grid-auto-rows: 69px; padding-inline: 15px; border-radius: 20px }
+.studio-settings-page section { height: 291px; padding-inline: 15px; border-radius: 20px }
+.studio-settings-page .taste-text { padding: 5px 0 12px }
+.studio-settings-page .taste-text textarea { height: 66px }
 .studio-settings-page .line { padding-left: 45px }
 .studio-settings-page .line label img { width: 31px; height: 31px }
 .studio-settings-page .line+.line:before { left: 45px }
@@ -237,6 +242,8 @@
 .studio-settings-page footer .row { gap: 16px }
 .studio-settings-page .studio-settings-result { top: 51px; font-size: 12px }
 }
+@media(max-width:420px){
+.studio-settings-page .taste-text { font-size: 13px }}
 @media(max-width:360px){
 .studio-settings-page .switches label { font-size: 11px }
 .studio-settings-page .switches input { margin: 0 }
@@ -252,7 +259,6 @@
 .studio-settings-page fieldset { margin: 0; padding: 0; border: 0; min-width: 0; }
 .studio-settings-page .emblem, .studio-settings-page .trace { max-width: none; }
 .studio-settings-page .world > img { max-width: none; }
-.studio-settings-page header { pointer-events: auto; }
 .studio-settings-page .menu { max-height: min(245px, 38vh); overflow-y: auto; scrollbar-width: thin; }
 .studio-settings-page .menu [role=option] { overflow-wrap: anywhere; }
 .studio-settings-page .line:has(.menu) { z-index: 2; }

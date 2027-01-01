@@ -54,11 +54,30 @@ fn main() {
         "load_cover",
     ]);
     let attributes = tauri_build::Attributes::new().app_manifest(manifest);
-    // Cargo uses SemVer metadata. Windows displays the patch train as a fourth field.
-    if let Some((version, revision)) = env!("CARGO_PKG_VERSION").split_once('+') {
-        if revision.parse::<u16>().is_ok() {
-            std::env::set_var("CARGO_PKG_VERSION", format!("{version}.{revision}"));
-        }
-    }
     tauri_build::try_build(attributes).expect("failed to build the Tauri application");
+    if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
+        windows_version_strings();
+    }
+}
+
+// Tauri puts numeric build metadata in the fourth Windows version field,
+// but writes the original SemVer string in both Explorer labels.
+fn windows_version_strings() {
+    let version = env!("CARGO_PKG_VERSION");
+    let Some((base, revision)) = version.split_once('+') else {
+        return;
+    };
+    let revision: u16 = revision.parse().expect("invalid Windows build number");
+    let file = std::path::PathBuf::from(std::env::var_os("OUT_DIR").unwrap()).join("resource.rc");
+    let mut rc = std::fs::read_to_string(&file).expect("missing Tauri resource script");
+    for key in ["FileVersion", "ProductVersion"] {
+        let old = format!(r#"VALUE "{key}", "{version}""#);
+        assert!(rc.contains(&old), "missing Tauri {key} resource");
+        rc = rc.replace(&old, &format!(r#"VALUE "{key}", "{base}.{revision}""#));
+    }
+    std::fs::write(&file, rc).expect("cannot write Windows version labels");
+    // Recompile the same resource. Tauri already emitted the linker directive.
+    embed_resource::compile_for(file, std::iter::empty::<&str>(), embed_resource::NONE)
+        .manifest_required()
+        .expect("cannot compile Windows version labels");
 }

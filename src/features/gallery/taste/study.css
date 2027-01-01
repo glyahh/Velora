@@ -1209,15 +1209,37 @@
       bottom: 14px;
     }
   }
+  main:has(> #home) {
+    padding-block: max(60px, 7vh);
+  }
+  main:has(> #home) > header {
+    position: absolute;
+    inset: 0 16px auto;
+    margin: 0;
+  }
   #home {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    column-gap: 10px;
     margin: auto;
     text-align: center;
     background: #fff9;
     border-radius: 28px;
     padding: 34px;
   }
-  #home h1 {
-    margin-bottom: 20px;
+  #home p {
+    grid-column: 1 / -1;
+    margin-bottom: 16px;
+  }
+  #home button {
+    min-width: max-content;
+    font-size: 14px;
+    padding-inline: 16px;
+  }
+  @media (max-width: 400px) {
+    #home {
+      padding-inline: 16px;
+    }
   }
   @media (max-width: 850px), (max-aspect-ratio: 1/1) {
     main {
@@ -1534,9 +1556,6 @@
       opacity: 0;
       scale: 0.91;
     }
-  }
-  #home p {
-    margin-bottom: 16px;
   }
   .heart i {
     position: absolute;

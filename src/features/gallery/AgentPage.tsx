@@ -592,16 +592,22 @@ export function AgentPage({
   const briefField = useRef<HTMLTextAreaElement>(null);
   const ink = useRef<HTMLDivElement>(null);
   const inline=!!links.length && !generating && /https?:\/\//i.test(draft.brief);
-  function syncInk() {
-    if (ink.current && briefField.current) ink.current.scrollTop = briefField.current.scrollTop;
+  function syncBriefScroll() {
+    const field = briefField.current;
+    if (!field) return;
+    const { scrollTop, scrollHeight, clientHeight } = field;
+    if (ink.current) ink.current.scrollTop = scrollTop;
+    const wrapper = field.parentElement!;
+    wrapper.toggleAttribute("data-fade-top", scrollTop > 1);
+    wrapper.toggleAttribute("data-fade-bottom", scrollHeight - clientHeight - scrollTop > 1);
   }
-  useLayoutEffect(syncInk, [inline, draft.brief]);
+  useLayoutEffect(syncBriefScroll, [inline, draft.brief, generating]);
   useLayoutEffect(() => {
-    if (!inline || !briefField.current) return;
-    const observer = new ResizeObserver(syncInk);
+    if (!briefField.current) return;
+    const observer = new ResizeObserver(syncBriefScroll);
     observer.observe(briefField.current);
     return () => observer.disconnect();
-  }, [inline]);
+  }, []);
   function editBrief(value:string) {
     setWeb("")
     if(!value.startsWith(taste.creation) || /字体|衬线|字号|排版|\bfont/i.test(value.slice(taste.creation.length))) setTrial(undefined);
@@ -1234,7 +1240,7 @@ export function AgentPage({
       if (!started) { await closeReview(id); job.finish(); }
     }
   }
-  function previewSubmission(retry?: Replay) {
+  function previewReplay(retry: Replay) {
     setPendingRetry(retry);
     setWeb("发送预演");
   }
@@ -1430,7 +1436,7 @@ export function AgentPage({
     }
   }
   function submit() {
-    if (controlsDisabled || panel || visual.open || composing.current || annotations.editing) return;
+    if (controlsDisabled || panel || pendingRetry || visual.open || composing.current || annotations.editing) return;
     if (!instruction.trim() && !notes.length) {
       reportFailure("请输入制作要求");
       return;
@@ -1439,7 +1445,7 @@ export function AgentPage({
     if(!reviewEngine.model)return reportFailure("请选择具体模型");
     if(viewId)return reportFailure("请先采用当前稿或返回原稿");
     if(active&&!canSave)return reportFailure("请等待原稿加载完成");
-    previewSubmission();
+    void generate();
   }
   function startExtraction(initial: string) {
     if (needsNativeSetup) { setPanel(undefined); return configureNative(); }
@@ -1613,7 +1619,7 @@ export function AgentPage({
               switchBranch={switchBranch}
               settings={{config,catalog,method,latest:turn===thread.path.at(-1),editing:!!turn.input?.version}}
               resend={!referenceTurn && !busy && !visual.open && !annotations.open && !panel &&
-                turn.input && turn.result.state!=="running" ? (text,options)=>previewSubmission({turn,text,...options}) : undefined}
+                turn.input && turn.result.state!=="running" ? (text,options)=>previewReplay({turn,text,...options}) : undefined}
               live={live?.id === turn.id ? live : undefined}
               versions={draft.versions}
               activeId={active?.id}
@@ -1728,7 +1734,7 @@ export function AgentPage({
               </div>}
             <textarea
               ref={briefField}
-              onScroll={syncInk}
+              onScroll={syncBriefScroll}
               rows={1}
               aria-label="制作要求"
               placeholder={empty && activeStyles.length ? "发送消息 · " + activeStyles.map(style => style.name).join("、") : "发送消息"}
@@ -1741,7 +1747,7 @@ export function AgentPage({
                 if (event.key !== "Enter" || event.shiftKey || composing.current ||
                     event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
                 event.preventDefault();
-                event.currentTarget.form?.requestSubmit();
+                if (!event.repeat) event.currentTarget.form?.requestSubmit();
               }}
               onPaste={(event) => {
                 if (event.clipboardData.files.length) {
@@ -1773,16 +1779,16 @@ export function AgentPage({
           <ImportWork key={slot} file={importFile} open={async (data:Partial<Draft>, current:()=>boolean)=>{
             if(await flush() && current()){reset({...blank(),...data});setWeb("")}
           }}/>
-          {web && <WebStudio key={slot} start={web} confirmSend={()=>void generate(method,pendingRetry)}
-            material={requestBrief(pendingRetry?.text ?? draft.brief)}
-            receipt={[
+          {web && <WebStudio key={slot} start={web} confirmSend={()=>{ if (pendingRetry) void generate(method, pendingRetry); }}
+            material={pendingRetry && requestBrief(pendingRetry.text)}
+            receipt={pendingRetry && [
               target.provider === "native" ? [target.native?.endpoint,destination.model].filter(Boolean).join(" · ") : destination.label,
-              (pendingRetry?.method ?? method)==="直接创作"?"1 次":"最多 2 次",
-              pendingRetry ? pendingRetry.turn.input?.version && "原稿 v"+pendingRetry.turn.input.version : active && "原稿 v"+active.number,
-              (pendingRetry ? pendingRetry.files.length : links.length||chosen.length||manualReference||plate) && "参考资料",
-              !pendingRetry && extraFrame && "本稿实拍",
-              (pendingRetry ? pendingRetry.turn.input?.annotations?.length : notes.length) && "标注",
-              instructions && "偏好", !pendingRetry?.engine && share ? "允许回传实拍":"不回传实拍",
+              (pendingRetry.method ?? method)==="直接创作"?"1 次":"最多 2 次",
+              pendingRetry.turn.input?.version && "原稿 v"+pendingRetry.turn.input.version,
+              pendingRetry.files.length && "参考资料",
+              pendingRetry.turn.input?.annotations?.length && "标注",
+              instructions && "偏好",
+              !pendingRetry.engine && share ? "允许回传实拍":"不回传实拍",
             ].filter(Boolean).join(" · ")} draft={draft} active={canSave?active:null}
             engine={reviewEngine} composer={composer} field={briefField} home={empty} review={method} mode={setMethod} share={share} toggle={allowFrames}
             close={()=>setWeb("")}/>}
