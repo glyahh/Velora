@@ -7,7 +7,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { frontendDigest } from "./velora-frontend.mjs";
-import { checkBundledExecutable, verifyEmbedded, verifyInstallPackage } from "./velora-windows.mjs";
+import { checkBundledExecutable, verifyEmbedded, verifyInstallPackage, windowsVersionTemplate } from "./velora-windows.mjs";
+
+test("numeric build revisions appear in Windows labels without changing installer comparison", () => {
+  const source = [
+    'VIAddVersionKey "FileVersion" "${VERSION}"',
+    'VIAddVersionKey "ProductVersion" "${VERSION}"',
+    'WriteRegStr SHCTX "${UNINSTKEY}" "DisplayVersion" "${VERSION}"',
+    'nsis_tauri_utils::SemverCompare "${VERSION}" $ExistingVersion',
+  ].join("\n");
+  const output = windowsVersionTemplate(source);
+  assert.equal(output.match(/VERSIONWITHBUILD/g)?.length, 3);
+  assert.equal(windowsVersionTemplate("\uFEFF" + source), output);
+  assert.ok(output.endsWith('SemverCompare "${VERSION}" $ExistingVersion'));
+  assert.throws(() => windowsVersionTemplate(source.replace("FileVersion", "FileLabel")), /FileVersion/);
+});
 
 function fixture(t) {
   const scratch = mkdtempDisposableSync(join(tmpdir(), "velora-package-check-"));

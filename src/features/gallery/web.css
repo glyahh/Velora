@@ -124,10 +124,7 @@
 .w-lens span,.w-lens b{transition:opacity .18s}
 .w-tray footer button.w-lens[data-quiet=true]{width:52px;padding-inline:8.5px}
 .w-lens[data-quiet=true] :is(span,b){opacity:0}
-.studio-settings-page.personal section[aria-label="创作偏好"]{grid-auto-rows:auto;grid-template-rows:repeat(4,clamp(46px,7vh,66px)) auto}
-.studio-settings-page .taste-text{display:grid;gap:9px;padding:9px 0 18px}
-.studio-settings-page .taste-text textarea{width:100%;box-sizing:border-box;resize:none;outline:none;border:0;box-shadow:none;background:#06091268;border-radius:13px;padding:11px 14px;color:inherit;font:inherit;line-height:1.5}
-@media(max-width:420px){.w-tray footer button.w-lens{height:46px;font-size:14px;gap:5px}.studio-settings-page .taste-text{font-size:13px}}
+@media(max-width:420px){.w-tray footer button.w-lens{height:46px;font-size:14px;gap:5px}}
 @media(max-width:415px){
  .studio-agent[data-art]:not([data-focused]) .agent-columns[data-chat=true][data-history=false] .agent-output{
    padding-inline:var(--draft-gutter);
@@ -156,9 +153,6 @@
 @media(prefers-reduced-motion:reduce){.w-tray footer button.w-lens,.w-lens *{animation:none!important;transition:none!important}}
 
 
-@media(max-width:740px){
- .studio-settings-page.personal .art{height:clamp(215px,100svh - 566px,390px);min-height:215px}
-}
 .w-tray .w-receipt{font-size:13px}
 .w-receipt>span{gap:10px;overflow-wrap:anywhere}
 .w-receipt>div{gap:3px;flex:none}

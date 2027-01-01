@@ -244,6 +244,9 @@
   & .toggle {
     margin-left: auto;
   }
+  & .heading .toggle + .close {
+    margin-left: 0;
+  }
   & .providers {
     display: grid;
     grid-template-columns: 1fr 1fr;

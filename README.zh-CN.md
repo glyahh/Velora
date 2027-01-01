@@ -3,11 +3,11 @@
 
 <p align="center"><img src="media/cover.png" width="100%" alt="Velora"></p>
 
-<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.5.5/Velora-0.5.5-Windows-x64-setup.exe"><img src="media/windows-zh.svg" width="264" alt="下载 Windows 版 0.5.5"></a></p>
+<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.5.6/Velora-0.5.6-Windows-x64-setup.exe"><img src="media/windows-zh.svg" width="264" alt="下载 Windows 版 0.5.6"></a></p>
 
 <p align="center"><sub>Velora 是一款为 Windows 设计的本地素材库。收集界面灵感，离线试用交互，再和 Agent 一起打磨细节。</sub></p>
 
-<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.5.5">更新说明</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">历史版本</a></sub></p>
+<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.5.6">更新说明</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">历史版本</a></sub></p>
 
 <p align="center"><a href="#gallery"><picture><source media="(prefers-color-scheme: dark)" srcset="media/tab0-gold.svg"><img src="media/tab0.svg" width="31%" alt="画廊"></picture></a> <a href="#sync"><picture><source media="(prefers-color-scheme: dark)" srcset="media/tab1-gold.svg"><img src="media/tab1.svg" width="31%" alt="云端同步"></picture></a> <a href="#agent"><picture><source media="(prefers-color-scheme: dark)" srcset="media/tab2-gold.svg"><img src="media/tab2.svg" width="31%" alt="Agent 微调"></picture></a></p>
 
@@ -61,7 +61,7 @@
 
 <p><strong>Windows 10 / 11 x64</strong><br>运行应用需要 Microsoft Edge WebView2 Runtime。</p>
 
-<p><a href="https://github.com/glyahh/Velora/releases/download/v0.5.5/Velora-0.5.5-Windows-x64-setup.exe">下载安装包</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.5.5/Velora-0.5.5-Windows-x64-setup.exe.sha256">下载校验文件</a></p>
+<p><a href="https://github.com/glyahh/Velora/releases/download/v0.5.6/Velora-0.5.6-Windows-x64-setup.exe">下载安装包</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.5.6/Velora-0.5.6-Windows-x64-setup.exe.sha256">下载校验文件</a></p>
 
 <p><strong>第一次安装</strong>　运行安装包，选好安装目录。</p>
 
@@ -71,7 +71,7 @@
 
 <p><strong>核对下载文件</strong>　把安装包和校验文件放在同一个文件夹，在该文件夹打开 PowerShell，运行下面的命令。结果为 <code>True</code> 表示校验值相符。若为 <code>False</code>，请重新下载后再核对。</p>
 
-<pre><code>$file = 'Velora-0.5.5-Windows-x64-setup.exe'
+<pre><code>$file = 'Velora-0.5.6-Windows-x64-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected</code></pre>
 
@@ -124,7 +124,7 @@ node .github/velora-windows.mjs package "$run/edge-receipt.json" "$run/windows"<
 
 <p>首次连接或切换同步位置时，Velora 会列出待上传、待取回和有冲突的作品，确认后再同步。</p>
 
-<p>在发送预演中核对接收方和材料，再确认发送。根据你的选择，工具可能收到代码、制作要求、标注、参考资料、偏好和画面截图。费用以服务商为准。色相、饱和度和亮度可以在本机直接调整。</p>
+<p>点击发送或按 Enter 即可开始创作。重新发送历史消息时仍需确认。根据你的选择，工具可能收到代码、制作要求、标注、参考资料、偏好和画面截图。费用以服务商为准。色相、饱和度和亮度可以在本机直接调整。</p>
 
 </details>
 

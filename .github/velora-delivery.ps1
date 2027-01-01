@@ -52,6 +52,13 @@ function New-DeliveryPackage($Run, $Browser) {
     if ($package.frontend.entry -cne $Browser.Entry) {
         throw 'The package receipt is for a different browser acceptance run.'
     }
+    $version = (Get-Content -Raw -LiteralPath "$PSScriptRoot/../package.json" | ConvertFrom-Json).version.Replace('+', '.')
+    foreach ($path in $package.executable.path, $package.installer.path) {
+        $info = (Get-Item -LiteralPath $path).VersionInfo
+        if ($package.version -ne $version -or $info.ProductVersion -ne $version -or $info.FileVersion -ne $version) {
+            throw "Expected Windows version $version on $path"
+        }
+    }
     $install = @{ Installer = $package.installer.path; PackageReceipt = $receipt; Node = $Run.Node; VerifyOnly = $true }
     $verified = & "$PSScriptRoot/velora-install.ps1" @install | ConvertFrom-Json
     [pscustomobject]@{ Receipt = $receipt; Package = $package; Verified = $verified }

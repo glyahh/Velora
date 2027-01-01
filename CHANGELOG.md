@@ -1,5 +1,12 @@
 # Changes
 
+## [Velora 0.5.6](https://github.com/glyahh/Velora/releases/tag/v0.5.6)
+
+- Align the message text with the attachment icon on the Agent home screen and in the workspace. The input starts at one line and grows upward as you type.
+- Start creating with one click or Enter. Resending a previous message still asks for confirmation.
+- Keep tabs in place when switching settings or changing how you collect a reference. The save button stays visible in short, narrow windows.
+- Center preference test confirmations, align the settings and sync close buttons, and match the expanded search field to the gallery toolbar.
+
 ## [Velora 0.5.5](https://github.com/glyahh/Velora/releases/tag/v0.5.5)
 
 - Start with a prompt or import a self-contained HTML file. Edit text directly on the canvas and annotate other details for Agent.

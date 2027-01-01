@@ -734,7 +734,6 @@ body:has(.studio-notice .notice-retry) .library-dock .library-retry {
   letter-spacing: -.035em;
   line-height: 1.4;
 }
-.studio-library dialog.sync-panel .heading .close { margin-left: 0; }
 .studio-library dialog:is(.library-sheet:has(.collect-form,.taste-panel),.sync-panel)::backdrop {
   background: #43372424;
   backdrop-filter: blur(8px);
@@ -941,7 +940,8 @@ body:has(.studio-notice .notice-retry) .library-dock .library-retry {
   .library-dock { padding: 4px; gap: 2px; }
   .library-dock button { width: clamp(31px, 15cqw, 38px); height: 36px; }
   .library-dock .collect-button { margin-left: 2px; }
-  .library-bottom .gallery-topbar { width: min(220px, 95cqw); }
+  /* Let the dock determine the width, independent of the search input's intrinsic size. */
+  .library-bottom .gallery-topbar[data-compact=false] { contain: inline-size; width: 100%; }
   .library-mast, .studio-library .gallery-scroll { width: calc(100% - 24px); }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -1079,7 +1079,7 @@ body:has(.studio-notice .notice-retry) .library-dock .library-retry {
   font-size:13px; cursor:pointer; min-width:0;
 }
 .create-asset .local-picker {
-  height:70px; justify-content:center; background:#ebe7de65;
+  justify-content:center; background:#ebe7de65;
   border:1px dashed var(--studio-border-strong); border-radius:13px; padding:14px;
 }
 .local-picker span {white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
@@ -1113,14 +1113,16 @@ body:has(.studio-notice .notice-retry) .library-dock .library-retry {
 .create-asset .collect-actions[data-link] button {margin:0; justify-content:center; min-height:40px; border-radius:12px}
 .create-asset .collect-actions[data-link] .collect-link {background:#ffffff90; border:1px solid var(--studio-border)}
 .create-asset .local-picker[data-folder]:not([hidden]) {
-  flex-direction:column; gap:12px; height:clamp(104px,21dvh,146px); background:#ede7de80; border-color:#bcaa94;
+  flex-direction:column; gap:12px; background:#ede7de80; border-color:#bcaa94;
 }
 .local-picker[data-folder] span {max-width:100%}
 .local-picker[data-folder] svg {width:34px;height:34px;color:var(--studio-accent)}
 .create-asset .local-picker[data-dragging]:not([hidden]) {background:var(--studio-accent-soft);border-color:var(--studio-accent)}
+/* Reserve the link form's space so switching tabs never moves the tab row. */
+.library-sheet .create-asset :is(.local-picker, textarea[name=code]) { height: 200.5px; }
 .library-sheet .create-asset textarea[name=code] {
   background:#262423;color:#ffdfbd; padding:14px; border-radius:13px;
-  font:13px/1.7 Consolas,monospace; white-space:pre;min-height:150px;
+  font:13px/1.7 Consolas,monospace; white-space:pre;
 }
 .library-sheet .create-asset textarea[name=code]::placeholder {color:#d6cbbc}
 .create-asset .collect-actions[data-link] .studio-btn-primary {width:100%;margin:0}

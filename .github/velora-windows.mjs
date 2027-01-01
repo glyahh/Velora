@@ -101,6 +101,16 @@ export function checkBundledExecutable(compiled, bundled) {
   );
 }
 
+export function windowsVersionTemplate(script) {
+  for (const field of ["FileVersion", "ProductVersion", "DisplayVersion"]) {
+    const key = '"' + field + '" "${VERSION}"';
+    assert.equal(script.split(key).length, 2, "Expected one NSIS " + field + " field");
+    script = script.replace(key, '"' + field + '" "${VERSIONWITHBUILD}"');
+  }
+  // The Tauri template writer adds its own UTF-8 BOM.
+  return script.replace(/^\uFEFF/, "");
+}
+
 export async function packageWindows({ approved, evidence, verifyInput, cache }) {
   const gallery = "src/features/gallery";
   const localMedia = readdirSync(join(root, gallery), { recursive: true })
@@ -153,10 +163,24 @@ export async function packageWindows({ approved, evidence, verifyInput, cache })
   renameSync(detached, executable);
   const embedded = verifyEmbedded(executable, directory);
   assert(readFileSync(executable).equals(compiled), "Executable changed during frontend verification");
-  run(["bundle", "--target", target, "--features", "tauri/custom-protocol", "--bundles", "nsis", "--config", config]);
+  const version = nativeConfig.version;
+  const displayVersion = version.replace(/\+(\d+)$/, ".$1");
+  const bundle = () => run(["bundle", "--target", target, "--features", "tauri/custom-protocol", "--bundles", "nsis", "--config", config]);
+  bundle();
   await check();
+  if (displayVersion !== version) {
+    // Use Tauri's generated template and keep SemVer intact for installer logic.
+    const generated = join(release, "nsis", "x64", "installer.nsi");
+    const template = join(evidence, "windows-version.nsi");
+    const script = readFileSync(generated, "utf8");
+    writeFileSync(template, windowsVersionTemplate(script), { flag: "wx" });
+    const override = frontendOverride(directory);
+    override.bundle = { windows: { nsis: { template } } };
+    writeFileSync(config, JSON.stringify(override));
+    bundle();
+    await check();
+  }
   const nsis = join(release, "bundle", "nsis");
-  const version = json(join(root, "src-tauri/tauri.conf.json")).version;
   const installers = readdirSync(nsis).filter(name => name.endsWith(`_${version}_x64-setup.exe`));
   assert.equal(installers.length, 1, "Expected exactly one NSIS release candidate");
   const installer = join(nsis, installers[0]);
@@ -181,7 +205,7 @@ export async function packageWindows({ approved, evidence, verifyInput, cache })
     compiledSha256: createHash("sha256").update(compiled).digest("hex"),
     executable: { path: payload, sha256: executableSha256 },
     installer: { path: installer, sha256: installerSha256 },
-    version,
+    version: displayVersion,
   };
   writeFileSync(join(evidence, "package-receipt.json"), JSON.stringify(receipt, null, 2), { flag: "wx" });
   console.log("Verified Windows package:", installer);

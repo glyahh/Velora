@@ -3,11 +3,11 @@
 
 <p align="center"><img src="media/cover.png" width="100%" alt="Velora"></p>
 
-<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.5.5/Velora-0.5.5-Windows-x64-setup.exe"><img src="media/windows-ja.svg" width="264" alt="Windows 版を入手 0.5.5"></a></p>
+<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.5.6/Velora-0.5.6-Windows-x64-setup.exe"><img src="media/windows-ja.svg" width="264" alt="Windows 版を入手 0.5.6"></a></p>
 
 <p align="center"><sub>Windows 用のデザイン素材集。気になる UI を集め、オフラインで動きを試し、Agent と一緒に細部を仕上げられます。</sub></p>
 
-<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.5.5">更新内容</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">過去のバージョン</a></sub></p>
+<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.5.6">更新内容</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">過去のバージョン</a></sub></p>
 
 <p align="center"><a href="#gallery"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ja-tab0-gold.svg"><img src="media/ja-tab0.svg" width="31%" alt="ギャラリー"></picture></a> <a href="#sync"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ja-tab1-gold.svg"><img src="media/ja-tab1.svg" width="31%" alt="クラウド同期"></picture></a> <a href="#agent"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ja-tab2-gold.svg"><img src="media/ja-tab2.svg" width="31%" alt="Agent"></picture></a></p>
 
@@ -61,7 +61,7 @@
 
 <p><strong>Windows 10 / 11 x64</strong><br>Microsoft Edge WebView2 Runtime が必要です。</p>
 
-<p><a href="https://github.com/glyahh/Velora/releases/download/v0.5.5/Velora-0.5.5-Windows-x64-setup.exe">インストーラー</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.5.5/Velora-0.5.5-Windows-x64-setup.exe.sha256">チェックサム</a></p>
+<p><a href="https://github.com/glyahh/Velora/releases/download/v0.5.6/Velora-0.5.6-Windows-x64-setup.exe">インストーラー</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.5.6/Velora-0.5.6-Windows-x64-setup.exe.sha256">チェックサム</a></p>
 
 <p><strong>初回インストール</strong>　インストーラーを実行し、インストール先を選びます。</p>
 
@@ -71,7 +71,7 @@
 
 <p><strong>ダウンロードの確認</strong>　両方のファイルを同じフォルダーに保存し、そこで PowerShell を開いて次のコマンドを実行します。結果が <code>True</code> ならチェックサムは一致しています。<code>False</code> なら両方のファイルをダウンロードし直して再確認してください。</p>
 
-<pre><code>$file = 'Velora-0.5.5-Windows-x64-setup.exe'
+<pre><code>$file = 'Velora-0.5.6-Windows-x64-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected</code></pre>
 
@@ -124,7 +124,7 @@ node .github/velora-windows.mjs package "$run/edge-receipt.json" "$run/windows"<
 
 <p>初回接続時や同期先を変更したときは、アップロード、ダウンロード、競合の一覧を確認してから同期できます。</p>
 
-<p>送信プレビューで送信先と内容を確認してから送信します。選択に応じて、コード、指示、注釈、参考資料、好みの設定、スクリーンショットがツールに渡ります。料金は各サービスでご確認ください。色相、彩度、明るさは端末上で調整できます。</p>
+<p>送信ボタンをクリックするか Enter キーを押すと制作が始まります。過去のメッセージを再送する際は確認が必要です。選択に応じて、コード、指示、注釈、参考資料、好みの設定、スクリーンショットがツールに渡ります。料金は各サービスでご確認ください。色相、彩度、明るさは端末上で調整できます。</p>
 
 </details>
 
