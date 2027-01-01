@@ -126,13 +126,15 @@ pub fn valid_member(path: &str) -> bool {
     valid_path(path, 255)
 }
 
+// Package members are virtual keys, never extracted as Windows filenames.
 fn valid_path(path: &str, max_bytes: usize) -> bool {
     path.len() <= max_bytes
         && path.split('/').all(|segment| {
             !segment.is_empty()
                 && !segment.starts_with('.')
-                && segment
-                    .bytes()
-                    .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.'))
+                && segment.chars().all(|c| {
+                    c.is_ascii_alphanumeric()
+                        || matches!(c, '-' | '_' | '.' | '\u{3400}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{20000}'..='\u{2fa1f}' | '\u{30000}'..='\u{3347f}')
+                })
         })
 }

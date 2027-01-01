@@ -1,5 +1,6 @@
-// Only these three local files may be embedded. A clean checkout uses the
-// existing animated shader with a procedural base and no sample card.
+import { invoke, isTauri } from "@tauri-apps/api/core";
+
+// Local builds can bundle the artwork. Public builds only read verified local files.
 const images = import.meta.glob<string>("./{sky.jpg,ocean.jpg,landers-peak.webp}", {
   eager: true, query: "?url", import: "default",
 });
@@ -86,5 +87,22 @@ function sources() {
   return { sky: sky ?? portrait(), ocean: ocean ?? base.toDataURL("image/jpeg", .93) };
 }
 
-export const { sky, ocean } = sources();
-export const mountain = images["./landers-peak.webp"];
+export let sky: string;
+export let ocean: string;
+export let mountain: string | undefined;
+export let boardImage = import.meta.glob<string>("/src/features/gallery/agent-board.jpg", {
+  eager: true, query: "?url", import: "default",
+})["/src/features/gallery/agent-board.jpg"];
+
+export async function prepareArtwork() {
+  if (isTauri()) {
+    await Promise.all(["sky.jpg", "ocean.jpg", "landers-peak.webp", "agent-board.jpg"].map(async name => {
+      const url = await invoke<string>("local_art", { name }).catch(() => null);
+      if (!url) return;
+      if (name === "agent-board.jpg") boardImage = url;
+      else images["./" + name] = url;
+    }));
+  }
+  ({ sky, ocean } = sources());
+  mountain = images["./landers-peak.webp"];
+}

@@ -1,5 +1,13 @@
 # Changes
 
+## [Velora 0.5.7](https://github.com/glyahh/Velora/releases/tag/v0.5.7)
+
+- Keep print styles and responsive images working when copied HTML is opened offline.
+- Import folders and ZIP archives that contain Chinese file and folder names.
+- Open model settings directly when Agent needs a model. Saving settings does not send your message.
+- Load verified background artwork from local storage without including private media in the installer.
+- Find Local backup in the gallery’s sync settings. Updated all four installation guides.
+
 ## [Velora 0.5.6](https://github.com/glyahh/Velora/releases/tag/v0.5.6)
 
 - Align the message text with the attachment icon on the Agent home screen and in the workspace. The input starts at one line and grows upward as you type.

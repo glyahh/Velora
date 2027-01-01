@@ -53,7 +53,7 @@ import { useComposerLayout, useFocusPreview, withPreviewExit } from "./FocusPrev
 import { Sheet } from "./LibraryTools";
 import { conversationPath, AgentExchange, draftMetadata, type ReplayOptions, type AgentTurn, type LiveTurn, type ProgressStep, type TurnResult } from "./AgentConversation";
 import "./agent-workspace.css";
-import { AgentEngine, defaultEngine, parseEngineSetting, engineChoice, type EngineConfig, type EngineCatalog } from "./AgentEngine";
+import { AgentEngine, defaultEngine, parseEngineSetting, engineChoice, hasNativeModel, type EngineConfig, type EngineCatalog } from "./AgentEngine";
 import { prepareSettingsArtwork, type OpenStudioSettings } from "./StudioSettings";
 import { useAnnotations, annotationPrompt, captureArtwork } from "./AgentAnnotations";
 import { creativeReference, compactFrame, linkedFrameIndices, previewReferences, type LinkedReference, type Reference, referenceFromFile } from "./reference";
@@ -62,9 +62,7 @@ import { artworkHtml } from "./artwork";
 import { partialEdits } from "./localEdits";
 import { useVisualEditor } from "./VisualEditor";
 
-const boardImage = import.meta.glob<string>("./agent-board.jpg", {
-  eager: true, query: "?url", import: "default",
-})["./agent-board.jpg"];
+import { boardImage } from "@/components/studio/portal/artwork";
 
 const AgentHistory = lazy(() => import("./AgentHistory").then((module) => ({ default: module.AgentHistory })));
 
@@ -434,7 +432,7 @@ export function AgentPage({
   useEffect(prepareSettingsArtwork, []);
   const [storedConfig, setConfig] = useState<EngineConfig>();
   const config = storedConfig ?? defaultEngine;
-  const needsNativeSetup = config.provider === "native" && (!config.native || !config.models.native);
+  const needsNativeSetup = config.provider === "native" && !hasNativeModel(config);
   const configureNative = (selectNative = false) => openSettings(selectNative, storedConfig, setConfig);
   const [catalog, setCatalog] = useState<EngineCatalog>({});
   const reviewEngine = engineChoice(config, catalog);
@@ -1758,7 +1756,7 @@ export function AgentPage({
             />
             </div>
             {loaded && needsNativeSetup && <button type="button" className="engine-key" data-key="native-setup"
-              aria-haspopup="dialog" disabled={controlsDisabled} onClick={() => configureNative()}>配置 veloragent</button>}
+              aria-haspopup="dialog" disabled={controlsDisabled} onClick={() => configureNative()}>先设置模型</button>}
             {loaded && !needsNativeSetup && <button type="button" disabled={controlsDisabled} data-web-handle="" className="engine-key web-tune" aria-label="创作方式" title={method} aria-expanded={web==="方式"} onClick={()=>setWeb(web==="方式"?"":"方式")}><SlidersHorizontal size={15}/><span>{method}</span></button>}
             {loaded && <AgentEngine config={config} onChange={changeEngine} onNativeSettings={configureNative}
               disabled={controlsDisabled || !storedConfig} probe={catalog} setProbe={setCatalog} />}
@@ -1770,7 +1768,7 @@ export function AgentPage({
                   <Square size={17}/>
                 </button>
               ) : (
-                <button key="send" type="submit" className="agent-icon agent-submit" aria-label="生成草稿" title="生成草稿" disabled={controlsDisabled || annotations.editing || (!instruction.trim() && !notes.length)} data-studio-accent>
+                <button key="send" type="submit" className="agent-icon agent-submit" aria-label="生成草稿" title={needsNativeSetup ? "请先设置模型" : "生成草稿"} disabled={controlsDisabled || annotations.editing || (!instruction.trim() && !notes.length)} data-studio-accent>
                   <ArrowUp size={17}/>
                 </button>
               )}

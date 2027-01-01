@@ -13,7 +13,7 @@ export type Passage = "in" | "out" | null;
 
 
 export const sampleArtwork = {
-  available: Boolean(mountain),
+  get available() { return Boolean(mountain); },
   name: "落基山脉 · 兰德峰",
   kind: "示例素材",
   tags: ["山景", "风景", "油画"],

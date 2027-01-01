@@ -3,11 +3,11 @@
 
 <p align="center"><img src="media/cover.png" width="100%" alt="Velora"></p>
 
-<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.5.6/Velora-0.5.6-Windows-x64-setup.exe"><img src="media/windows-ko.svg" width="264" alt="Windows용 다운로드 0.5.6"></a></p>
+<p align="center"><a href="https://github.com/glyahh/Velora/releases/download/v0.5.7/Velora-0.5.7-Windows-x64-setup.exe"><img src="media/windows-ko.svg" width="264" alt="Windows용 다운로드 0.5.7"></a></p>
 
 <p align="center"><sub>Windows용 로컬 디자인 스튜디오입니다. UI 참고 자료를 모으고 오프라인에서 동작을 확인한 뒤 Agent와 함께 세부 사항을 다듬어 보세요.</sub></p>
 
-<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.5.6">변경 사항</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">모든 버전</a></sub></p>
+<p align="center"><sub><a href="https://github.com/glyahh/Velora/releases/tag/v0.5.7">변경 사항</a>　 · 　<a href="https://github.com/glyahh/Velora/releases">모든 버전</a></sub></p>
 
 <p align="center"><a href="#gallery"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ko-tab0-gold.svg"><img src="media/ko-tab0.svg" width="31%" alt="갤러리"></picture></a> <a href="#sync"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ko-tab1-gold.svg"><img src="media/ko-tab1.svg" width="31%" alt="클라우드 동기화"></picture></a> <a href="#agent"><picture><source media="(prefers-color-scheme: dark)" srcset="media/ko-tab2-gold.svg"><img src="media/ko-tab2.svg" width="31%" alt="Agent"></picture></a></p>
 
@@ -43,6 +43,8 @@
 
 <p>한 문장으로 작업을 시작하거나 갤러리에서 참고할 작품을 고르고 독립형 HTML 파일을 불러올 수 있습니다. 캔버스에서 글자를 직접 편집하거나 여러 곳에 메모를 남겨 Agent에게 수정을 요청하세요.</p>
 
+<p>Agent를 처음 사용하기 전에 Agent 설정에서 서비스와 모델을 지정하고 저장하세요. 요청을 보내면 요금이 발생할 수 있습니다.</p>
+
 <blockquote>꽃잎 모양은 그대로 두고 빨간색을 조금 더 짙게 해 줘. 꽃이 활짝 피면 가장 바깥쪽 꽃잎에만 가느다란 금색 테두리를 그려 줘.</blockquote>
 
 <p align="center"><img src="media/agent.png" width="100%" alt="연필 스케치, 수채화, 금박으로 표현한 튤립"></p>
@@ -61,21 +63,21 @@
 
 <p><strong>Windows 10 / 11 x64</strong><br>Microsoft Edge WebView2 Runtime이 필요합니다.</p>
 
-<p><a href="https://github.com/glyahh/Velora/releases/download/v0.5.6/Velora-0.5.6-Windows-x64-setup.exe">설치 파일</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.5.6/Velora-0.5.6-Windows-x64-setup.exe.sha256">체크섬 파일</a></p>
+<p><a href="https://github.com/glyahh/Velora/releases/download/v0.5.7/Velora-0.5.7-Windows-x64-setup.exe">설치 파일</a>　 · 　<a href="https://github.com/glyahh/Velora/releases/download/v0.5.7/Velora-0.5.7-Windows-x64-setup.exe.sha256">체크섬 파일</a></p>
 
 <p><strong>처음 설치할 때</strong>　설치 파일을 실행하고 설치 폴더를 선택하세요.</p>
 
 <p><strong>업데이트할 때</strong>　앱을 종료한 후 아래 항목을 다른 폴더에 백업하세요. 새 설치 파일을 실행하고 기존 설치 폴더를 선택하세요.</p>
 
-<ul><li>라이브러리 폴더 전체　<code>%LOCALAPPDATA%\com.personal-design-studio.desktop\library</code></li><li>설치 폴더에 있는 설정 파일　<code>studio-config.json</code> 및 <code>studio-names.json</code>.</li></ul>
+<ul><li>라이브러리 폴더 전체　<code>%LOCALAPPDATA%\com.personal-design-studio.desktop\library</code></li><li>설치 폴더에 있는 설정 파일　<code>studio-config.json</code> 및 <code>studio-names.json</code>.</li><li>로컬 전용 자료가 있으면 다음 폴더도 별도로 백업하세요 <code>%LOCALAPPDATA%\com.personal-design-studio.desktop\local-art-05</code></li></ul>
 
 <p><strong>다운로드 확인</strong>　두 파일을 같은 폴더에 저장하고 해당 폴더에서 PowerShell을 열어 아래 명령을 실행하세요. 결과가 <code>True</code>이면 체크섬이 일치합니다. <code>False</code>이면 두 파일을 다시 내려받고 확인하세요.</p>
 
-<pre><code>$file = 'Velora-0.5.6-Windows-x64-setup.exe'
+<pre><code>$file = 'Velora-0.5.7-Windows-x64-setup.exe'
 $expected = ((Get-Content -LiteralPath "$file.sha256" -Raw).Trim() -split '\s+')[0]
 (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash -eq $expected</code></pre>
 
-<p>갤러리 필터 메뉴에서 라이브러리를 백업할 수 있습니다. 암호화되지 않은 ZIP에 원본 이미지, 초안과 환경설정이 들어 있습니다. 동기화를 끄고 복원하면 없는 항목만 추가됩니다.</p>
+<p>갤러리의 동기화 설정 → 로컬 백업에서 라이브러리를 백업할 수 있습니다. 암호화되지 않은 ZIP에 원본 이미지, 초안과 환경설정이 들어 있습니다. 동기화를 끄고 복원하면 없는 항목만 추가됩니다.</p>
 
 </details>
 
